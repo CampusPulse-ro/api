@@ -61,12 +61,13 @@ public sealed class RoomLocations
         foreach (var b in buildingRows)
         {
             if (string.IsNullOrWhiteSpace(b.Code) || string.IsNullOrWhiteSpace(b.Name) || string.IsNullOrWhiteSpace(b.ShortName)
-                || string.IsNullOrWhiteSpace(b.Address) || b.Latitude is not (>= -90 and <= 90) || b.Longitude is not (>= -180 and <= 180))
+                || string.IsNullOrWhiteSpace(b.Address) || b.Latitude is not { } latitude || b.Longitude is not { } longitude
+                || latitude is not (>= -90 and <= 90) || longitude is not (>= -180 and <= 180) || (latitude == 0 && longitude == 0))
             {
                 throw new InvalidDataException($"buildings.json: \"{b.Code}\" needs a code, name, short name, address and coordinates.");
             }
 
-            if (!buildings.TryAdd(b.Code, new BuildingResponse(b.Code, b.Name, b.ShortName, b.Address, b.Latitude, b.Longitude)))
+            if (!buildings.TryAdd(b.Code, new BuildingResponse(b.Code, b.Name, b.ShortName, b.Address, latitude, longitude)))
             {
                 throw new InvalidDataException($"buildings.json: \"{b.Code}\" is listed twice.");
             }
@@ -132,7 +133,7 @@ public sealed class RoomLocations
     }
 
     // The files' other fields (sources, evidence, OSM ids, notes) are for people; the API reads these.
-    private sealed record BuildingRow(string Code, string Name, string ShortName, string Address, double Latitude, double Longitude);
+    private sealed record BuildingRow(string Code, string Name, string ShortName, string Address, double? Latitude, double? Longitude);
 
     private sealed record RoomRow(string Room, string? Building, int? Floor, string Confidence, string? FloorConfidence);
 }

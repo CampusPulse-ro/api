@@ -366,26 +366,28 @@ public static partial class CellText
     [GeneratedRegex(@"(?<![\p{L}\d])(?:\d{3}\s?CP|P\d{2}-CP|ASPC\s?\d?(?!\d)|SPM\s?\d{3}[a-z]?|MEC-N\d{3}|[A-Z]{1,2}\d{1,3}[A-Za-z]?)(?![\p{L}\d])")]
     private static partial Regex BareRoomPattern();
 
-    // Rooms written with their building (QualifiedRoom).
-    [GeneratedRegex(@"\bASPC\s*[-–]?\s*(?<room>[APS]\d{1,3})(?![\p{L}\d])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // Rooms written with their building (QualifiedRoom). Only spaces and tabs between the parts: a building at the end
+    // of a line must not take a code from the next line. A number followed by a dash and another number is an hour
+    // range ("Orologerie 10-12"), not a room.
+    [GeneratedRegex(@"\bASPC[ \t]*[-–]?[ \t]*(?<room>[APS]\d{1,3})(?![\p{L}\d])(?![ \t]*[-–:.][ \t]*\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AspcRoomPattern();
 
-    [GeneratedRegex(@"\bOrol(?:ogerie)?\.?\s+(?<n>\d{2,3})(?!\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bOrol(?:ogerie)?\.?[ \t]+(?<n>\d{2,3})(?!\d)(?![ \t]*[-–:.][ \t]*\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex OrologerieRoomPattern();
 
-    [GeneratedRegex(@"\bMPT\s*[-–]\s*(?<room>[A-Z]\d{3})(?![\p{L}\d])", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bMPT[ \t]*[-–][ \t]*(?<room>[A-Z]\d{3})(?![\p{L}\d])", RegexOptions.CultureInvariant)]
     private static partial Regex MptRoomPattern();
 
-    [GeneratedRegex(@"\bamf\.?\s*(?<room>A\d)\s+MPT\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bamf\.?[ \t]*(?<room>A\d)[ \t]+MPT\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MptAmphitheatrePattern();
 
-    [GeneratedRegex(@"\bMEC\s*[-–]\s*(?<room>M\d{3})(?![\p{L}\d])", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bMEC[ \t]*[-–][ \t]*(?<room>M\d{3})(?![\p{L}\d])", RegexOptions.CultureInvariant)]
     private static partial Regex MecRoomPattern();
 
-    [GeneratedRegex(@"\b(?:SPM\s+)?CIDUCOS\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:SPM[ \t]+)?CIDUCOS\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CiducosPattern();
 
-    [GeneratedRegex(@"\bamf\.?\s+H\.?\s*Fakelmann\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bamf\.?[ \t]+H\.?[ \t]*Fakelmann\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex FakelmannPattern();
 
     [GeneratedRegex(@"^SMP(\d{3}[A-Z]?)$", RegexOptions.CultureInvariant)]

@@ -50,10 +50,13 @@ public sealed class RoomLocationDataTests
     public void A_mistake_in_the_files_is_refused_with_where_it_is(string rooms, string problem) =>
         Assert.Contains(problem, Assert.Throws<InvalidDataException>(() => RoomLocations.Parse(Building, rooms)).Message);
 
-    [Fact]
-    public void A_building_without_coordinates_is_refused() =>
+    [Theory]
+    [InlineData("45.7", "145.7")]
+    [InlineData(", \"latitude\": 45.7, \"longitude\": 21.2", "")]
+    [InlineData("45.7", "0")]
+    public void A_building_without_coordinates_is_refused(string replace, string with) =>
         Assert.Contains("\"X\" needs", Assert.Throws<InvalidDataException>(() => RoomLocations.Parse(
-            Building.Replace("45.7", "145.7"), "[]")).Message);
+            Building.Replace(replace, with).Replace("21.2", with == "0" ? "0" : "21.2"), "[]")).Message);
 }
 
 /// <summary>The (invented) test workbook imported, with two of its rooms renamed to real codes: <c>K210</c> to

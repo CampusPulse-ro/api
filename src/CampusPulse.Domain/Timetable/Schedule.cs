@@ -192,9 +192,10 @@ public sealed class OfferedSlot
     public bool SameAs(DayOfWeek weekday, TimeOnly startsAt, TimeOnly endsAt, Guid? roomId, WeekSet weeks) =>
         Weekday == weekday && StartsAt == startsAt && EndsAt == endsAt && RoomId == roomId && Weeks == weeks;
 
-    /// <summary>True when this offer is at the same day, times and weeks, whatever its room.</summary>
-    public bool SameTimeAs(DayOfWeek weekday, TimeOnly startsAt, TimeOnly endsAt, WeekSet weeks) =>
-        Weekday == weekday && StartsAt == startsAt && EndsAt == endsAt && Weeks == weeks;
+    /// <summary>True when this offer is the same kind of activity at the same day, times and weeks, whatever its
+    /// room.</summary>
+    public bool SameTimeAs(ActivityKinds kinds, DayOfWeek weekday, TimeOnly startsAt, TimeOnly endsAt, WeekSet weeks) =>
+        Kinds == kinds && Weekday == weekday && StartsAt == startsAt && EndsAt == endsAt && Weeks == weeks;
 
     /// <summary>A re-import found this offer in another room (the room was renamed, or the parser reads it better now):
     /// kept, with the students' picks, in that room.</summary>

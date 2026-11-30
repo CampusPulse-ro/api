@@ -358,6 +358,8 @@ public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFix
         Assert.Equal(ImportExit.Done, result.Exit);
         Assert.Contains("0 picked offered slots cleared", result.Output);
         Assert.Contains("rooms no class uses any more, removed: Q271", result.Output);
+        Assert.Contains("offer kept in another room (picks kept): ", result.Output);
+        Assert.Contains("Pedagogia jocului Monday 14:00-16:00, Q271 → Q272", result.Output);
         await using (var db = factory.CreateDbContext())
         {
             var kept = await db.OfferedSlots.SingleAsync(o => o.SubjectId == facultative);

@@ -213,6 +213,11 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         var described = overrides.Rooms.ToDictionary(r => CellText.NormalizeRoom(r.Key), r => r.Value);
+        foreach (var (code, about) in described.Where(r => r.Value.Building is not null || r.Value.Floor is not null))
+        {
+            output.WriteLine($"-- warning: rooms.{code}: building and floor in the overrides aren't served; a room's location comes "
+                + "from data/rooms/ in the API (README \"Room locations\")");
+        }
         var codes = files.SelectMany(f => f.Parsed.Slots.Select(s => s.Room).Concat(f.Parsed.Offers.Select(o => o.Room)))
             .OfType<string>()
             .Concat(described.Keys)
@@ -322,9 +327,9 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
         }
 
         // Offered slots: kept while day, times, room and weeks are the same (students' picks with them); then, among
-        // the rest, one at the same day, times and weeks in another room, when it is the only one: the room was renamed
-        // or is read better now (#66), and the students' picks stay. The rest of the source's subjects' offers
-        // (retired subjects' included) go, clearing their picks.
+        // the rest, one of the same kind at the same day, times and weeks in another room, when it is the only one: the
+        // room was renamed or is read better now (#66), and the students' picks stay (each move is printed). The rest
+        // of the source's subjects' offers (retired subjects' included) go, clearing their picks.
         var sourceSubjectIds = subjects.Where(s => s.Source == file.Source).Select(s => s.Id).ToList();
         var offers = await db.OfferedSlots.Where(o => sourceSubjectIds.Contains(o.SubjectId)).ToListAsync(cancellationToken);
         var keptOffers = new HashSet<Guid>();
@@ -351,13 +356,18 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
             if (offer is null)
             {
                 var moved = offers.Where(o => o.SubjectId == subjectId && !keptOffers.Contains(o.Id)
-                    && o.SameTimeAs(parsedOffer.Weekday, parsedOffer.StartsAt, parsedOffer.EndsAt, parsedOffer.Weeks)).ToList();
+                    && o.SameTimeAs(parsedOffer.Kinds, parsedOffer.Weekday, parsedOffer.StartsAt, parsedOffer.EndsAt, parsedOffer.Weeks)).ToList();
                 var rivals = parsed.Offers.Where((p, j) => matched[j] is null && j != i && subjectIds[p.Subject] == subjectId
-                    && p.Weekday == parsedOffer.Weekday && p.StartsAt == parsedOffer.StartsAt && p.EndsAt == parsedOffer.EndsAt
-                    && p.Weeks == parsedOffer.Weeks);
+                    && p.Kinds == parsedOffer.Kinds && p.Weekday == parsedOffer.Weekday && p.StartsAt == parsedOffer.StartsAt
+                    && p.EndsAt == parsedOffer.EndsAt && p.Weeks == parsedOffer.Weeks);
                 if (moved.Count == 1 && !rivals.Any())
                 {
                     offer = moved[0];
+                    var from = offer.RoomId is { } oldRoom
+                        ? await db.Rooms.Where(r => r.Id == oldRoom).Select(r => r.Code).SingleOrDefaultAsync(cancellationToken)
+                        : null;
+                    output.WriteLine($"-- {file.FileName}: offer kept in another room (picks kept): {parsedOffer.Subject} {parsedOffer.Weekday} "
+                        + $"{parsedOffer.StartsAt:HH\\:mm}-{parsedOffer.EndsAt:HH\\:mm}, {from ?? "no room"} → {parsedOffer.Room ?? "no room"}");
                     offer.MoveTo(roomId);
                 }
             }

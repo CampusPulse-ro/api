@@ -82,6 +82,9 @@ public sealed class CellTextTests
     [InlineData("  room MP - Cadastru", "MP")]
     [InlineData(" sala Nokia", "NOKIA")]
     [InlineData(" sala MEC-N301", "MEC-N301")]
+    [InlineData(" sala Orologerie 14-16", "OROLOGERIE")]          // an hour range, not a room number
+    [InlineData(" sala ASPC\nS2 (s) A. Testescu", "ASPC")]         // a code on the next line isn't this room's
+    [InlineData(" room MPT\n- M102 Joi", "MPT")]
     public void Rooms_written_with_their_building_keep_their_own_code(string afterMark, string room) =>
         Assert.Equal(room, CellText.Room(afterMark));
 
