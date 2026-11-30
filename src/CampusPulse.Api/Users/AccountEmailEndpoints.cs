@@ -99,7 +99,9 @@ public static partial class AccountEmailEndpoints
         var logger = loggers.CreateLogger(AuthEndpoints.LogCategory);
         if (await EmailCodes.CheckAsync(db, email, request.Code, CodePurpose.AddEmail, time.GetUtcNow(), logger, cancellationToken) is { } wrong)
         {
-            return wrong;
+            // A double tap: the other request used the code and added this address after this one read the account (#71).
+            var current = await Caller.Users(db, principal).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+            return current?.Email == email ? TypedResults.Ok(await MeResponse.OfAsync(db, current, cancellationToken)) : wrong;
         }
 
         var account = await db.Users.SingleOrDefaultAsync(u => u.Id == user.Id, cancellationToken);

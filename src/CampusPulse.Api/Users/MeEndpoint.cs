@@ -187,22 +187,33 @@ public static partial class MeEndpoint
                 return NoAccount();
             }
 
-            var owner = await db.UserIdentities.Where(i => i.Provider == UserIdentity.UptMicrosoft && i.Subject == upt.Oid)
-                .Select(i => (Guid?)i.UserId).SingleOrDefaultAsync(cancellationToken)
-                ?? await db.Users.Where(u => u.EntraObjectId == upt.Oid).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(cancellationToken);
-            if (owner == user.Id && await db.UserIdentities.AnyAsync(i => i.UserId == user.Id && i.Subject == upt.Oid, cancellationToken))
+            // Each answer rests on one row read once (READ COMMITTED: every query sees the latest commits, so two queries
+            // can see different moments). A request linking the same UPT account at the same moment can only add "this
+            // account has this UPT account", which every step below answers with 200; a 409 always names a real
+            // conflict (#71).
+            var mine = await db.UserIdentities.Where(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft)
+                .Select(i => i.Subject).FirstOrDefaultAsync(cancellationToken);
+            if (mine == upt.Oid)
             {
                 return TypedResults.Ok(await MeResponse.OfAsync(db, user, cancellationToken));
             }
 
-            if (owner is not null && owner != user.Id)
-            {
-                return IdentityInUse();
-            }
-
-            if (await db.UserIdentities.AnyAsync(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft, cancellationToken))
+            if (mine is not null)
             {
                 return AlreadyLinked();
+            }
+
+            var owner = await db.UserIdentities.Where(i => i.Provider == UserIdentity.UptMicrosoft && i.Subject == upt.Oid)
+                .Select(i => (Guid?)i.UserId).SingleOrDefaultAsync(cancellationToken);
+            if (owner == user.Id)
+            {
+                return TypedResults.Ok(await MeResponse.OfAsync(db, user, cancellationToken)); // linked since the first read
+            }
+
+            if (owner is not null
+                || await db.Users.AnyAsync(u => u.EntraObjectId == upt.Oid && u.Id != user.Id, cancellationToken))
+            {
+                return IdentityInUse();
             }
 
             user.LinkUpt(upt.Oid);

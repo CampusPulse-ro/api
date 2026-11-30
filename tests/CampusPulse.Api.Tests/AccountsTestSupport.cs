@@ -26,7 +26,8 @@ public sealed class AccountsApp : IDisposable
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    public AccountsApp(PostgresAppFactory factory, IReadOnlyDictionary<string, string>? settings = null, ILoggerProvider? logs = null)
+    public AccountsApp(PostgresAppFactory factory, IReadOnlyDictionary<string, string>? settings = null, ILoggerProvider? logs = null,
+        Action<IServiceCollection>? services = null)
     {
         App = factory.WithWebHostBuilder(builder =>
         {
@@ -35,14 +36,15 @@ public sealed class AccountsApp : IDisposable
                 builder.UseSetting(key, value);
             }
 
-            builder.ConfigureTestServices(services =>
+            builder.ConfigureTestServices(collection =>
             {
-                services.AddSingleton<IEmailSender>(Email);
-                services.AddSingleton<TimeProvider>(Clock);
-                services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options => options.TimeProvider = TimeProvider.System);
+                services?.Invoke(collection);
+                collection.AddSingleton<IEmailSender>(Email);
+                collection.AddSingleton<TimeProvider>(Clock);
+                collection.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options => options.TimeProvider = TimeProvider.System);
                 if (logs is not null)
                 {
-                    services.AddSingleton<ILoggerProvider>(logs);
+                    collection.AddSingleton<ILoggerProvider>(logs);
                 }
             });
         });

@@ -263,6 +263,16 @@ public static partial class AuthEndpoints
         var logger = loggers.CreateLogger(LogCategory);
         if (await EmailCodes.CheckAsync(db, target.Email!, request.Code, CodePurpose.ReconnectUpt, now, logger, cancellationToken) is { } refused)
         {
+            // A double tap: the other request used the code and linked this UPT account back meanwhile (#71). Its token
+            // now signs in as that account, as POST /auth/microsoft would.
+            if (await db.UserIdentities.AnyAsync(i => i.Provider == UserIdentity.UptMicrosoft && i.Subject == upt.Oid && i.UserId == target.Id,
+                    cancellationToken)
+                && await db.Users.SingleOrDefaultAsync(u => u.Id == target.Id, cancellationToken) is { } reconnected)
+            {
+                return TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, reconnected, UserIdentity.UptMicrosoft, isNew: false, now,
+                    cancellationToken));
+            }
+
             return refused;
         }
 
