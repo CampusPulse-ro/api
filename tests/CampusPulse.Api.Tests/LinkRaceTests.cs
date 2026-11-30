@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using CampusPulse.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -38,6 +39,71 @@ public sealed class LinkRaceTests(PostgresAppFactory factory) : IClassFixture<Po
 
             return result;
         }
+    }
+
+    /// <summary>
+    /// Holds the first request that used a code (once armed) at its next read of <c>users</c>: after the code's use and
+    /// before its change commits, with the code row still locked in its transaction. Says when a second request reads
+    /// the code.
+    /// </summary>
+    private sealed class HoldAfterCodeUse : DbCommandInterceptor
+    {
+        private readonly ConditionalWeakTable<DbContext, object> _readTheCode = [];
+        private int _armed;
+        private int _readers;
+        private int _holding;
+
+        public TaskCompletionSource Held { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource SecondReader { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Arm() => Volatile.Write(ref _armed, 1);
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Volatile.Read(ref _armed) == 0 || eventData.Context is not { } context)
+            {
+                return result;
+            }
+
+            if (Reads(command.CommandText, "email_sign_in_codes"))
+            {
+                if (_readTheCode.TryAdd(context, new object()) && Interlocked.Increment(ref _readers) == 2)
+                {
+                    SecondReader.TrySetResult();
+                }
+            }
+            else if (Reads(command.CommandText, "users") && _readTheCode.TryGetValue(context, out _)
+                && Interlocked.CompareExchange(ref _holding, 1, 0) == 0)
+            {
+                Held.TrySetResult();
+                await Release.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>True once a session of this test database waits on a lock (the second request on the code row).</summary>
+    private async Task<bool> SomeoneWaitsOnALockAsync()
+    {
+        await using var db = factory.CreateDbContext();
+        for (var i = 0; i < 200; i++)
+        {
+            if (await db.Database.SqlQueryRaw<int>(
+                    "SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+                .SingleAsync() > 0)
+            {
+                return true;
+            }
+
+            await Task.Delay(25);
+        }
+
+        return false;
     }
 
     private static bool Reads(string sql, string table) =>
@@ -125,5 +191,86 @@ public sealed class LinkRaceTests(PostgresAppFactory factory) : IClassFixture<Po
 
         Assert.Equal((account.User.Id, account.User.Id), (winner.User.Id, late.User.Id));
         Assert.True(late.User.UptLinked);
+    }
+
+    /// <summary>The usual double tap (#71): the second request arrives while the first holds the code it has just used and
+    /// hasn't added the address yet. It waits on the code, then finds the address added: 200 for both.</summary>
+    [PostgresFact]
+    public async Task Adding_an_email_while_the_first_request_holds_the_code_is_a_200_for_both()
+    {
+        var hold = new HoldAfterCodeUse();
+        using var app = new AccountsApp(factory, services: s => s.ConfigureDbContext<CampusPulseDbContext>(o => o.AddInterceptors(hold)));
+        var account = await app.SignInWithUpt("oid-" + Guid.NewGuid().ToString("N"), email: null);
+        var email = AccountsApp.NewEmail();
+        await app.Post("/me/email/start", new { email }, account.AccessToken);
+        var code = app.Email.CodeFor(email);
+        hold.Arm();
+
+        var first = app.Post("/me/email/verify", new { email, code }, account.AccessToken);
+        await hold.Held.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = app.Post("/me/email/verify", new { email, code }, account.AccessToken);
+        await hold.SecondReader.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var waited = await SomeoneWaitsOnALockAsync();
+        hold.Release.SetResult();
+        var answers = await Task.WhenAll(first, second);
+
+        Assert.True(waited, "the second request should wait for the code the first one holds");
+        foreach (var answer in answers)
+        {
+            var body = await answer.Content.ReadAsStringAsync();
+            Assert.True(answer.StatusCode == HttpStatusCode.OK, $"{(int)answer.StatusCode} {body}");
+            Assert.Equal(email, JsonDocument.Parse(body).RootElement.GetProperty("email").GetString());
+        }
+    }
+
+    /// <summary>The same for reconnecting: the second request waits on the code, then finds UPT linked back and signs in
+    /// as that account too.</summary>
+    [PostgresFact]
+    public async Task Reconnecting_while_the_first_request_holds_the_code_signs_in_both()
+    {
+        var hold = new HoldAfterCodeUse();
+        using var app = new AccountsApp(factory, services: s => s.ConfigureDbContext<CampusPulseDbContext>(o => o.AddInterceptors(hold)));
+        var oid = "oid-" + Guid.NewGuid().ToString("N");
+        var account = await app.SignInByEmail(AccountsApp.NewEmail());
+        await app.Post("/me/identities/upt-microsoft", new { accessToken = TestAuth.Token(oid: oid) }, account.AccessToken);
+        await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
+        await app.Post("/auth/microsoft/reconnect/start", new { accessToken = TestAuth.Token(oid: oid) });
+        var code = app.Email.CodeFor(account.User.Email!);
+        hold.Arm();
+
+        var first = app.Post("/auth/microsoft/reconnect/verify", new { accessToken = TestAuth.Token(oid: oid), code });
+        await hold.Held.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = app.Post("/auth/microsoft/reconnect/verify", new { accessToken = TestAuth.Token(oid: oid), code });
+        await hold.SecondReader.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var waited = await SomeoneWaitsOnALockAsync();
+        hold.Release.SetResult();
+        var answers = await Task.WhenAll(first, second);
+
+        Assert.True(waited, "the second request should wait for the code the first one holds");
+        Assert.All(await Task.WhenAll(answers.Select(AccountsApp.Tokens)), t => Assert.Equal((account.User.Id, true), (t.User.Id, t.User.UptLinked)));
+    }
+
+    /// <summary>A double tap where this account's own address was added between the request's reads: not
+    /// <c>email-in-use</c> (the address is this account's), but 200.</summary>
+    [PostgresFact]
+    public async Task Adding_an_address_this_account_just_got_is_not_email_in_use()
+    {
+        var hold = new HoldOneRead(sql => Reads(sql, "users") && sql.Contains("verified_email =", StringComparison.Ordinal));
+        using var app = new AccountsApp(factory, services: s => s.ConfigureDbContext<CampusPulseDbContext>(o => o.AddInterceptors(hold)));
+        var account = await app.SignInWithUpt("oid-" + Guid.NewGuid().ToString("N"), email: null);
+        var email = AccountsApp.NewEmail();
+        await app.Post("/me/email/start", new { email }, account.AccessToken);
+        var code = app.Email.CodeFor(email);
+        hold.Arm();
+
+        var held = app.Post("/me/email/verify", new { email, code }, account.AccessToken);
+        await hold.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var winner = await app.Post("/me/email/verify", new { email, code }, account.AccessToken);
+        hold.Release.SetResult();
+        var late = await held;
+
+        var lateBody = await late.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, winner.StatusCode);
+        Assert.True(late.StatusCode == HttpStatusCode.OK, $"{(int)late.StatusCode} {lateBody}");
     }
 }

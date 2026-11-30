@@ -97,9 +97,13 @@ public static partial class AccountEmailEndpoints
 
         var email = Emails.Normalize(request.Email);
         var logger = loggers.CreateLogger(AuthEndpoints.LogCategory);
+        // The code's use and the new email commit together, so a double tap's other request, waiting on the code, finds
+        // the address added (#71).
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         if (await EmailCodes.CheckAsync(db, email, request.Code, CodePurpose.AddEmail, time.GetUtcNow(), logger, cancellationToken) is { } wrong)
         {
-            // A double tap: the other request used the code and added this address after this one read the account (#71).
+            await transaction.CommitAsync(cancellationToken); // the attempt counts
+            db.ChangeTracker.Clear();
             var current = await Caller.Users(db, principal).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
             return current?.Email == email ? TypedResults.Ok(await MeResponse.OfAsync(db, current, cancellationToken)) : wrong;
         }
@@ -119,6 +123,7 @@ public static partial class AccountEmailEndpoints
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException e) when (SignIn.IsUniqueViolation(e))
         {
@@ -142,8 +147,9 @@ public static partial class AccountEmailEndpoints
             return EmailCodes.InvalidEmail();
         }
 
+        // Another account's, not this one's: a double tap's other request may have just added it here (#71).
         var normalized = Emails.Normalize(email);
-        return await db.Users.AnyAsync(u => u.Email == normalized, cancellationToken) ? EmailInUse() : null;
+        return await db.Users.AnyAsync(u => u.Email == normalized && u.Id != user.Id, cancellationToken) ? EmailInUse() : null;
     }
 
     private static ProblemHttpResult EmailAlreadyVerified() => Problems.Of(StatusCodes.Status409Conflict, "email-already-verified",

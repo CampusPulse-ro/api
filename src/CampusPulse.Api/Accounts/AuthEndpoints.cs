@@ -228,9 +228,11 @@ public static partial class AuthEndpoints
 
     /// <summary>
     /// Reconnects a UPT account to the account it was unlinked from with the code emailed there, and signs in as that
-    /// account (200 <see cref="TokenResponse"/>). 400 <c>invalid-code</c> / <c>code-burned</c> as for email sign-in; 409
-    /// <c>nothing-to-reconnect</c> as for the start; 409 <c>already-linked</c> when that account has linked another UPT
-    /// account meanwhile; 422 <c>microsoft-token-invalid</c>.
+    /// account (200 <see cref="TokenResponse"/>). The code's use and the link commit together, so a double tap's other
+    /// request, waiting on the code, finds UPT linked and signs in too; so does one for a UPT account already linked (its
+    /// token signs in as POST /auth/microsoft would). 400 <c>invalid-code</c> / <c>code-burned</c> as for email sign-in;
+    /// 409 <c>nothing-to-reconnect</c> when it was never unlinked; 409 <c>already-linked</c> when that account has linked
+    /// another UPT account meanwhile; 422 <c>microsoft-token-invalid</c>.
     /// </summary>
     internal static async Task<Results<Ok<TokenResponse>, ProblemHttpResult>> VerifyUptReconnect(MicrosoftReconnectVerifyRequest request,
         CampusPulseDbContext db, CampusPulseTokens tokens, EntraTokenValidator entra, TimeProvider time, ILoggerFactory loggers,
@@ -248,72 +250,86 @@ public static partial class AuthEndpoints
         }
 
         var upt = UptClaims.From(principal!);
+        var now = time.GetUtcNow();
+        if (await LinkedAccountAsync(db, upt.Oid, cancellationToken) is { } linked)
+        {
+            return TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, linked, UserIdentity.UptMicrosoft, isNew: false, now, cancellationToken));
+        }
+
         if (await ReconnectTargetAsync(db, upt.Oid, cancellationToken) is not { } target)
         {
             return NothingToReconnect();
         }
 
-        if (await db.UserIdentities.AnyAsync(i => i.UserId == target.Id && i.Provider == UserIdentity.UptMicrosoft, cancellationToken))
+        if (await db.UserIdentities.AnyAsync(i => i.UserId == target.Id && i.Provider == UserIdentity.UptMicrosoft && i.Subject != upt.Oid,
+                cancellationToken))
         {
-            return Problems.Of(StatusCodes.Status409Conflict, "already-linked", "Another UPT account is linked",
-                "That account has linked another UPT account since. Sign in with your email instead.");
+            return ReconnectAlreadyLinked();
         }
 
-        var now = time.GetUtcNow();
         var logger = loggers.CreateLogger(LogCategory);
-        if (await EmailCodes.CheckAsync(db, target.Email!, request.Code, CodePurpose.ReconnectUpt, now, logger, cancellationToken) is { } refused)
+        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            // A double tap: the other request used the code and linked this UPT account back meanwhile (#71). Its token
-            // now signs in as that account, as POST /auth/microsoft would.
-            if (await db.UserIdentities.AnyAsync(i => i.Provider == UserIdentity.UptMicrosoft && i.Subject == upt.Oid && i.UserId == target.Id,
-                    cancellationToken)
-                && await db.Users.SingleOrDefaultAsync(u => u.Id == target.Id, cancellationToken) is { } reconnected)
+            if (await EmailCodes.CheckAsync(db, target.Email!, request.Code, CodePurpose.ReconnectUpt, now, logger, cancellationToken) is { } refused)
             {
-                return TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, reconnected, UserIdentity.UptMicrosoft, isNew: false, now,
-                    cancellationToken));
+                await transaction.CommitAsync(cancellationToken); // the attempt counts
+                db.ChangeTracker.Clear();
+
+                // A double tap: the other request held the code until it had linked UPT back (#71).
+                return await LinkedAccountAsync(db, upt.Oid, cancellationToken) is { } reconnected
+                    ? TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, reconnected, UserIdentity.UptMicrosoft, isNew: false, now,
+                        cancellationToken))
+                    : refused;
             }
 
-            return refused;
-        }
+            // Linked again, and no longer "unlinked from this account", with the code's use: a clash or a deleted account
+            // rolls all three back (the code stays usable).
+            var user = await db.Users.SingleOrDefaultAsync(u => u.Id == target.Id, cancellationToken);
+            if (user is null)
+            {
+                return NothingToReconnect(); // deleted meanwhile
+            }
 
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == target.Id, cancellationToken);
-        if (user is null)
-        {
-            return NothingToReconnect(); // deleted meanwhile
-        }
+            user.LinkUpt(upt.Oid);
+            user.Seen(upt.Name, now);
+            db.UserIdentities.Add(new UserIdentity(user.Id, UserIdentity.UptMicrosoft, upt.Oid, upt.Email, now));
+            await db.UnlinkedIdentities.Where(u => u.Provider == UserIdentity.UptMicrosoft && u.Subject == upt.Oid && u.UserId == user.Id)
+                .ExecuteDeleteAsync(cancellationToken);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return NothingToReconnect(); // the account was deleted meanwhile
+            }
+            catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+            {
+                return NothingToReconnect(); // the account was deleted meanwhile
+            }
+            catch (DbUpdateException e) when (SignIn.UniqueViolation(e) is { } key)
+            {
+                // Linked somewhere at the same moment: this account to another UPT account, or this UPT account elsewhere.
+                return key == "ix_user_identities_user_id_provider" ? ReconnectAlreadyLinked() : NothingToReconnect();
+            }
 
-        // Linked again, and no longer "unlinked from this account": one transaction, so a clash leaves both as they were.
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        user.LinkUpt(upt.Oid);
-        user.Seen(upt.Name, now);
-        db.UserIdentities.Add(new UserIdentity(user.Id, UserIdentity.UptMicrosoft, upt.Oid, upt.Email, now));
-        await db.UnlinkedIdentities.Where(u => u.Provider == UserIdentity.UptMicrosoft && u.Subject == upt.Oid && u.UserId == user.Id)
-            .ExecuteDeleteAsync(cancellationToken);
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            LogUptReconnected(logger);
+            return TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, user, UserIdentity.UptMicrosoft, isNew: false, now, cancellationToken));
         }
-        catch (DbUpdateConcurrencyException)
-        {
-            return NothingToReconnect(); // the account was deleted meanwhile
-        }
-        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
-        {
-            return NothingToReconnect(); // the account was deleted meanwhile
-        }
-        catch (DbUpdateException e) when (SignIn.UniqueViolation(e) is { } key)
-        {
-            // Linked somewhere at the same moment: this account to another UPT account, or this UPT account elsewhere.
-            return key == "ix_user_identities_user_id_provider"
-                ? Problems.Of(StatusCodes.Status409Conflict, "already-linked", "Another UPT account is linked",
-                    "That account has linked another UPT account since. Sign in with your email instead.")
-                : NothingToReconnect();
-        }
-
-        LogUptReconnected(logger);
-        return TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, user, UserIdentity.UptMicrosoft, isNew: false, now, cancellationToken));
     }
+
+    /// <summary>The account a UPT account is linked to now (its identity, or the previous release's
+    /// <c>entra_object_id</c>), or null.</summary>
+    private static async Task<User?> LinkedAccountAsync(CampusPulseDbContext db, string oid, CancellationToken cancellationToken) =>
+        await (from identity in db.UserIdentities
+               join user in db.Users on identity.UserId equals user.Id
+               where identity.Provider == UserIdentity.UptMicrosoft && identity.Subject == oid
+               select user).FirstOrDefaultAsync(cancellationToken)
+        ?? await db.Users.FirstOrDefaultAsync(u => u.EntraObjectId == oid, cancellationToken);
+
+    private static ProblemHttpResult ReconnectAlreadyLinked() => Problems.Of(StatusCodes.Status409Conflict, "already-linked",
+        "Another UPT account is linked", "That account has linked another UPT account since. Sign in with your email instead.");
 
     /// <summary>The account a UPT account may be reconnected to: the one it was last unlinked from, when it is linked
     /// to none now.</summary>

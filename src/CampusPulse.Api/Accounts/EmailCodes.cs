@@ -81,24 +81,43 @@ internal static partial class EmailCodes
     }
 
     /// <summary>
-    /// Checks <paramref name="code"/> (spaces in it ignored) against <paramref name="email"/>'s live code, in its own
-    /// transaction: null when it is right (the code is used up), else 400 <c>invalid-code</c> (wrong, expired or used;
-    /// the attempt is counted) or 400 <c>code-burned</c> (the 5th wrong attempt: ask for a new one). The context is
-    /// cleared afterwards.
+    /// Checks <paramref name="code"/> (spaces in it ignored) against <paramref name="email"/>'s live code: null when it is
+    /// right (the code is used up), else 400 <c>invalid-code</c> (wrong, expired or used; the attempt is counted) or 400
+    /// <c>code-burned</c> (the 5th wrong attempt: ask for a new one).
+    /// <para>Alone it commits in a transaction of its own and clears the context. Inside the caller's transaction it keeps
+    /// the code row locked until the caller commits, so the change the code allows commits together with the code's use:
+    /// an identical request waiting on the row then sees both (#71). The caller commits a refusal too (the attempt
+    /// counts).</para>
     /// </summary>
     internal static async Task<ProblemHttpResult?> CheckAsync(CampusPulseDbContext db, string email, string? code, CodePurpose purpose,
         DateTimeOffset now, ILogger logger, CancellationToken cancellationToken)
     {
+        var alone = db.Database.CurrentTransaction is null;
         CodeCheck check;
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        var transaction = alone ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        try
         {
             var row = await LockAsync(db, email, create: false, cancellationToken);
             check = row?.Check(EmailSignInCode.Clean(code), now) ?? CodeCheck.Invalid;
             await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync();
+            }
         }
 
-        db.ChangeTracker.Clear();
+        if (alone)
+        {
+            db.ChangeTracker.Clear();
+        }
+
         if (check == CodeCheck.Accepted)
         {
             return null;

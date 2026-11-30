@@ -189,31 +189,32 @@ public static partial class MeEndpoint
 
             // Each answer rests on one row read once (READ COMMITTED: every query sees the latest commits, so two queries
             // can see different moments). A request linking the same UPT account at the same moment can only add "this
-            // account has this UPT account", which every step below answers with 200; a 409 always names a real
-            // conflict (#71).
-            var mine = await db.UserIdentities.Where(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft)
-                .Select(i => i.Subject).FirstOrDefaultAsync(cancellationToken);
-            if (mine == upt.Oid)
-            {
-                return TypedResults.Ok(await MeResponse.OfAsync(db, user, cancellationToken));
-            }
-
-            if (mine is not null)
-            {
-                return AlreadyLinked();
-            }
-
+            // account has this UPT account", which each step answers with 200; a 409 always names a conflict that is in
+            // the committed data (#71).
             var owner = await db.UserIdentities.Where(i => i.Provider == UserIdentity.UptMicrosoft && i.Subject == upt.Oid)
                 .Select(i => (Guid?)i.UserId).SingleOrDefaultAsync(cancellationToken);
             if (owner == user.Id)
             {
-                return TypedResults.Ok(await MeResponse.OfAsync(db, user, cancellationToken)); // linked since the first read
+                return TypedResults.Ok(await FreshMeAsync(db, user.Id, cancellationToken));
             }
 
             if (owner is not null
                 || await db.Users.AnyAsync(u => u.EntraObjectId == upt.Oid && u.Id != user.Id, cancellationToken))
             {
                 return IdentityInUse();
+            }
+
+            var mine = await db.UserIdentities.Where(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft)
+                .Select(i => i.Subject).FirstOrDefaultAsync(cancellationToken);
+            if (mine == upt.Oid)
+            {
+                return TypedResults.Ok(await FreshMeAsync(db, user.Id, cancellationToken)); // linked since the owner was read
+            }
+
+            // Another UPT account: an identity, or the previous release's entra_object_id without one.
+            if ((mine ?? user.EntraObjectId) is { } other && other != upt.Oid)
+            {
+                return AlreadyLinked();
             }
 
             user.LinkUpt(upt.Oid);
@@ -328,6 +329,11 @@ public static partial class MeEndpoint
     /// sign-in.</summary>
     internal static ProblemHttpResult NoAccount() => Problems.Of(StatusCodes.Status404NotFound, "account-gone", "No account",
         "This sign-in has no CampusPulse account: it was deleted or never created. Sign out; signing in again creates a new one.");
+
+    /// <summary>The account as committed now: a request that finds its link already made by another one answers what
+    /// that one wrote (the UPT email, the name).</summary>
+    private static async Task<MeResponse> FreshMeAsync(CampusPulseDbContext db, Guid userId, CancellationToken cancellationToken) =>
+        await MeResponse.OfAsync(db, await db.Users.AsNoTracking().SingleAsync(u => u.Id == userId, cancellationToken), cancellationToken);
 
     /// <summary>The unique index on the account email, and the one that allows one UPT account per account.</summary>
     private const string EmailKey = "ix_users_verified_email";

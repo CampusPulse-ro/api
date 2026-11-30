@@ -382,7 +382,16 @@ public sealed class UptAccountTests(PostgresAppFactory factory) : IClassFixture<
         foreach (var answer in answers.Where(a => a.StatusCode != HttpStatusCode.OK))
         {
             var body = await answer.Content.ReadAsStringAsync();
-            var type = body.Length > 0 && JsonDocument.Parse(body).RootElement.TryGetProperty("type", out var t) ? t.GetString() : null;
+            string? type;
+            try
+            {
+                type = JsonDocument.Parse(body).RootElement.TryGetProperty("type", out var t) ? t.GetString() : null;
+            }
+            catch (JsonException)
+            {
+                type = body.Length > 200 ? body[..200] : body; // not a ProblemDetails: show what it is
+            }
+
             refusals.Add($"{(int)answer.StatusCode} {type}");
         }
 
