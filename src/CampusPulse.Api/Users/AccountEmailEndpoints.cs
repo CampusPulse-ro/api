@@ -23,9 +23,11 @@ public static partial class AccountEmailEndpoints
 {
     public static IEndpointRouteBuilder MapAccountEmail(this IEndpointRouteBuilder app)
     {
-        var email = app.MapGroup("/me/email").RequireAuthorization().RequireRateLimiting(RateLimitSetup.AccountPolicy).WithTags("Users");
+        var email = app.MapGroup("/me/email").RequireAuthorization().WithTags("Users");
 
+        // Each start emails an address the caller names: the per-network email limit, as for /auth/email/start.
         email.MapPost("/start", Start)
+            .RequireRateLimiting(RateLimitSetup.EmailStartPolicy)
             .WithName("StartAddEmail")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -63,7 +65,7 @@ public static partial class AccountEmailEndpoints
             return refused;
         }
 
-        return await EmailCodes.SendAsync(db, sender, Emails.Normalize(request.Email), request.Language, time, context,
+        return await EmailCodes.SendAsync(db, sender, Emails.Normalize(request.Email), request.Language, CodePurpose.AddEmail, time, context,
             loggers.CreateLogger(AuthEndpoints.LogCategory), cancellationToken) is { } notSent
             ? notSent
             : TypedResults.Accepted((string?)null, EmailCodes.Started);
@@ -95,7 +97,7 @@ public static partial class AccountEmailEndpoints
 
         var email = Emails.Normalize(request.Email);
         var logger = loggers.CreateLogger(AuthEndpoints.LogCategory);
-        if (await EmailCodes.CheckAsync(db, email, request.Code, time.GetUtcNow(), logger, cancellationToken) is { } wrong)
+        if (await EmailCodes.CheckAsync(db, email, request.Code, CodePurpose.AddEmail, time.GetUtcNow(), logger, cancellationToken) is { } wrong)
         {
             return wrong;
         }
@@ -104,6 +106,11 @@ public static partial class AccountEmailEndpoints
         if (account is null)
         {
             return MeEndpoint.NoAccount();
+        }
+
+        if (account.Email is not null && account.Email != email)
+        {
+            return EmailAlreadyVerified(); // another address was added at the same moment
         }
 
         account.VerifyEmail(email);
@@ -125,8 +132,7 @@ public static partial class AccountEmailEndpoints
     {
         if (user.Email is not null)
         {
-            return Problems.Of(StatusCodes.Status409Conflict, "email-already-verified", "This account has an email",
-                "An account's verified email can't be changed.");
+            return EmailAlreadyVerified();
         }
 
         if (!Emails.IsValid(email))
@@ -137,6 +143,9 @@ public static partial class AccountEmailEndpoints
         var normalized = Emails.Normalize(email);
         return await db.Users.AnyAsync(u => u.Email == normalized, cancellationToken) ? EmailInUse() : null;
     }
+
+    private static ProblemHttpResult EmailAlreadyVerified() => Problems.Of(StatusCodes.Status409Conflict, "email-already-verified",
+        "This account has an email", "An account's verified email can't be changed.");
 
     private static ProblemHttpResult EmailInUse() => Problems.Of(StatusCodes.Status409Conflict, "email-in-use",
         "Another account has this email", "Another CampusPulse account signs in with this address. Use another one.");

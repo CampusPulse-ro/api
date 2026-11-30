@@ -18,15 +18,15 @@ public sealed record TokenResponse(
     bool IsNew,
     MeResponse User);
 
+/// <summary>How a UPT sign-in came out: the account (and whether it was made now), or, when the UPT account was unlinked
+/// from an account and isn't linked now, that account (<see cref="PreviouslyLinkedTo"/>; no account is chosen).</summary>
+public sealed record UptSignIn(User? User, bool Created, User? PreviouslyLinkedTo);
+
 /// <summary>
 /// Finding, linking and creating accounts when someone signs in, and the tokens a sign-in gets. Email addresses are
 /// compared normalized (trimmed, lowercase); both an address confirmed with a code and a UPT account's address count as
 /// verified, so an address joins the two.
 /// </summary>
-/// <summary>How a UPT sign-in came out: the account (and whether it was made now), or, when the UPT account was unlinked
-/// from an account and isn't linked now, that account (<see cref="PreviouslyLinkedTo"/>; no account is chosen).</summary>
-public sealed record UptSignIn(User? User, bool Created, User? PreviouslyLinkedTo);
-
 public static class SignIn
 {
     public const string EmailMethod = "email";
@@ -45,8 +45,9 @@ public static class SignIn
     /// automatically: both addresses are verified; only a UPT address counts, <see cref="UptClaims.VerifiedEmail"/>);</item>
     /// <item>else a new account, with the UPT address unless another account has it.</item>
     /// </list>
-    /// <paramref name="createNew"/> (the student chose a new account) skips steps 2 and 3. Two first sign-ins at once
-    /// make one account: the unique keys refuse the second, which then finds the first's.
+    /// <paramref name="createNew"/> (the student chose a new account after step 2's answer) skips steps 2 and 3; it means
+    /// nothing otherwise, so a stray one can't split a student into a second account. Two first sign-ins at once make one
+    /// account: the unique keys refuse the second, which then finds the first's.
     /// </summary>
     public static async Task<UptSignIn> UptAsync(CampusPulseDbContext db, UptClaims upt, DateTimeOffset now, bool createNew,
         CancellationToken cancellationToken)
@@ -70,14 +71,15 @@ public static class SignIn
 
                 var verified = upt.VerifiedEmail;
                 var existing = await db.Users.FirstOrDefaultAsync(u => u.EntraObjectId == upt.Oid, cancellationToken);
-                if (existing is null && !createNew)
+                if (existing is null)
                 {
-                    if (await PreviousAccountAsync(db, upt.Oid, cancellationToken) is { } previous)
+                    var previous = await PreviousAccountAsync(db, upt.Oid, cancellationToken);
+                    if (previous is not null && !createNew)
                     {
                         return new UptSignIn(null, false, previous);
                     }
 
-                    if (verified is { } email)
+                    if (previous is null && verified is { } email)
                     {
                         existing = await db.Users.FirstOrDefaultAsync(u => u.Email == email
                             && !db.UserIdentities.Any(i => i.UserId == u.Id && i.Provider == UserIdentity.UptMicrosoft), cancellationToken);

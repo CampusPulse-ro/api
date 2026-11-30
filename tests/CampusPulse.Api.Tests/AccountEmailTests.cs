@@ -24,6 +24,7 @@ public sealed class AccountEmailTests(PostgresAppFactory factory) : IClassFixtur
         var unlinked = await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
 
         Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        Assert.Contains("add this address", app.Email.Sent.Single(m => m.To == email).Text);
         Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
         Assert.Equal(email, (await verified.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("email").GetString());
         Assert.Equal(HttpStatusCode.OK, again.StatusCode); // the same address again: a retry, not an error

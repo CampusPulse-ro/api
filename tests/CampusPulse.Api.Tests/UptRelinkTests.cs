@@ -80,6 +80,7 @@ public sealed class UptRelinkTests(PostgresAppFactory factory) : IClassFixture<P
         var body = await started.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal((600, Emails.Mask(account.User.Email!)), (body.GetProperty("expiresInSeconds").GetInt32(), body.GetProperty("emailHint").GetString()));
         Assert.StartsWith("Codul", app.Email.Sent[^1].Subject);
+        Assert.Contains("reconecta contul UPT", app.Email.Sent[^1].Text);
         var code = app.Email.CodeFor(account.User.Email!);
 
         var reconnected = await AccountsApp.Tokens(await app.Post("/auth/microsoft/reconnect/verify",
@@ -180,6 +181,20 @@ public sealed class UptRelinkTests(PostgresAppFactory factory) : IClassFixture<P
 
         await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
         await AssertPreviouslyLinked(await app.Post("/auth/microsoft", new { accessToken = TestAuth.Token(oid: oid) }), account.User.Email!);
+    }
+
+    /// <summary><c>createNew</c> means something only after a <c>409 upt-previously-linked</c>: sent otherwise, it doesn't
+    /// split the student into a second account.</summary>
+    [PostgresFact]
+    public async Task CreateNew_without_a_previous_link_still_links_by_the_address()
+    {
+        using var app = new AccountsApp(factory);
+        var oid = NewOid();
+        var account = await app.SignInByEmail($"{oid}@student.upt.ro");
+
+        var signIn = await AccountsApp.Tokens(await app.Post("/auth/microsoft", new { accessToken = TestAuth.Token(oid: oid), createNew = true }));
+
+        Assert.Equal((account.User.Id, false), (signIn.User.Id, signIn.IsNew));
     }
 
     /// <summary>A UPT account never unlinked from anything still links by its verified address (unchanged, case b).</summary>

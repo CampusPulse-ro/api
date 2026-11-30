@@ -25,7 +25,8 @@ internal static partial class EmailCodes
     /// or when sending fails: then the code is withdrawn (not counted) and the one it replaced works again.
     /// </summary>
     internal static async Task<ProblemHttpResult?> SendAsync(CampusPulseDbContext db, IEmailSender sender, string email,
-        SignInLanguage language, TimeProvider time, HttpContext context, ILogger logger, CancellationToken cancellationToken)
+        SignInLanguage language, CodePurpose purpose, TimeProvider time, HttpContext context, ILogger logger,
+        CancellationToken cancellationToken)
     {
         if (!sender.IsConfigured)
         {
@@ -54,7 +55,7 @@ internal static partial class EmailCodes
 
         // Sent and, when that fails, withdrawn whether or not the client is still waiting: a code issued and counted
         // must not be left behind by a dropped connection. The sender's own timeout bounds it.
-        var message = SignInEmail.Compose(email, code, language);
+        var message = SignInEmail.Compose(email, code, language, purpose);
         bool sent;
         try
         {
@@ -71,11 +72,11 @@ internal static partial class EmailCodes
         if (!sent)
         {
             await WithdrawAsync(db, email, now, replaced, CancellationToken.None);
-            LogCodeNotDelivered(logger);
+            LogCodeNotDelivered(logger, purpose);
             return Unavailable("The email couldn't be sent. Try again later.");
         }
 
-        LogCodeSent(logger);
+        LogCodeSent(logger, purpose);
         return null;
     }
 
@@ -85,8 +86,8 @@ internal static partial class EmailCodes
     /// the attempt is counted) or 400 <c>code-burned</c> (the 5th wrong attempt: ask for a new one). The context is
     /// cleared afterwards.
     /// </summary>
-    internal static async Task<ProblemHttpResult?> CheckAsync(CampusPulseDbContext db, string email, string? code, DateTimeOffset now,
-        ILogger logger, CancellationToken cancellationToken)
+    internal static async Task<ProblemHttpResult?> CheckAsync(CampusPulseDbContext db, string email, string? code, CodePurpose purpose,
+        DateTimeOffset now, ILogger logger, CancellationToken cancellationToken)
     {
         CodeCheck check;
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
@@ -103,7 +104,7 @@ internal static partial class EmailCodes
             return null;
         }
 
-        LogCodeRefused(logger, check.ToString());
+        LogCodeRefused(logger, purpose, check.ToString());
         return check == CodeCheck.Burned
             ? Problems.Of(StatusCodes.Status400BadRequest, "code-burned", "Too many wrong codes",
                 "This code can't be used any more: ask for a new one.")
@@ -153,15 +154,15 @@ internal static partial class EmailCodes
         await transaction.CommitAsync(cancellationToken);
     }
 
-    [LoggerMessage(EventId = 100, Level = LogLevel.Information, Message = "Email sign-in code sent")]
-    private static partial void LogCodeSent(ILogger logger);
+    [LoggerMessage(EventId = 100, Level = LogLevel.Information, Message = "Email code sent ({Purpose})")]
+    private static partial void LogCodeSent(ILogger logger, CodePurpose purpose);
 
     [LoggerMessage(EventId = 108, Level = LogLevel.Error, Message = "The email sender failed: {Reason}\n{StackTrace}")]
     private static partial void LogSenderFailed(ILogger logger, string reason, string? stackTrace);
 
-    [LoggerMessage(EventId = 101, Level = LogLevel.Warning, Message = "Email sign-in code not delivered (the code was withdrawn)")]
-    private static partial void LogCodeNotDelivered(ILogger logger);
+    [LoggerMessage(EventId = 101, Level = LogLevel.Warning, Message = "Email code not delivered ({Purpose}; the code was withdrawn)")]
+    private static partial void LogCodeNotDelivered(ILogger logger, CodePurpose purpose);
 
-    [LoggerMessage(EventId = 102, Level = LogLevel.Information, Message = "Email sign-in code refused: {Outcome}")]
-    private static partial void LogCodeRefused(ILogger logger, string outcome);
+    [LoggerMessage(EventId = 102, Level = LogLevel.Information, Message = "Email code refused ({Purpose}): {Outcome}")]
+    private static partial void LogCodeRefused(ILogger logger, CodePurpose purpose, string outcome);
 }

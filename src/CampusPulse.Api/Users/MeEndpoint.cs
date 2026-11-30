@@ -155,7 +155,7 @@ public static partial class MeEndpoint
     /// Links a UPT Microsoft account (its Entra access token in the body) to the signed-in account, and answers the
     /// account. 200 also when it was linked already. 409 <c>identity-in-use</c> when that UPT account belongs to another
     /// CampusPulse account (accounts aren't merged), 409 <c>already-linked</c> when this account has a different UPT
-    /// account; 401 <c>microsoft-token-invalid</c>; 503 <c>microsoft-unavailable</c>. An account without a verified
+    /// account; 422 <c>microsoft-token-invalid</c>; 503 <c>microsoft-unavailable</c>. An account without a verified
     /// email gets the UPT account's, when it is a UPT address and no other account has it.
     /// </summary>
     internal static async Task<Results<Ok<MeResponse>, ProblemHttpResult>> LinkUpt(MicrosoftTokenRequest request,

@@ -310,7 +310,7 @@ public sealed class EmailSignInTests(PostgresAppFactory factory) : IClassFixture
         Assert.DoesNotContain(logs.Entries, e => secrets.Any(s =>
             e.Message.Contains(s, StringComparison.OrdinalIgnoreCase)
             || e.ScopeValues.Any(kv => kv.Value?.ToString()?.Contains(s, StringComparison.OrdinalIgnoreCase) == true)));
-        Assert.Contains(logs.Entries, e => e.Category == AuthEndpoints.LogCategory && e.Message == "Email sign-in code sent");
+        Assert.Contains(logs.Entries, e => e.Category == AuthEndpoints.LogCategory && e.Message == "Email code sent (SignIn)");
         Assert.Contains(logs.Entries, e => e.Category == AuthEndpoints.LogCategory && e.Message == "Signed in with an email code (new account: True)");
     }
 }

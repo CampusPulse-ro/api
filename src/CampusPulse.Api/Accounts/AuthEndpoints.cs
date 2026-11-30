@@ -6,6 +6,7 @@ using CampusPulse.Domain.Users;
 using CampusPulse.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace CampusPulse.Api.Accounts;
 
@@ -119,7 +120,7 @@ public static partial class AuthEndpoints
             return SignInUnavailable();
         }
 
-        return await EmailCodes.SendAsync(db, sender, Emails.Normalize(request.Email), request.Language, time, context,
+        return await EmailCodes.SendAsync(db, sender, Emails.Normalize(request.Email), request.Language, CodePurpose.SignIn, time, context,
             loggers.CreateLogger(LogCategory), cancellationToken) is { } refused
             ? refused
             : TypedResults.Accepted((string?)null, EmailCodes.Started);
@@ -146,7 +147,7 @@ public static partial class AuthEndpoints
         var email = Emails.Normalize(request.Email);
         var now = time.GetUtcNow();
         var logger = loggers.CreateLogger(LogCategory);
-        if (await EmailCodes.CheckAsync(db, email, request.Code, now, logger, cancellationToken) is { } refused)
+        if (await EmailCodes.CheckAsync(db, email, request.Code, CodePurpose.SignIn, now, logger, cancellationToken) is { } refused)
         {
             return refused;
         }
@@ -218,8 +219,8 @@ public static partial class AuthEndpoints
             return NothingToReconnect();
         }
 
-        return await EmailCodes.SendAsync(db, sender, target.Email!, request.Language, time, context, loggers.CreateLogger(LogCategory),
-            cancellationToken) is { } refused
+        return await EmailCodes.SendAsync(db, sender, target.Email!, request.Language, CodePurpose.ReconnectUpt, time, context,
+            loggers.CreateLogger(LogCategory), cancellationToken) is { } refused
             ? refused
             : TypedResults.Accepted((string?)null, new MicrosoftReconnectStartResponse(EmailCodes.Started.ExpiresInSeconds,
                 EmailCodes.Started.ResendAfterSeconds, Emails.Mask(target.Email!)));
@@ -260,7 +261,7 @@ public static partial class AuthEndpoints
 
         var now = time.GetUtcNow();
         var logger = loggers.CreateLogger(LogCategory);
-        if (await EmailCodes.CheckAsync(db, target.Email!, request.Code, now, logger, cancellationToken) is { } refused)
+        if (await EmailCodes.CheckAsync(db, target.Email!, request.Code, CodePurpose.ReconnectUpt, now, logger, cancellationToken) is { } refused)
         {
             return refused;
         }
@@ -282,6 +283,14 @@ public static partial class AuthEndpoints
         {
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return NothingToReconnect(); // the account was deleted meanwhile
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+        {
+            return NothingToReconnect(); // the account was deleted meanwhile
         }
         catch (DbUpdateException e) when (SignIn.UniqueViolation(e) is { } key)
         {
