@@ -345,9 +345,57 @@ public sealed class UptAccountTests(PostgresAppFactory factory) : IClassFixture<
         var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
             app.Post("/me/identities/upt-microsoft", new { accessToken = TestAuth.Token(oid: oid) }, account.AccessToken)));
 
-        Assert.All(answers, answer => Assert.Equal(HttpStatusCode.OK, answer.StatusCode));
+        Assert.Empty(await RefusalsAsync(answers));
         await using var db = factory.CreateDbContext();
         Assert.Equal(oid, Assert.Single(await db.UserIdentities.Where(i => i.UserId == account.User.Id).ToListAsync()).Subject);
+    }
+
+    /// <summary>
+    /// The same link many times at once, over many rounds (#71): every request answers 200. A request used to answer
+    /// 409 <c>already-linked</c> for its own link when another one committed between two of its checks.
+    /// </summary>
+    [PostgresFact]
+    public async Task Many_identical_links_at_once_all_answer_200()
+    {
+        using var app = new AccountsApp(factory);
+        var refusals = new List<string>();
+        for (var round = 0; round < 12; round++)
+        {
+            var oid = NewOid();
+            var account = await app.SignInByEmail(AccountsApp.NewEmail());
+
+            var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+                app.Post("/me/identities/upt-microsoft", new { accessToken = TestAuth.Token(oid: oid) }, account.AccessToken)));
+
+            refusals.AddRange((await RefusalsAsync(answers)).Select(r => $"round {round}: {r}"));
+            await using var db = factory.CreateDbContext();
+            Assert.Equal(oid, Assert.Single(await db.UserIdentities.Where(i => i.UserId == account.User.Id).ToListAsync()).Subject);
+        }
+
+        Assert.True(refusals.Count == 0, $"{refusals.Count} of {12 * 8} identical links refused:\n{string.Join("\n", refusals)}");
+    }
+
+    /// <summary>Every answer that isn't a 200, with its status and problem type.</summary>
+    private static async Task<List<string>> RefusalsAsync(IEnumerable<HttpResponseMessage> answers)
+    {
+        var refusals = new List<string>();
+        foreach (var answer in answers.Where(a => a.StatusCode != HttpStatusCode.OK))
+        {
+            var body = await answer.Content.ReadAsStringAsync();
+            string? type;
+            try
+            {
+                type = JsonDocument.Parse(body).RootElement.TryGetProperty("type", out var t) ? t.GetString() : null;
+            }
+            catch (JsonException)
+            {
+                type = body.Length > 200 ? body[..200] : body; // not a ProblemDetails: show what it is
+            }
+
+            refusals.Add($"{(int)answer.StatusCode} {type}");
+        }
+
+        return refusals;
     }
 
     /// <summary>Another UPT account gets linked to this account while this one is being linked (forced with a trigger):
