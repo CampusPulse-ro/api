@@ -137,6 +137,14 @@ public static class Emails
     public static bool IsUpt(string normalizedEmail) =>
         normalizedEmail.EndsWith("@upt.ro", StringComparison.Ordinal) || normalizedEmail.EndsWith(".upt.ro", StringComparison.Ordinal);
 
+    /// <summary>An address as a hint that doesn't give it away: the first character of the local part, then
+    /// <c>***</c> and the domain (<c>s***@gmail.com</c>).</summary>
+    public static string Mask(string email)
+    {
+        var at = email.LastIndexOf('@');
+        return at <= 0 ? "***" : $"{email[0]}***{email[at..]}";
+    }
+
     /// <summary>A plain address (no display name), at most <see cref="MaxLength"/> characters, with one <c>@</c> and a
     /// dot in its domain.</summary>
     public static bool IsValid(string? email)

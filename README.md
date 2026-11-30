@@ -78,14 +78,18 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
 |---|---|---|
 | `POST /auth/email/start` | none | `{ "email": "ana@example.com", "language": "en" }` (`"en"` or `"ro"`, the email's language) → **202** `{ "expiresInSeconds": 600, "resendAfterSeconds": 60 }`, **always**, whether or not an account has the address (signing in creates one, so nothing is revealed). Sends "Your CampusPulse code: 123456". **400** `invalid-email`; **429** `too-many-codes` (with `Retry-After`) or the per-IP limit; **503** `email-unavailable` |
 | `POST /auth/email/verify` | none | `{ "email": "ana@example.com", "code": "123456" }` → **200** `TokenResponse`, `isNew: true` when the account was made now. **400** `invalid-code` (wrong, expired or used; the attempt counts), **400** `code-burned` after 5 wrong attempts: ask for a new code |
-| `POST /auth/microsoft` | none | `{ "accessToken": "<Entra token for api://<client>/access_as_user>" }` → **200** `TokenResponse`. **401** `microsoft-token-invalid`, **503** `microsoft-unavailable` |
+| `POST /auth/microsoft` | none | `{ "accessToken": "<Entra token for api://<client>/access_as_user>", "createNew": false }` (`createNew` optional) → **200** `TokenResponse`. **409** `upt-previously-linked` with `"emailHint": "s***@gmail.com"` when the student unlinked this UPT account from that account (see [UPT unlinked](#upt-unlinked-from-an-account)); send again with `"createNew": true` to make a new account instead (`createNew` means nothing without that 409: a UPT account that wasn't unlinked signs in or links as usual). **422** `microsoft-token-invalid`, **503** `microsoft-unavailable` |
+| `POST /auth/microsoft/reconnect/start` | none | `{ "accessToken": "<Entra token>", "language": "en" }` (`language` optional) → **202** `{ "expiresInSeconds": 600, "resendAfterSeconds": 60, "emailHint": "s***@gmail.com" }`: a code goes to the account it was unlinked from. **409** `nothing-to-reconnect` (it is linked, or was never unlinked), **422** `microsoft-token-invalid`, **429** `too-many-codes`, **503** `email-unavailable` |
+| `POST /auth/microsoft/reconnect/verify` | none | `{ "accessToken": "<Entra token>", "code": "123456" }` → **200** `TokenResponse` as that account, UPT linked again. **400** `invalid-code` / `code-burned`, **409** `nothing-to-reconnect` / `already-linked` (that account has linked another UPT account since), **422** `microsoft-token-invalid` |
 | `POST /auth/refresh` | none | `{ "refreshToken": "…" }` → **200** `TokenResponse` with **both tokens new**; the old refresh token stops working. **401** `refresh-invalid`: expired, revoked, or already used (then its whole session is revoked): sign out |
 | `POST /auth/sign-out` | none | `{ "refreshToken": "…" }` → **204**, also for an unknown or revoked token. Ends that session |
-| `GET /me` | bearer | → **200** `Me`; **404** when the account is gone |
-| `POST /me` | bearer | installed apps only (Entra token): creates the account (**201**) or returns it (**200**). With our token: **200**, or **404** once deleted |
+| `GET /me` | bearer | → **200** `Me`; **404** `account-gone` when the account is gone (every per-student endpoint answers this) |
+| `POST /me` | bearer | installed apps only (Entra token): creates the account (**201**) or returns it (**200**), by the rules of `POST /auth/microsoft`: **409** `upt-previously-linked` too. With our token: **200**, or **404** once deleted |
 | `DELETE /me` | bearer | → **204**, also when there was nothing to delete (see [Data](#data)) |
-| `POST /me/identities/upt-microsoft` | bearer | `{ "accessToken": "<Entra token>" }` → **200** `Me`. **409** `identity-in-use` (that UPT account belongs to another CampusPulse account; accounts aren't merged), **409** `already-linked` (this account has another UPT account), **401** `microsoft-token-invalid`. When another account takes the UPT address at the same moment, UPT is linked without it |
-| `DELETE /me/identities/upt-microsoft` | bearer | → **204**, also when none is linked. **409** `last-sign-in-method` when the account has no verified email |
+| `POST /me/identities/upt-microsoft` | bearer | `{ "accessToken": "<Entra token>" }` → **200** `Me`. **409** `identity-in-use` (that UPT account belongs to another CampusPulse account; accounts aren't merged), **409** `already-linked` (this account has another UPT account), **422** `microsoft-token-invalid` (not a 401: the session is fine, the Microsoft token isn't). When another account takes the UPT address at the same moment, UPT is linked without it |
+| `DELETE /me/identities/upt-microsoft` | bearer | → **204**, also when none is linked. **409** `last-sign-in-method` when the account has no verified email (add one first, below). The unlink is remembered: see [UPT unlinked](#upt-unlinked-from-an-account) |
+| `POST /me/email/start` | bearer | `{ "email": "ana@example.com", "language": "en" }` (`language` optional): an account without a verified email adds one → **202** like `/auth/email/start` (and its per-network limit). **400** `invalid-email`, **409** `email-already-verified` (an account's email never changes), **409** `email-in-use` (another account has it), **429** `too-many-codes`, **503** `email-unavailable` |
+| `POST /me/email/verify` | bearer | `{ "email": "ana@example.com", "code": "123456" }` → **200** `Me` with the email (also when it was added already: a retry). **400** `invalid-code` / `code-burned`, and the refusals of the start |
 | `GET /me/deadlines?from=&to=` | bearer | → **200** `[Deadline]` by `dueAt`; `from`/`to` optional instants, both included |
 | `POST /me/deadlines` | bearer | `{ "title": "Lab 3 report", "course": "MSA", "dueAt": "2026-11-30T21:59:00Z", "notes": "PDF" }` (`course`, `notes` optional; `title`, `dueAt` required) → **201** `Deadline`. **400** `invalid-deadline` (title 1-200, course ≤ 200, notes ≤ 2000, `dueAt` from 2000 to before 2100), **400** `invalid-request` without `dueAt`, **409** `deadline-limit` (500 per student) |
 | `PATCH /me/deadlines/{id}` | bearer | any of `{ "title", "course", "dueAt", "notes", "done" }`; a missing field is unchanged; `title`, `dueAt` and `done` can't be null (**400** `invalid-deadline` / `invalid-request`); a null `course`/`notes` is unchanged and `""` clears it → **200** `Deadline`; **404** for an id that isn't the student's |
@@ -117,10 +121,14 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
   limited per client IP (20 an hour), and every `/auth/*` call (60 a minute per IP): see [Rate limits](#rate-limits).
 - **Email sign-in finds** the account with that verified email, else one whose linked UPT account has it (a UPT
   address), else makes a new one.
-- **UPT sign-in finds** the account of that UPT account; else **links automatically** to an account whose verified email
-  is the UPT account's (both addresses are verified, so it is the same person) and that has no UPT account yet; else
-  makes a new one, with the UPT address unless another account has it or it isn't a UPT one (then the account has no
-  email, and can only sign in with UPT until it gets one).
+- **UPT sign-in finds** the account of that UPT account; else, when the student unlinked it from an account, **links
+  nothing by itself** (below); else **links automatically** to an account whose verified email is the UPT account's
+  (both addresses are verified, so it is the same person) and that has no UPT account yet; else makes a new one, with
+  the UPT address unless another account has it or it isn't a UPT one (then the account has no email, and can only sign
+  in with UPT until it adds one with `/me/email/*`). Every UPT sign-in ends in a CampusPulse account: there are no
+  UPT-only sessions.
+- **Codes** are the same for every flow that proves an address (email sign-in, reconnecting UPT, adding an email): one
+  live code per address, the same limits, and spaces typed inside a code are ignored.
 - **Refresh tokens:** 256 random bits (base64url), stored as their SHA-256, **60 days** from each refresh, replaced on
   every refresh. One sign-in on one device is one *family*; a token that was already replaced, shown again, means it was
   copied, and revokes the family. Except for **one minute** after its replacement while the replacement is unused: then
@@ -129,13 +137,35 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
   with a new access token. So a family never has two live tokens, and every answer a client may keep holds the live one.
   Clients still refresh one request at a time: a retry after that minute, or after the new token was used, signs the
   device out.
-- Logged as counts only (`Email sign-in code sent`, `Signed in with UPT (new account: True)`, `A refresh token was used
+- Logged as counts only (`Email code sent (SignIn)`, with `ReconnectUpt` or `AddEmail` for the other flows, `Signed in with UPT (new account: True)`, `A refresh token was used
   again: its session was revoked`): never a code, a token or an address. An hourly job deletes expired refresh tokens
   and an address's code row a day after its last code.
 - **Unconfigured:** without `Auth__SigningKey` (outside Development, where a key per process is made up) no session is
   issued: `/auth/*` answers 503 `sign-in-unavailable` and only UPT Entra tokens work. Without `Auth__TenantId` /
   `Auth__ClientId`, UPT tokens are refused and `/auth/microsoft` answers 503 `microsoft-unavailable`. Either way nothing
   gets in anonymously; the start logs a warning.
+
+### UPT unlinked from an account
+
+Sebastian's rule (2026-11-30, #65): *"if a user chose to cut it off then I see no point in trying to link it again until
+they decide … our app only works with our account alone or both, no UPT-alone account"*. When a student unlinks UPT
+(`DELETE /me/identities/upt-microsoft`), the API remembers it (`unlinked_identities`), and that UPT account is **never
+linked to an account by itself again**:
+
+1. **"Continue with UPT"** (`POST /auth/microsoft`, and an installed app's `POST /me`) answers **409
+   `upt-previously-linked`**, with `emailHint`: the account's email, masked (`s***@gmail.com`). No account is chosen.
+2. The app offers two choices:
+   - **Reconnect to that account:** `POST /auth/microsoft/reconnect/start { accessToken }` emails a code to the
+     account's verified email (the same code and limits as email sign-in); `POST /auth/microsoft/reconnect/verify
+     { accessToken, code }` links UPT back and signs in as that account.
+   - **Make a new account:** `POST /auth/microsoft { accessToken, createNew: true }`: a fresh account with UPT linked;
+     its email is the UPT address only if no other account has it.
+3. Linking it again from the account (`POST /me/identities/upt-microsoft`, signed in) forgets the unlink too.
+
+Deleting the account deletes the record, so the UPT account is free again (a new sign-in makes a new account, or links
+by its address). Installed app versions can't reconnect: their `POST /me` gets the 409, and the student needs the
+current app. Unlinks made before this release (v0.4.x) weren't recorded, so those UPT accounts still link by address
+once.
 
 ### UPT Microsoft (Entra) tokens
 
@@ -164,9 +194,11 @@ clients don't send the student back to sign in) and `/auth/microsoft` answers 50
   minute is fine). When refresh answers 401, sign out
   locally. On sign-out call `POST /auth/sign-out` with the refresh token, then drop both.
 - **Link UPT:** run the Microsoft flow, then `POST /me/identities/upt-microsoft` with its access token. Unlink with
-  `DELETE`, after a confirmation; the server refuses unlinking the last sign-in method.
-- Treat a **404 from `GET /me`** as "this account no longer exists" (deleted, maybe from another device): sign out
-  locally, drop cached data and show sign-in. After a **204 from `DELETE /me`**, sign out locally right away.
+  `DELETE`, after a confirmation; the server refuses unlinking the last sign-in method (`last-sign-in-method`): offer
+  "add an email" (`/me/email/start` → code → `/me/email/verify`) first.
+- **`upt-previously-linked`** from "Continue with UPT": show the two choices below with `emailHint`.
+- Treat a **404 `account-gone`** as "this account no longer exists" (deleted, maybe from another device): sign out
+  locally, drop cached data and show sign-in. A **401** means the session (our token) is the problem: refresh. After a **204 from `DELETE /me`**, sign out locally right away.
 - **Installed versions** that still send Entra tokens keep working: `POST /me` once right after an interactive sign-in
   (never on app start, or a second device would re-create an account deleted on the first), then the Entra token as the
   bearer.
@@ -271,6 +303,9 @@ clients follow `main`.
 - `user_identities`: the sign-in methods linked to an account other than its email: one `upt-microsoft` row (`subject`
   = the `oid`, unique per provider; the UPT account's email; when it was linked). The migration made one for every
   existing account.
+- `unlinked_identities`: a UPT account the student unlinked from an account (provider, subject, the account, when),
+  so it isn't linked again by itself ([UPT unlinked](#upt-unlinked-from-an-account)). In the cascade tree under
+  `users`.
 - `email_sign_in_codes`: per address (normalized; not a key to `users`, since an address that has no account can ask
   for a code): the live code's salted SHA-256, its expiry and failed attempts, and when the last codes were sent (the
   per-address limit). Deleted by the hourly cleanup a day after the last code, and by `DELETE /me` for the account's
@@ -587,7 +622,8 @@ each address to **3 codes per 15 minutes and 10 a day**: that limit is in the da
 until the oldest counted code leaves the window. The per-IP numbers are a guess for one campus behind one NAT: for a
 lab, raise `RateLimits__EmailStart__Limit`.
 
-- A refused request is a **429** ProblemDetails with `Retry-After` (seconds), which browsers can read (CORS exposes it).
+- A refused request is a **429** ProblemDetails of type `rate-limited` with `Retry-After` (seconds), which browsers can
+  read (CORS exposes it). The per-address code limit is `too-many-codes`.
   Clients wait that long before retrying.
 - An invalid token counts as anonymous, so made-up `oid`s can't open buckets of their own. Writes are limited by
   method, so a new endpoint is covered without anyone remembering to, and checked first, so a refused write costs no

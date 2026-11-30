@@ -33,13 +33,14 @@ public sealed class PushTests(PostgresAppFactory factory) : IClassFixture<Postgr
         return request;
     }
 
-    private static async Task AssertProblem(HttpResponseMessage response, HttpStatusCode status)
+    private static async Task<JsonElement> AssertProblem(HttpResponseMessage response, HttpStatusCode status)
     {
         Assert.Equal(status, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal((int)status, problem.GetProperty("status").GetInt32());
         Assert.True(problem.TryGetProperty("requestId", out _));
+        return problem;
     }
 
     [PostgresFact]
@@ -448,7 +449,7 @@ public sealed class PushTests(PostgresAppFactory factory) : IClassFixture<Postgr
         clock.Advance(TimeSpan.FromSeconds(31));
         var later = await SendTest(client, oid);
 
-        await AssertProblem(tooSoon, HttpStatusCode.TooManyRequests);
+        Assert.Equal("rate-limited", (await AssertProblem(tooSoon, HttpStatusCode.TooManyRequests)).GetProperty("type").GetString());
         Assert.Equal("30", tooSoon.Headers.GetValues("Retry-After").Single());
         Assert.Equal(HttpStatusCode.OK, later.StatusCode);
     }
