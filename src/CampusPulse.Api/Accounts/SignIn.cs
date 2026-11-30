@@ -2,6 +2,7 @@ using CampusPulse.Api.Auth;
 using CampusPulse.Api.Users;
 using CampusPulse.Domain.Users;
 using CampusPulse.Infrastructure;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -22,19 +23,32 @@ public sealed record TokenResponse(
 /// compared normalized (trimmed, lowercase); both an address confirmed with a code and a UPT account's address count as
 /// verified, so an address joins the two.
 /// </summary>
+/// <summary>How a UPT sign-in came out: the account (and whether it was made now), or, when the UPT account was unlinked
+/// from an account and isn't linked now, that account (<see cref="PreviouslyLinkedTo"/>; no account is chosen).</summary>
+public sealed record UptSignIn(User? User, bool Created, User? PreviouslyLinkedTo);
+
 public static class SignIn
 {
     public const string EmailMethod = "email";
 
     /// <summary>
-    /// The account of a UPT (Entra) sign-in, and whether it was created now. In order: the account its
-    /// <c>upt-microsoft</c> identity points at; an account the previous release made for it (no identity yet: one is
-    /// added); an account whose verified email is the UPT account's, without a UPT account of its own (linked
-    /// automatically: both addresses are verified); else a new account, with the UPT email unless another account
-    /// has it. Only a UPT address counts (<see cref="UptClaims.VerifiedEmail"/>). Two first sign-ins at once make one
-    /// account: the unique keys refuse the second, which then finds the first's.
+    /// The account of a UPT (Entra) sign-in. Every UPT sign-in maps to a CampusPulse account (Sebastian, #65: "our app
+    /// only works with our account alone or both, no UPT-alone account"). In order:
+    /// <list type="number">
+    /// <item>the account its <c>upt-microsoft</c> identity points at, or one the previous release made for it (no
+    /// identity yet: one is added);</item>
+    /// <item>when the student unlinked it from an account (<see cref="UnlinkedIdentity"/>): nothing is linked by itself
+    /// ("if a user chose to cut it off then I see no point in trying to link it again until they decide"):
+    /// <see cref="UptSignIn.PreviouslyLinkedTo"/> names that account, and the client offers to reconnect it or to make a
+    /// new account;</item>
+    /// <item>an account whose verified email is the UPT account's, without a UPT account of its own (linked
+    /// automatically: both addresses are verified; only a UPT address counts, <see cref="UptClaims.VerifiedEmail"/>);</item>
+    /// <item>else a new account, with the UPT address unless another account has it.</item>
+    /// </list>
+    /// <paramref name="createNew"/> (the student chose a new account) skips steps 2 and 3. Two first sign-ins at once
+    /// make one account: the unique keys refuse the second, which then finds the first's.
     /// </summary>
-    public static async Task<(User User, bool Created)> UptAsync(CampusPulseDbContext db, UptClaims upt, DateTimeOffset now,
+    public static async Task<UptSignIn> UptAsync(CampusPulseDbContext db, UptClaims upt, DateTimeOffset now, bool createNew,
         CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
@@ -51,15 +65,23 @@ public static class SignIn
                         await db.SaveChangesAsync(cancellationToken);
                     }
 
-                    return (linked, false);
+                    return new UptSignIn(linked, false, null);
                 }
 
                 var verified = upt.VerifiedEmail;
                 var existing = await db.Users.FirstOrDefaultAsync(u => u.EntraObjectId == upt.Oid, cancellationToken);
-                if (existing is null && verified is { } email)
+                if (existing is null && !createNew)
                 {
-                    existing = await db.Users.FirstOrDefaultAsync(u => u.Email == email
-                        && !db.UserIdentities.Any(i => i.UserId == u.Id && i.Provider == UserIdentity.UptMicrosoft), cancellationToken);
+                    if (await PreviousAccountAsync(db, upt.Oid, cancellationToken) is { } previous)
+                    {
+                        return new UptSignIn(null, false, previous);
+                    }
+
+                    if (verified is { } email)
+                    {
+                        existing = await db.Users.FirstOrDefaultAsync(u => u.Email == email
+                            && !db.UserIdentities.Any(i => i.UserId == u.Id && i.Provider == UserIdentity.UptMicrosoft), cancellationToken);
+                    }
                 }
 
                 var created = existing is null;
@@ -83,7 +105,7 @@ public static class SignIn
 
                 db.UserIdentities.Add(new UserIdentity(user.Id, UserIdentity.UptMicrosoft, upt.Oid, upt.Email, now));
                 await db.SaveChangesAsync(cancellationToken);
-                return (user, created);
+                return new UptSignIn(user, created, null);
             }
             catch (DbUpdateException e) when (attempt < 3 && IsUniqueViolation(e))
             {
@@ -91,6 +113,23 @@ public static class SignIn
             }
         }
     }
+
+    /// <summary>The account a UPT account was last unlinked from (it still exists: the record goes with the account),
+    /// or null. Only an account with a verified email can have unlinked UPT, so it has one.</summary>
+    public static Task<User?> PreviousAccountAsync(CampusPulseDbContext db, string oid, CancellationToken cancellationToken) =>
+        (from unlinked in db.UnlinkedIdentities
+         join user in db.Users on unlinked.UserId equals user.Id
+         where unlinked.Provider == UserIdentity.UptMicrosoft && unlinked.Subject == oid && user.Email != null
+         orderby unlinked.UnlinkedAt descending
+         select user).FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>409 <c>upt-previously-linked</c>: the UPT account was unlinked from <paramref name="previous"/>, so it isn't
+    /// linked by itself. <c>emailHint</c> is that account's email, masked; the client offers to reconnect it
+    /// (<c>/auth/microsoft/reconnect/*</c>) or to make a new account (<c>createNew</c>).</summary>
+    public static ProblemHttpResult PreviouslyLinked(User previous) => Problems.Of(StatusCodes.Status409Conflict, "upt-previously-linked",
+        "This UPT account was unlinked from an account",
+        "You unlinked this UPT account from your CampusPulse account. Reconnect it (a code goes to that account's email) or make a new account.",
+        new Dictionary<string, object?> { ["emailHint"] = Emails.Mask(previous.Email ?? "") });
 
     /// <summary>
     /// The account of an email sign-in (the code was right), and whether it was created now: the account with that

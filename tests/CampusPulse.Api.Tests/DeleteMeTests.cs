@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using CampusPulse.Api.Users;
 using CampusPulse.Domain.Users;
 using CampusPulse.Infrastructure;
@@ -140,6 +141,7 @@ public sealed class DeleteMeTests(PostgresAppFactory factory) : IClassFixture<Po
 
         var read = await client.SendAsync(Request(HttpMethod.Get, oid));
         Assert.Equal(HttpStatusCode.NotFound, read.StatusCode);
+        Assert.Equal("account-gone", (await read.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
         await using (var db = factory.CreateDbContext())
         {
             Assert.False(await db.Users.AnyAsync(u => u.EntraObjectId == oid));

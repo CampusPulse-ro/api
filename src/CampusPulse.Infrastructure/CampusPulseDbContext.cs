@@ -15,6 +15,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<AccountDeletionCount> AccountDeletionCounts => Set<AccountDeletionCount>();
 
+    public DbSet<UnlinkedIdentity> UnlinkedIdentities => Set<UnlinkedIdentity>();
+
     public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
 
     public DbSet<EmailSignInCode> EmailSignInCodes => Set<EmailSignInCode>();
@@ -127,6 +129,17 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             identity.Property(i => i.Subject).HasMaxLength(UserIdentity.SubjectMaxLength);
             identity.Property(i => i.Email).HasMaxLength(User.EmailMaxLength);
             identity.HasOne<User>().WithMany().HasForeignKey(i => i.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UnlinkedIdentity>(unlinked =>
+        {
+            unlinked.ToTable("unlinked_identities");
+            // One row per provider account and account it was unlinked from; a sign-in looks them up by the former.
+            unlinked.HasKey(u => new { u.Provider, u.Subject, u.UserId });
+            unlinked.Property(u => u.Provider).HasMaxLength(UserIdentity.ProviderMaxLength);
+            unlinked.Property(u => u.Subject).HasMaxLength(UserIdentity.SubjectMaxLength);
+            unlinked.HasOne<User>().WithMany().HasForeignKey(u => u.UserId).OnDelete(DeleteBehavior.Cascade);
+            unlinked.HasIndex(u => u.UserId);
         });
 
         modelBuilder.Entity<EmailSignInCode>(code =>

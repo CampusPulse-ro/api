@@ -162,6 +162,7 @@ public static class RateLimitSetup
                 HttpContext = http,
                 ProblemDetails =
                 {
+                    Type = "rate-limited",
                     Status = StatusCodes.Status429TooManyRequests,
                     Title = "Too many requests",
                     Detail = $"This client sent too many requests. Try again in {seconds} s (Retry-After).",

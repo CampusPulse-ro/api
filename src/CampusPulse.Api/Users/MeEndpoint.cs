@@ -54,6 +54,7 @@ public static partial class MeEndpoint
             .WithName("CreateMe")
             .WithTags("Users")
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status401Unauthorized);
 
         app.MapDelete("/me", DeleteMe)
@@ -68,10 +69,11 @@ public static partial class MeEndpoint
             .RequireRateLimiting(RateLimitSetup.AccountPolicy)
             .WithName("LinkUpt")
             .WithTags("Users")
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .Produces(StatusCodes.Status401Unauthorized);
 
         app.MapDelete("/me/identities/upt-microsoft", UnlinkUpt)
             .RequireAuthorization()
@@ -82,6 +84,7 @@ public static partial class MeEndpoint
             .ProducesProblem(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status401Unauthorized);
 
+        app.MapAccountEmail();
         return app;
     }
 
@@ -105,9 +108,10 @@ public static partial class MeEndpoint
 
     /// <summary>
     /// With a UPT Entra token (installed app versions): creates the student's account, or returns the one their UPT
-    /// account has (201 when created, 200 when it existed), linking it to an account with the same verified email as
-    /// <c>POST /auth/microsoft</c> does. Two first calls at once make one account. With our token the account exists
-    /// already: 200, or 404 once it is deleted.
+    /// account has (201 when created, 200 when it existed), by the same rules as <c>POST /auth/microsoft</c>
+    /// (<see cref="SignIn.UptAsync"/>): a UPT account the student unlinked from an account is never linked again by
+    /// itself, here too: 409 <c>upt-previously-linked</c> (these versions can't reconnect it; the current app can). Two
+    /// first calls at once make one account. With our token the account exists already: 200, or 404 once it is deleted.
     /// </summary>
     internal static async Task<Results<Created<MeResponse>, Ok<MeResponse>, ProblemHttpResult>> CreateMe(ClaimsPrincipal principal,
         CampusPulseDbContext db, TimeProvider time, CancellationToken cancellationToken)
@@ -118,9 +122,14 @@ public static partial class MeEndpoint
             return user is null ? NoAccount() : TypedResults.Ok(await MeResponse.OfAsync(db, user, cancellationToken));
         }
 
-        var (account, created) = await SignIn.UptAsync(db, UptClaims.From(principal), time.GetUtcNow(), cancellationToken);
-        var body = await MeResponse.OfAsync(db, account, cancellationToken);
-        return created ? TypedResults.Created("/me", body) : TypedResults.Ok(body);
+        var result = await SignIn.UptAsync(db, UptClaims.From(principal), time.GetUtcNow(), createNew: false, cancellationToken);
+        if (result.PreviouslyLinkedTo is { } previous)
+        {
+            return SignIn.PreviouslyLinked(previous);
+        }
+
+        var body = await MeResponse.OfAsync(db, result.User!, cancellationToken);
+        return result.Created ? TypedResults.Created("/me", body) : TypedResults.Ok(body);
     }
 
     /// <summary>
@@ -204,6 +213,11 @@ public static partial class MeEndpoint
             }
 
             db.UserIdentities.Add(new UserIdentity(user.Id, UserIdentity.UptMicrosoft, upt.Oid, upt.Email, now));
+            if (await db.UnlinkedIdentities.FindAsync([UserIdentity.UptMicrosoft, upt.Oid, user.Id], cancellationToken) is { } unlinked)
+            {
+                db.UnlinkedIdentities.Remove(unlinked); // linked again: no longer "unlinked from this account"
+            }
+
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
@@ -223,9 +237,11 @@ public static partial class MeEndpoint
     }
 
     /// <summary>Unlinks the account's UPT Microsoft account: 204, also when none was linked. 409
-    /// <c>last-sign-in-method</c> when the account has no verified email, since it couldn't sign in again.</summary>
+    /// <c>last-sign-in-method</c> when the account has no verified email, since it couldn't sign in again. The unlink is
+    /// remembered (<see cref="UnlinkedIdentity"/>): that UPT account is never linked to an account by itself again; signing
+    /// in with it asks the student to reconnect it or to make a new account.</summary>
     internal static async Task<Results<NoContent, ProblemHttpResult>> UnlinkUpt(ClaimsPrincipal principal, CampusPulseDbContext db,
-        ILoggerFactory loggers, CancellationToken cancellationToken)
+        TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var user = await Caller.Users(db, principal).FirstOrDefaultAsync(cancellationToken);
         if (user is null)
@@ -249,6 +265,17 @@ public static partial class MeEndpoint
         if (identity is not null)
         {
             db.UserIdentities.Remove(identity);
+        }
+
+        var subject = identity?.Subject ?? user.EntraObjectId!;
+        var now = time.GetUtcNow();
+        if (await db.UnlinkedIdentities.FindAsync([UserIdentity.UptMicrosoft, subject, user.Id], cancellationToken) is { } earlier)
+        {
+            earlier.Again(now);
+        }
+        else
+        {
+            db.UnlinkedIdentities.Add(new UnlinkedIdentity(UserIdentity.UptMicrosoft, subject, user.Id, now));
         }
 
         user.UnlinkUpt();
@@ -285,10 +312,11 @@ public static partial class MeEndpoint
     internal static Task<User?> FindUserAsync(CampusPulseDbContext db, ClaimsPrincipal principal, CancellationToken cancellationToken) =>
         Caller.Users(db, principal).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 
-    internal static ProblemHttpResult NoAccount() => TypedResults.Problem(
-        statusCode: StatusCodes.Status404NotFound,
-        title: "No account",
-        detail: "This sign-in has no CampusPulse account: it was deleted or never created. Sign out; signing in again creates a new one.");
+    /// <summary>404 <c>account-gone</c>: the token is valid but its account doesn't exist (deleted, maybe from another
+    /// device, or never created). Not a session problem: the app says the account is gone, signs out and shows
+    /// sign-in.</summary>
+    internal static ProblemHttpResult NoAccount() => Problems.Of(StatusCodes.Status404NotFound, "account-gone", "No account",
+        "This sign-in has no CampusPulse account: it was deleted or never created. Sign out; signing in again creates a new one.");
 
     /// <summary>The unique index on the account email, and the one that allows one UPT account per account.</summary>
     private const string EmailKey = "ix_users_verified_email";
