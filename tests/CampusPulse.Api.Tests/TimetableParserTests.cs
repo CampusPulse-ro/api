@@ -52,6 +52,50 @@ public sealed class CellTextTests
     [InlineData(" A. Testescu", null)]
     public void Rooms_are_read_and_normalised(string afterMark, string? room) => Assert.Equal(room, CellText.Room(afterMark));
 
+    /// <summary>Rooms written with their building, as the 2026-27 files write them (#66; teachers invented): each keeps
+    /// its own code, where reading the first word kept the building and lost the room.</summary>
+    [Theory]
+    [InlineData("   room Orologerie 407", "OROLOGERIE-407")]
+    [InlineData("\nA. Testescu (3sgr.)\nsala Orologerie 112", "OROLOGERIE-112")]
+    [InlineData(" \nOrol  114", "OROLOGERIE-114")]
+    [InlineData("\nsala ASPC A303", "ASPC-A303")]
+    [InlineData(" B. Probescu - sala ASPC A310/ A311\nFranceza (s)    C. Exemplaru-sala A117", "ASPC-A310")]
+    [InlineData(", Miercuri 12-14 ASPC-A303", "ASPC-A303")]
+    [InlineData(" ASPC P1\nsapt 1-7\nD. Inventatu", "P1")]
+    [InlineData(" A. Testescu \nroom ASPC P17", "P17")]
+    [InlineData("   room P14 ASPC", "P14")]
+    [InlineData(" - ASPC 1\nMarti 8-10 (Sgr 1)", "ASPC1")]
+    [InlineData(" \nsala ASPC 5", "ASPC5")]
+    [InlineData(" sala ASPC sapt 3-14", "ASPC")]
+    [InlineData(" room ASPC - odd weeks", "ASPC")]
+    [InlineData("  room MPT - M102", "MPT-M102")]
+    [InlineData("  A. Testescu\namf. A0 MPT", "MPT-A0")]
+    [InlineData("  A. Testescu\namf. A1 MPT", "MPT-A1")]
+    [InlineData("room MEC - M304", "M304")]
+    [InlineData(" sala M304 - MEC", "M304")]
+    [InlineData(" -SPM CIDUCOS (la parter lângă portar)\nVineri 8-10 (Sgr 1)", "SPM-CIDUCOS")]
+    [InlineData("   [C]   SPM CIDUCOS", "SPM-CIDUCOS")]
+    [InlineData(" A. Testescu\namf H Fakelmann- arhitectura etaj 4", "FAKELMANN")]
+    [InlineData(" room SMP205", "SPM205")]
+    [InlineData(" sala SPM 223", "SPM223")]
+    [InlineData(" sala A2 - Chimie", "A2")]
+    [InlineData("  room MP - Cadastru", "MP")]
+    [InlineData(" sala Nokia", "NOKIA")]
+    [InlineData(" sala MEC-N301", "MEC-N301")]
+    [InlineData(" sala Orologerie 14-16", "OROLOGERIE")]          // an hour range, not a room number
+    [InlineData(" sala ASPC\nS2 (s) A. Testescu", "ASPC")]         // a code on the next line isn't this room's
+    [InlineData(" room MPT\n- M102 Joi", "MPT")]
+    public void Rooms_written_with_their_building_keep_their_own_code(string afterMark, string room) =>
+        Assert.Equal(room, CellText.Room(afterMark));
+
+    [Fact]
+    public void Offers_read_rooms_written_with_their_building()
+    {
+        var offers = CellText.Offers("Curs: Miercuri 14-16 ASPC \nSeminar: Luni 10-12 ASPC A303, Marti 10-12 MEC-N301", null, 14, WeekSet.All(14));
+
+        Assert.Equal(["ASPC", "ASPC-A303", "MEC-N301"], offers.Select(o => o.Room));
+    }
+
     [Theory]
     [InlineData("saptamanile 1-10, sala K210", "1-10")]
     [InlineData("(saptamanile 3, 5, 7, 9) sala AULA", "3, 5, 7, 9")]
@@ -763,8 +807,8 @@ public sealed class TimetableParserTests
         TimetableImporter.PrintDiff(TimetableImporter.Snapshot.Empty, new ImportFile("orar", "orar.xlsx", "-", Parse(workbook: workbook)), output);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(output.ToString().ReplaceLineEndings("\n"))));
 
-        const string ReadByVersion2 = "1d30a6b8057aa275477ec557e656f4910e0fb4f2c387815d5e2f494fa1767cd1";
-        Assert.True(SheetParser.Version == 2 && hash == ReadByVersion2,
+        const string ReadByVersion3 = "1d30a6b8057aa275477ec557e656f4910e0fb4f2c387815d5e2f494fa1767cd1";
+        Assert.True(SheetParser.Version == 3 && hash == ReadByVersion3,
             $"The parser now reads the test workbook differently (sha256 {hash}). Bump SheetParser.Version and pin the new hash here.");
     }
 }

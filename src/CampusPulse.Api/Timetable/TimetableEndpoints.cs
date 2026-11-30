@@ -63,7 +63,8 @@ public sealed record ChoiceSubjectResponse(Guid Id, string Name, string? ShortNa
 /// One class on one date. <see cref="Optional"/>: the subject is optional (in a student's own
 /// timetable only when they chose it). <see cref="OfferedSlotId"/>: it's the student's pick of an
 /// offered slot rather than a grid slot. <see cref="CampusVirtualUrl"/>: the subject's course page on Campus
-/// Virtual, null when it has none we know of.
+/// Virtual, null when it has none we know of. <see cref="RoomLocation"/>: the room's building and floor, null when
+/// the room isn't placed (or there is none).
 /// </summary>
 public sealed record OccurrenceResponse(
     DateOnly Date,
@@ -76,6 +77,7 @@ public sealed record OccurrenceResponse(
     string? CampusVirtualUrl,
     IReadOnlyList<ActivityKind> Kinds,
     string? Room,
+    RoomLocationResponse? RoomLocation,
     string? Teacher,
     string? Note,
     bool Optional,
@@ -111,9 +113,11 @@ public sealed record StudentSubjectResponse(Guid SubjectId, string Name, string?
 /// <summary>Body of <c>PUT /me/subjects/{subjectId}</c>: the offered slot picked, or null for none yet.</summary>
 public sealed record PickSubjectRequest(Guid? OfferedSlotId);
 
-public sealed record RoomResponse(string Code, string? Building, string? Floor, int? Capacity)
+/// <summary>A room: its code as the timetables write it (<c>B528A</c>), its seats when known, and where it is
+/// (<see cref="Location"/>: building and floor, null when the room isn't placed).</summary>
+public sealed record RoomResponse(string Code, int? Capacity, RoomLocationResponse? Location)
 {
-    public static RoomResponse Of(Room room) => new(room.Code, room.Building, room.Floor, room.Capacity);
+    public static RoomResponse Of(Room room) => new(room.Code, room.Capacity, RoomLocations.Curated.Of(room.Code));
 }
 
 /// <summary>A class or offered slot in a room. <see cref="CampusVirtualUrl"/>: the subject's course page on

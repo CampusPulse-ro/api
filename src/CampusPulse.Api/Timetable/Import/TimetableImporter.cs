@@ -131,6 +131,20 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
         }
 
         await db.SaveChangesAsync(cancellationToken);
+
+        // Rooms no class or offer uses any more (renamed, or read as their own rooms by a newer parser: #66) go, so
+        // GET /rooms lists only rooms of some timetable. Nothing else refers to a room; one the overrides describe stays.
+        var described = overrides.Rooms.Keys.Select(CellText.NormalizeRoom).ToList();
+        var unused = await db.Rooms
+            .Where(r => !described.Contains(r.Code) && !db.TimetableSlots.Any(s => s.RoomId == r.Id) && !db.OfferedSlots.Any(o => o.RoomId == r.Id))
+            .OrderBy(r => r.Code)
+            .Select(r => r.Code)
+            .ToListAsync(cancellationToken);
+        if (unused.Count > 0)
+        {
+            await db.Rooms.Where(r => unused.Contains(r.Code)).ExecuteDeleteAsync(cancellationToken);
+            output.WriteLine($"-- rooms no class uses any more, removed: {string.Join(", ", unused)}");
+        }
         if (refused && !force)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -199,6 +213,11 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         var described = overrides.Rooms.ToDictionary(r => CellText.NormalizeRoom(r.Key), r => r.Value);
+        foreach (var (code, about) in described.Where(r => r.Value.Building is not null || r.Value.Floor is not null))
+        {
+            output.WriteLine($"-- warning: rooms.{code}: building and floor in the overrides aren't served; a room's location comes "
+                + "from data/rooms/ in the API (README \"Room locations\")");
+        }
         var codes = files.SelectMany(f => f.Parsed.Slots.Select(s => s.Room).Concat(f.Parsed.Offers.Select(o => o.Room)))
             .OfType<string>()
             .Concat(described.Keys)
@@ -307,17 +326,52 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
             db.TimetableSlots.Add(slot);
         }
 
-        // Offered slots: kept while day, times, room and weeks are the same (students' picks with them);
-        // the rest of the source's subjects' offers (retired subjects' included) go, clearing their picks.
+        // Offered slots: kept while day, times, room and weeks are the same (students' picks with them); then, among
+        // the rest, one of the same kind at the same day, times and weeks in another room, when it is the only one: the
+        // room was renamed or is read better now (#66), and the students' picks stay (each move is printed). The rest
+        // of the source's subjects' offers (retired subjects' included) go, clearing their picks.
         var sourceSubjectIds = subjects.Where(s => s.Source == file.Source).Select(s => s.Id).ToList();
         var offers = await db.OfferedSlots.Where(o => sourceSubjectIds.Contains(o.SubjectId)).ToListAsync(cancellationToken);
         var keptOffers = new HashSet<Guid>();
-        foreach (var parsedOffer in parsed.Offers)
+        var matched = new OfferedSlot?[parsed.Offers.Count];
+        for (var i = 0; i < parsed.Offers.Count; i++)
         {
+            var parsedOffer = parsed.Offers[i];
             var subjectId = subjectIds[parsedOffer.Subject];
             var roomId = parsedOffer.Room is null ? (Guid?)null : rooms[parsedOffer.Room].Id;
-            var offer = offers.FirstOrDefault(o => o.SubjectId == subjectId && !keptOffers.Contains(o.Id)
+            matched[i] = offers.FirstOrDefault(o => o.SubjectId == subjectId && !keptOffers.Contains(o.Id)
                 && o.SameAs(parsedOffer.Weekday, parsedOffer.StartsAt, parsedOffer.EndsAt, roomId, parsedOffer.Weeks));
+            if (matched[i] is { } offer)
+            {
+                keptOffers.Add(offer.Id);
+            }
+        }
+
+        for (var i = 0; i < parsed.Offers.Count; i++)
+        {
+            var parsedOffer = parsed.Offers[i];
+            var subjectId = subjectIds[parsedOffer.Subject];
+            var roomId = parsedOffer.Room is null ? (Guid?)null : rooms[parsedOffer.Room].Id;
+            var offer = matched[i];
+            if (offer is null)
+            {
+                var moved = offers.Where(o => o.SubjectId == subjectId && !keptOffers.Contains(o.Id)
+                    && o.SameTimeAs(parsedOffer.Kinds, parsedOffer.Weekday, parsedOffer.StartsAt, parsedOffer.EndsAt, parsedOffer.Weeks)).ToList();
+                var rivals = parsed.Offers.Where((p, j) => matched[j] is null && j != i && subjectIds[p.Subject] == subjectId
+                    && p.Kinds == parsedOffer.Kinds && p.Weekday == parsedOffer.Weekday && p.StartsAt == parsedOffer.StartsAt
+                    && p.EndsAt == parsedOffer.EndsAt && p.Weeks == parsedOffer.Weeks);
+                if (moved.Count == 1 && !rivals.Any())
+                {
+                    offer = moved[0];
+                    var from = offer.RoomId is { } oldRoom
+                        ? await db.Rooms.Where(r => r.Id == oldRoom).Select(r => r.Code).SingleOrDefaultAsync(cancellationToken)
+                        : null;
+                    output.WriteLine($"-- {file.FileName}: offer kept in another room (picks kept): {parsedOffer.Subject} {parsedOffer.Weekday} "
+                        + $"{parsedOffer.StartsAt:HH\\:mm}-{parsedOffer.EndsAt:HH\\:mm}, {from ?? "no room"} → {parsedOffer.Room ?? "no room"}");
+                    offer.MoveTo(roomId);
+                }
+            }
+
             if (offer is null)
             {
                 offer = new OfferedSlot(subjectId, parsedOffer.Kinds, parsedOffer.Weekday, parsedOffer.StartsAt, parsedOffer.EndsAt, roomId,

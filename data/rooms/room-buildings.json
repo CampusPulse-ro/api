@@ -1,0 +1,674 @@
+[
+  {
+    "room": "301CP",
+    "building": "CHIMIE-PARC",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Legenda sali (AIA file): \"30xCP – sala in cladirea Chimie Parc\". Floor 3 inferred: the building is S+P+3E and the chemistry faculty holds sessions in \"Corp C, et. 3, Sala 303\" (symposium 2026); AC lists exam rooms \"C303, C304\" at Bd. V. Pârvan 6. That C303 is 303CP is not stated anywhere."
+  },
+  {
+    "room": "302CP",
+    "building": "CHIMIE-PARC",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Legenda sali (AIA file): \"30xCP – sala in cladirea Chimie Parc\". Floor 3 inferred: the building is S+P+3E and the chemistry faculty holds sessions in \"Corp C, et. 3, Sala 303\" (symposium 2026); AC lists exam rooms \"C303, C304\" at Bd. V. Pârvan 6. That C303 is 303CP is not stated anywhere."
+  },
+  {
+    "room": "303CP",
+    "building": "CHIMIE-PARC",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Legenda sali (C-RO file) names 303CP, 304CP in Chimie Parc. Floor 3 inferred: the building is S+P+3E and the chemistry faculty holds sessions in \"Corp C, et. 3, Sala 303\" (symposium 2026); AC lists exam rooms \"C303, C304\" at Bd. V. Pârvan 6. That C303 is 303CP is not stated anywhere."
+  },
+  {
+    "room": "304CP",
+    "building": "CHIMIE-PARC",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Legenda sali (C-RO file) names 303CP, 304CP in Chimie Parc. Floor 3 inferred: the building is S+P+3E and the chemistry faculty holds sessions in \"Corp C, et. 3, Sala 303\" (symposium 2026); AC lists exam rooms \"C303, C304\" at Bd. V. Pârvan 6. That C303 is 303CP is not stated anywhere."
+  },
+  {
+    "room": "A101",
+    "building": "ELECTRO-A",
+    "floor": 1,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 1."
+  },
+  {
+    "room": "A106",
+    "building": "ELECTRO-A",
+    "floor": 1,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 1."
+  },
+  {
+    "room": "A109",
+    "building": "ELECTRO-A",
+    "floor": 1,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 1."
+  },
+  {
+    "room": "A110",
+    "building": "ELECTRO-A",
+    "floor": 1,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 1."
+  },
+  {
+    "room": "A115",
+    "building": "ELECTRO-A",
+    "floor": 1,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 1."
+  },
+  {
+    "room": "A117",
+    "building": "ELECTRO-A",
+    "floor": 1,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 1."
+  },
+  {
+    "room": "A2",
+    "building": "CHIMIE",
+    "floor": null,
+    "confidence": "confirmed",
+    "floorConfidence": null,
+    "evidence": "Written \"sala A2 - Chimie\"; Legenda sali: \"A2 - Chimie, A3 - Chimie – … Bd. Vasile Pârvan nr. 6 – cladirea veche\". An amphitheatre (the faculty numbers them A1, A2, …); floor not stated."
+  },
+  {
+    "room": "A204",
+    "building": "ELECTRO-A",
+    "floor": 2,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 2."
+  },
+  {
+    "room": "A3",
+    "building": "CHIMIE",
+    "floor": null,
+    "confidence": "confirmed",
+    "floorConfidence": null,
+    "evidence": "Written \"sala A3 - Chimie\" / \"room A3 - Chimie\"; Legenda sali: \"A2 - Chimie, A3 - Chimie – … cladirea veche\". Floor not stated."
+  },
+  {
+    "room": "A302",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "A304",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "A305",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "A305A",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "A306",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "A307",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "A312",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "A313",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "A314",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "A315",
+    "building": "ELECTRO-A",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro – etajul x\": corp A, floor 3."
+  },
+  {
+    "room": "ASPC",
+    "building": "ASPC",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"ASPC – sala curs parter in cladirea ASPC\" (ground-floor lecture hall, capacity 170). CAUTION: the importer also folds \"ASPC A303\", \"ASPC A310/ A311\", \"ASPC-A303\" (seminar rooms, floor 3 per \"ASPC-A325 – sala seminar etaj 3\"), \"ASPC P1\", \"ASPC 1\" and \"room ASPC P17\" into this code, so some occurrences under ASPC are not in the ground-floor hall."
+  },
+  {
+    "room": "ASPC-A303",
+    "building": "ASPC",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Added for the importer fix (#66): written \"sala ASPC A303\" and \"ASPC-A303\" (seminars); the importer kept only \"ASPC\". Legenda sali: \"ASPC-A325 – ASPC, seminar room, floor 3\"; A3xx taken as floor 3 the same way."
+  },
+  {
+    "room": "ASPC-A310",
+    "building": "ASPC",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Added for the importer fix (#66): written \"sala ASPC A310/ A311\" (English seminars; the first of the pair is kept as the code); the importer kept only \"ASPC\". Floor 3 as for ASPC-A303."
+  },
+  {
+    "room": "ASPC1",
+    "building": "ASPC",
+    "floor": null,
+    "confidence": "confirmed",
+    "floorConfidence": null,
+    "evidence": "Added for the importer fix (#66): written \"TAS (l) - ASPC 1\": a room numbered 1 in ASPC, like ASPC5. The legend does not explain it; floor unknown."
+  },
+  {
+    "room": "ASPC5",
+    "building": "ASPC",
+    "floor": null,
+    "confidence": "confirmed",
+    "floorConfidence": null,
+    "evidence": "Written \"ASPC 5\" / \"ASPC5\" (AIASI-an I N6, AIA-an IV P23/P49, Master An I R26/R28/R40): a room numbered 5 in ASPC. The legend does not explain it; floor unknown."
+  },
+  {
+    "room": "B012",
+    "building": "ELECTRO-B",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 0."
+  },
+  {
+    "room": "B014",
+    "building": "ELECTRO-B",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 0."
+  },
+  {
+    "room": "B018",
+    "building": "ELECTRO-B",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 0."
+  },
+  {
+    "room": "B019",
+    "building": "ELECTRO-B",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 0. No occurrences in the snapshot week; written \"Sapt. para B019\" (Master An I G58)."
+  },
+  {
+    "room": "B019A",
+    "building": "ELECTRO-B",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 0."
+  },
+  {
+    "room": "B027A",
+    "building": "ELECTRO-B",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 0."
+  },
+  {
+    "room": "B027B",
+    "building": "ELECTRO-B",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 0."
+  },
+  {
+    "room": "B028",
+    "building": "ELECTRO-B",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 0."
+  },
+  {
+    "room": "B114",
+    "building": "ELECTRO-B",
+    "floor": 1,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 1."
+  },
+  {
+    "room": "B313",
+    "building": "ELECTRO-B",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 3."
+  },
+  {
+    "room": "B413",
+    "building": "ELECTRO-B",
+    "floor": 4,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 4."
+  },
+  {
+    "room": "B414",
+    "building": "ELECTRO-B",
+    "floor": 4,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 4."
+  },
+  {
+    "room": "B418A",
+    "building": "ELECTRO-B",
+    "floor": 4,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 4."
+  },
+  {
+    "room": "B418B",
+    "building": "ELECTRO-B",
+    "floor": 4,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 4."
+  },
+  {
+    "room": "B419",
+    "building": "ELECTRO-B",
+    "floor": 4,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 4."
+  },
+  {
+    "room": "B425",
+    "building": "ELECTRO-B",
+    "floor": 4,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 4."
+  },
+  {
+    "room": "B426",
+    "building": "ELECTRO-B",
+    "floor": 4,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 4."
+  },
+  {
+    "room": "B513",
+    "building": "ELECTRO-B",
+    "floor": 5,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 5."
+  },
+  {
+    "room": "B515",
+    "building": "ELECTRO-B",
+    "floor": 5,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 5."
+  },
+  {
+    "room": "B520",
+    "building": "ELECTRO-B",
+    "floor": 5,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 5."
+  },
+  {
+    "room": "B520A",
+    "building": "ELECTRO-B",
+    "floor": 5,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 5."
+  },
+  {
+    "room": "B521",
+    "building": "ELECTRO-B",
+    "floor": 5,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 5."
+  },
+  {
+    "room": "B527",
+    "building": "ELECTRO-B",
+    "floor": 5,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 5."
+  },
+  {
+    "room": "B528A",
+    "building": "ELECTRO-B",
+    "floor": 5,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 5."
+  },
+  {
+    "room": "B528B",
+    "building": "ELECTRO-B",
+    "floor": 5,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 5."
+  },
+  {
+    "room": "B529",
+    "building": "ELECTRO-B",
+    "floor": 5,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 5."
+  },
+  {
+    "room": "B613",
+    "building": "ELECTRO-B",
+    "floor": 6,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 6."
+  },
+  {
+    "room": "B614",
+    "building": "ELECTRO-B",
+    "floor": 6,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 6."
+  },
+  {
+    "room": "B623",
+    "building": "ELECTRO-B",
+    "floor": 6,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro – etajul x\": corp B, floor 6."
+  },
+  {
+    "room": "C217",
+    "building": "ELECTRO-C",
+    "floor": 2,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Cxyz – sala in corpul C al cladirii Electro – etajul x\": corp C, floor 2."
+  },
+  {
+    "room": "C302",
+    "building": "ELECTRO-C",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Cxyz – sala in corpul C al cladirii Electro – etajul x\": corp C, floor 3. One cell writes \"sala C302 (Biblioteca)\" (AIA-an IV V25)."
+  },
+  {
+    "room": "C304",
+    "building": "ELECTRO-C",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"Cxyz – sala in corpul C al cladirii Electro – etajul x\": corp C, floor 3."
+  },
+  {
+    "room": "D011",
+    "building": "ELECTRO-D",
+    "floor": 0,
+    "confidence": "likely",
+    "floorConfidence": "likely",
+    "evidence": "Written \"sala D011\" for Elemente de execuție electrice (an IEE teacher; AIA-an IV C19, P19). The legend explains only D1. IEE's room timetable \"ORAR SĂLI – FACULTATEA ELECTRO\" lists D001 among the Electro rooms, and IEE's 2025–26 timetables use D001A, D005, D010 and D104: a D-series of 0xx/1xx rooms, matching corp D's two levels (OSM) and corp D being IEE's building (IEE guide: the high-voltage laboratory, corpul D). Floor 0 inferred from the first digit."
+  },
+  {
+    "room": "D1",
+    "building": "ELECTRO-D",
+    "floor": null,
+    "confidence": "confirmed",
+    "floorConfidence": null,
+    "evidence": "Legenda sali: \"D1 – sala in cladirea Electro, corpul din spate cu un singur etaj (corpul D)\". Capacity 372 (Disponibilitate sali). Floor not stated; corp D has two levels (OSM)."
+  },
+  {
+    "room": "FAKELMANN",
+    "building": null,
+    "floor": null,
+    "confidence": "unknown",
+    "floorConfidence": null,
+    "evidence": "Added for the importer fix (#66): written \"amf H Fakelmann- arhitectura etaj 4\" (An 1 DW, Graphic Design course): the H. Fakelmann amphitheatre of the Architecture faculty, floor 4 as written. No room was created. The Architecture building isn't in buildings.json yet, so the room has no building."
+  },
+  {
+    "room": "M304",
+    "building": "MEC-M",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Written \"sala M304 - MEC\"; Legenda sali: \"M304 - MEC – sala in Facultatea de Mecanica (Bv. Mihai Viteazu)\". Corp M: the faculty's own course sheets give \"Facultatea de Mecanică, corpul M, et.1, sala M101\" (M rooms are corp M, and the first digit is the floor) and name rooms \"M 104\", \"M 204\" vs \"N 110\", \"N 210\". Floor 3 is inferred from that pattern; no source names M304's floor."
+  },
+  {
+    "room": "MEC-N301",
+    "building": "MEC-N",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali (AIA file): \"MEC-N205 – sala Nx05 Facultatea de Mecanica – cladirea noua – etajul x\": corp N, floor 3."
+  },
+  {
+    "room": "MEC-N303",
+    "building": "MEC-N",
+    "floor": 3,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali (AIA file): \"MEC-N205 – sala Nx05 Facultatea de Mecanica – cladirea noua – etajul x\": corp N, floor 3."
+  },
+  {
+    "room": "MP",
+    "building": "CCTFC",
+    "floor": null,
+    "confidence": "likely",
+    "floorConfidence": null,
+    "evidence": "Written \"room MP - Cadastru\" (An 1 Eng C50, Algebra and Geometry); Legenda sali: \"MP - Cadastru – sala in cladirea situata intre ASPC si Facultatea de Constructii, pe str. Ioan Curea\". Construcții's own room schedule (Graficul sălilor, AMFITEATRE, sem. I 2026/2027) lists \"MP\" as one of its amphitheatres (98 seats) and shows this very class (Thursday 14–16, \"ALGEBRA, MP …, AC engl\"); \"Mecanica pământurilor\" is also taught there, so MP is probably the soil-mechanics amphitheatre (not stated). The building on Ioan Curea between ASPC and the Construcții building is the one the UPT map labels CCTFC (the department of overland communication ways, foundations and cadastre, whose geotechnics lab is at str. Ioan Curea 1A). No source names the building outright, and which wing of it holds MP is unknown. Floor not stated."
+  },
+  {
+    "room": "MPT-A0",
+    "building": "MPT",
+    "floor": null,
+    "confidence": "confirmed",
+    "floorConfidence": null,
+    "evidence": "Added for the importer fix (#66): \"amf. A0 MPT\" is an MPT amphitheatre; the importer kept only \"A0\" (which clashed with the chemistry faculty's own A1). Written \"amf. A0 MPT\" (An 4 J19, Management și marketing, MPT faculty). Amphitheatre A0 of the MPT building; floor not stated (the building has a demisol, a ground floor and one floor)."
+  },
+  {
+    "room": "MPT-A1",
+    "building": "MPT",
+    "floor": null,
+    "confidence": "confirmed",
+    "floorConfidence": null,
+    "evidence": "Added for the importer fix (#66): \"amf. A1 MPT\" is an MPT amphitheatre; the importer kept only \"A1\" (which clashed with the chemistry faculty's own A1). Written \"amf. A1 MPT\" (An 4 C39). CAUTION: the chemistry faculty also has an amphitheatre A1 (AIA legend \"A1, A2, B8 – Chimie, cladirea veche\"; faculty monograph). The importer drops the \"MPT\" suffix, so a future \"A1 - Chimie\" would land on this code."
+  },
+  {
+    "room": "MPT-M102",
+    "building": "MPT",
+    "floor": null,
+    "confidence": "confirmed",
+    "floorConfidence": null,
+    "evidence": "Added for the importer fix (#66): the importer kept only \"MPT\" of \"room MPT - M102\"; this is room M102 of the MPT faculty (not Mecanică's corp M). Written \"MM (s) room MPT - M102\" (An 4 Eng C66); Legenda sali: \"M102 - MPT – … str. Remus, nr. 14\". The real room is M102; the importer keeps only \"MPT\". Floor not stated."
+  },
+  {
+    "room": "NOKIA",
+    "building": null,
+    "floor": null,
+    "confidence": "unknown",
+    "floorConfidence": null,
+    "evidence": "Written \"sala Nokia\" (An 2 CCIT C25/E25, Cloud Technologies in Telecommunications). Neither legend explains it and no public UPT page names a room \"Nokia\". Leads only: room B521 (Electro B, floor 5) was equipped by Nokia Networks in 2019 (cs.upt.ro news), and the ETcTI faculty runs Nokia-sponsored telecom labs; the course may also be held at Nokia's own Timișoara offices. Ask the CCIT programme."
+  },
+  {
+    "room": "OROLOGERIE-112",
+    "building": "OROLOGERIE",
+    "floor": 1,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Added for the importer fix (#66): written \"sala Orologerie 112\" (AIA-an IV, Robotică). The importer kept only \"OROLOGERIE\" for 407 and 112 and dropped 114. Building as for OROLOGERIE: Written \"room Orologerie 407\" (An 4 Eng C60/C61, Mechanical Engineering and Robotics, course + lab) and \"sala Orologerie 112\" (AIA-an IV C67, Robotică); Legenda sali: \"Orol 114 – sala la Orologerie … (Bv. Mihai Viteazu, nr. 1)\". The building is Corp Orologerie, now also home of the robotics faculty (RIA). The building's point was moved on 2026-11-30 from the low hall's entrance to the multi-storey east wing after a student who has the lab there placed the MER lab (room 407) there. The importer drops the number, so this code covers at least rooms 407 and 112 (floor 4 and 1 if the first digit is the floor): floor left null. Floor 1 inferred from the first digit, as in the other UPT buildings."
+  },
+  {
+    "room": "OROLOGERIE-114",
+    "building": "OROLOGERIE",
+    "floor": 1,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Added for the importer fix (#66): written \"Orol 114\" (AIA year 1, MEC labs; Legenda sali: \"Orol 114 – Dept. of Mechanics and Strength of Materials, Bv. Mihai Viteazu nr. 1\"). The importer kept only \"OROLOGERIE\" for 407 and 112 and dropped 114. Building as for OROLOGERIE: Written \"room Orologerie 407\" (An 4 Eng C60/C61, Mechanical Engineering and Robotics, course + lab) and \"sala Orologerie 112\" (AIA-an IV C67, Robotică); Legenda sali: \"Orol 114 – sala la Orologerie … (Bv. Mihai Viteazu, nr. 1)\". The building is Corp Orologerie, now also home of the robotics faculty (RIA). The building's point was moved on 2026-11-30 from the low hall's entrance to the multi-storey east wing after a student who has the lab there placed the MER lab (room 407) there. The importer drops the number, so this code covers at least rooms 407 and 112 (floor 4 and 1 if the first digit is the floor): floor left null. Floor 1 inferred from the first digit, as in the other UPT buildings."
+  },
+  {
+    "room": "OROLOGERIE-407",
+    "building": "OROLOGERIE",
+    "floor": 4,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Added for the importer fix (#66): written \"room Orologerie 407\" (An 4 Eng, Mechanical Engineering and Robotics, course + lab). The importer kept only \"OROLOGERIE\" for 407 and 112 and dropped 114. Building as for OROLOGERIE: Written \"room Orologerie 407\" (An 4 Eng C60/C61, Mechanical Engineering and Robotics, course + lab) and \"sala Orologerie 112\" (AIA-an IV C67, Robotică); Legenda sali: \"Orol 114 – sala la Orologerie … (Bv. Mihai Viteazu, nr. 1)\". The building is Corp Orologerie, now also home of the robotics faculty (RIA). The building's point was moved on 2026-11-30 from the low hall's entrance to the multi-storey east wing after a student who has the lab there placed the MER lab (room 407) there. The importer drops the number, so this code covers at least rooms 407 and 112 (floor 4 and 1 if the first digit is the floor): floor left null. Floor 4 inferred from the first digit, as in the other UPT buildings."
+  },
+  {
+    "room": "P08-CP",
+    "building": "CHIMIE-PARC",
+    "floor": 0,
+    "confidence": "likely",
+    "floorConfidence": "confirmed",
+    "evidence": "Written \"IB (l) - P08-CP (parter)\" and \"Imag.Med. (c+l) P08-CP / (la parter)\" (AIA-an IV P17, Master An II O55): ground floor stated in the cell. The -CP suffix matches the legend's \"30xCP = Chimie Parc\", and the teacher teaches in the chemistry faculty; the legend itself does not list P08-CP."
+  },
+  {
+    "room": "P1",
+    "building": "ASPC",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Added for the importer fix (#66): written \"ASPC P1\" (IAIC, master year 1): a P room of ASPC, like P14 and P17 (Legenda sali: \"S4, P14, P17 – ASPC, ground-floor labs\"). Ground floor inferred the same way."
+  },
+  {
+    "room": "P14",
+    "building": "ASPC",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"S4, P14, P17 – sali laborator parter in cladirea ASPC\". Also written \"room S4 ASPC\" / \"room ASPC P17\"."
+  },
+  {
+    "room": "P17",
+    "building": "ASPC",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"S4, P14, P17 – sali laborator parter in cladirea ASPC\". Also written \"room S4 ASPC\" / \"room ASPC P17\"."
+  },
+  {
+    "room": "S4",
+    "building": "ASPC",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Legenda sali: \"S4, P14, P17 – sali laborator parter in cladirea ASPC\". Also written \"room S4 ASPC\" / \"room ASPC P17\"."
+  },
+  {
+    "room": "SPM-CIDUCOS",
+    "building": "SPM",
+    "floor": 0,
+    "confidence": "confirmed",
+    "floorConfidence": "confirmed",
+    "evidence": "Added for the importer fix (#66): written \"SPM CIDUCOS (la parter lângă portar)\" (AIA-an IV, BR lab) and \"SPM CIDUCOS\" (An 4, ER lab); no room was created. Legenda sali: \"CIDUCOS – SPM building, ground floor, next to the porter\"."
+  },
+  {
+    "room": "SPM202",
+    "building": "SPM",
+    "floor": 2,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Legenda sali: \"SPM 202, SPM 205 – sali in cladirea SPM (vizavi de caminul 2MV)\". Floor 2 inferred: MPT's 2025 report places SPM rooms 203 and 206 on \"etaj 2\"."
+  },
+  {
+    "room": "SPM205",
+    "building": "SPM",
+    "floor": 2,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Legenda sali: \"SPM 202, SPM 205 – sali in cladirea SPM (vizavi de caminul 2MV)\". Floor 2 inferred: MPT's 2025 report places SPM rooms 203 and 206 on \"etaj 2\"."
+  },
+  {
+    "room": "SPM214",
+    "building": "SPM",
+    "floor": 2,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Written \"room SPM214\" (An 1 DW C35/E35); Legenda sali (AIA file): \"SPM – sala in cladirea SPM (vizavi de camin 2MV)\". Floor 2 inferred from SPM 203/206 being on \"etaj 2\" (MPT report 2025)."
+  },
+  {
+    "room": "SPM223",
+    "building": "SPM",
+    "floor": 2,
+    "confidence": "confirmed",
+    "floorConfidence": "likely",
+    "evidence": "Written \"sala SPM 223\" (An 4 C65) and \"SPM223\" (Master An II O28/O29); Legenda sali (AIA file): \"SPM – sala in cladirea SPM\". Floor 2 inferred from SPM 203/206 being on \"etaj 2\" (MPT report 2025)."
+  }
+]

@@ -59,7 +59,7 @@ public sealed class ClassReminderRulesTests
 
     private static OccurrenceResponse Occurrence(string? shortName, ActivityKind[] kinds, string? room) => new(
         new DateOnly(2030, 11, 25), 9, new TimeOnly(8, 0), new TimeOnly(10, 0), Guid.Parse("0193b3c4-0000-7000-8000-000000000001"),
-        "Mobile Systems and Applications", shortName, null, kinds, room, null, null, false, null, null);
+        "Mobile Systems and Applications", shortName, null, kinds, room, null, null, null, false, null, null);
 
     [Fact]
     public void The_text_is_the_short_name_and_the_minutes_left_then_the_kinds_and_the_room()

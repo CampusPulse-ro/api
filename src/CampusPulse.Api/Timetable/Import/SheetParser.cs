@@ -28,7 +28,7 @@ public sealed partial class SheetParser(ImportOverrides overrides)
     /// <summary>Bump when a change would read the same file differently: a workbook is only imported again
     /// when its contents, the overrides or this version change. A test pins it to what the parser reads
     /// from the test workbook, so a change in what it reads fails until this is bumped.</summary>
-    public const int Version = 2;
+    public const int Version = 3; // 3: rooms written with their building keep their own code (#66)
 
     private readonly int _weekCount = overrides.Calendar.Weeks;
     private readonly HashSet<string> _usedCells = [];
