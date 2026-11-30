@@ -42,13 +42,13 @@ public sealed class UptAccountTests(PostgresAppFactory factory) : IClassFixture<
     /// <summary>The token is checked exactly as the Entra bearer checks one.</summary>
     [PostgresTheory]
     [MemberData(nameof(RefusedTokens))]
-    public async Task A_refused_Microsoft_token_is_401(string what, string token)
+    public async Task A_refused_Microsoft_token_is_422(string what, string token)
     {
         using var app = new AccountsApp(factory);
 
         var response = await app.Post("/auth/microsoft", new { accessToken = token });
 
-        Assert.True((HttpStatusCode.Unauthorized, "microsoft-token-invalid") == await AccountsApp.Problem(response), what);
+        Assert.True((HttpStatusCode.UnprocessableEntity, "microsoft-token-invalid") == await AccountsApp.Problem(response), what);
     }
 
     [PostgresFact]
@@ -225,7 +225,7 @@ public sealed class UptAccountTests(PostgresAppFactory factory) : IClassFixture<
         using var app = new AccountsApp(factory);
         var account = await app.SignInByEmail(AccountsApp.NewEmail());
 
-        Assert.Equal((HttpStatusCode.Unauthorized, "microsoft-token-invalid"), await AccountsApp.Problem(
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "microsoft-token-invalid"), await AccountsApp.Problem(
             await app.Post("/me/identities/upt-microsoft", new { accessToken = TestAuth.Token(expired: true) }, account.AccessToken)));
     }
 

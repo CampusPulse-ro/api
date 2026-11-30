@@ -6,6 +6,7 @@ namespace CampusPulse.Api;
 /// …): the type is the contract, the title and detail are for people.</summary>
 public static class Problems
 {
-    public static ProblemHttpResult Of(int status, string type, string title, string? detail = null) =>
-        TypedResults.Problem(statusCode: status, type: type, title: title, detail: detail);
+    public static ProblemHttpResult Of(int status, string type, string title, string? detail = null,
+        IDictionary<string, object?>? extensions = null) =>
+        TypedResults.Problem(statusCode: status, type: type, title: title, detail: detail, extensions: extensions);
 }

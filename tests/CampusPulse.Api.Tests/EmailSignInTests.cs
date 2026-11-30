@@ -261,13 +261,14 @@ public sealed class EmailSignInTests(PostgresAppFactory factory) : IClassFixture
     {
         using var app = new AccountsApp(factory, new Dictionary<string, string> { ["RateLimits:EmailStart:Limit"] = "2" });
 
-        var responses = new List<HttpStatusCode>();
+        var responses = new List<HttpResponseMessage>();
         for (var i = 0; i < 3; i++)
         {
-            responses.Add((await app.StartEmail(AccountsApp.NewEmail())).StatusCode);
+            responses.Add(await app.StartEmail(AccountsApp.NewEmail()));
         }
 
-        Assert.Equal([HttpStatusCode.Accepted, HttpStatusCode.Accepted, HttpStatusCode.TooManyRequests], responses);
+        Assert.Equal([HttpStatusCode.Accepted, HttpStatusCode.Accepted, HttpStatusCode.TooManyRequests], responses.Select(r => r.StatusCode));
+        Assert.Equal((HttpStatusCode.TooManyRequests, "rate-limited"), await AccountsApp.Problem(responses[2]));
     }
 
     /// <summary>Every /auth call takes from a per-IP bucket of its own (here 3; 60 a minute by default), not from the
@@ -309,7 +310,7 @@ public sealed class EmailSignInTests(PostgresAppFactory factory) : IClassFixture
         Assert.DoesNotContain(logs.Entries, e => secrets.Any(s =>
             e.Message.Contains(s, StringComparison.OrdinalIgnoreCase)
             || e.ScopeValues.Any(kv => kv.Value?.ToString()?.Contains(s, StringComparison.OrdinalIgnoreCase) == true)));
-        Assert.Contains(logs.Entries, e => e.Category == AuthEndpoints.LogCategory && e.Message == "Email sign-in code sent");
+        Assert.Contains(logs.Entries, e => e.Category == AuthEndpoints.LogCategory && e.Message == "Email code sent (SignIn)");
         Assert.Contains(logs.Entries, e => e.Category == AuthEndpoints.LogCategory && e.Message == "Signed in with an email code (new account: True)");
     }
 }

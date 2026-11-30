@@ -57,6 +57,9 @@ public sealed class EmailSignInCode
     /// <summary>When codes were sent to this address in the last <see cref="DailyWindow"/>.</summary>
     public List<DateTimeOffset> Sends { get; private set; } = [];
 
+    /// <summary>A code as typed, without the spaces people put in it ("123 456").</summary>
+    public static string Clean(string? code) => string.Concat((code ?? "").Where(c => !char.IsWhiteSpace(c)));
+
     /// <summary>A new random code of <see cref="CodeLength"/> digits.</summary>
     public static string NewCode() => RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
 

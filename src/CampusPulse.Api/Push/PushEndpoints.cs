@@ -182,8 +182,8 @@ public static class PushEndpoints
         if (!limit.TryStart(user.Id, out var retryAfter))
         {
             context.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return TypedResults.Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many test notifications",
-                detail: "One test notification per minute.");
+            return Problems.Of(StatusCodes.Status429TooManyRequests, "rate-limited", "Too many test notifications",
+                "One test notification per minute.");
         }
 
         var devices = await db.PushDevices.AsNoTracking().Where(d => d.UserId == user.Id).ToListAsync(cancellationToken);

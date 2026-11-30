@@ -18,7 +18,7 @@ namespace CampusPulse.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -923,6 +923,35 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.ToTable("refresh_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("CampusPulse.Domain.Users.UnlinkedIdentity", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("subject");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset>("UnlinkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unlinked_at");
+
+                    b.HasKey("Provider", "Subject", "UserId")
+                        .HasName("pk_unlinked_identities");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_unlinked_identities_user_id");
+
+                    b.ToTable("unlinked_identities", (string)null);
+                });
+
             modelBuilder.Entity("CampusPulse.Domain.Users.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1255,6 +1284,16 @@ namespace CampusPulse.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_refresh_tokens_users_user_id");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.Users.UnlinkedIdentity", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_unlinked_identities_users_user_id");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.Users.UserIdentity", b =>

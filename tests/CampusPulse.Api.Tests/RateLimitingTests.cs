@@ -99,6 +99,7 @@ public sealed class RateLimitingTests
         Assert.StartsWith("application/problem+json", refused.Response.ContentType);
         var problem = await JsonDocument.ParseAsync(refused.Response.Body);
         Assert.Equal(429, problem.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal("rate-limited", problem.RootElement.GetProperty("type").GetString());
         Assert.Equal("Too many requests", problem.RootElement.GetProperty("title").GetString());
         Assert.True(problem.RootElement.TryGetProperty("requestId", out _));
         Assert.Equal(StatusCodes.Status200OK, someoneElse.Response.StatusCode);

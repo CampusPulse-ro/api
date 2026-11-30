@@ -1,4 +1,3 @@
-using System.Globalization;
 using CampusPulse.Api.Accounts.Email;
 using CampusPulse.Api.Auth;
 using CampusPulse.Api.RateLimiting;
@@ -7,6 +6,7 @@ using CampusPulse.Domain.Users;
 using CampusPulse.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace CampusPulse.Api.Accounts;
 
@@ -20,9 +20,25 @@ public sealed record EmailStartResponse(int ExpiresInSeconds, int ResendAfterSec
 /// <summary>Body of <c>POST /auth/email/verify</c>.</summary>
 public sealed record EmailVerifyRequest(string Email, string Code);
 
-/// <summary>Body of <c>POST /auth/microsoft</c> and <c>POST /me/identities/upt-microsoft</c>: a UPT Entra access token
-/// for this API (<c>api://&lt;client-id&gt;/access_as_user</c>), as the apps get today.</summary>
+/// <summary>Body of <c>POST /me/identities/upt-microsoft</c>: a UPT Entra access token for this API
+/// (<c>api://&lt;client-id&gt;/access_as_user</c>), as the apps get today.</summary>
 public sealed record MicrosoftTokenRequest(string AccessToken);
+
+/// <summary>Body of <c>POST /auth/microsoft</c>: the UPT Entra access token, and <see cref="CreateNew"/>: true after a
+/// <c>409 upt-previously-linked</c>, when the student chose a new account over reconnecting the old one.</summary>
+public sealed record MicrosoftSignInRequest(string AccessToken, bool CreateNew = false);
+
+/// <summary>Body of <c>POST /auth/microsoft/reconnect/start</c>: the UPT Entra access token, and the language of the
+/// email with the code (default English).</summary>
+public sealed record MicrosoftReconnectStartRequest(string AccessToken, SignInLanguage Language = SignInLanguage.En);
+
+/// <summary>Body of <c>POST /auth/microsoft/reconnect/start</c>'s 202: the code's lifetime, when another may be asked
+/// for, and where it went (<see cref="EmailHint"/>, masked: <c>s***@gmail.com</c>).</summary>
+public sealed record MicrosoftReconnectStartResponse(int ExpiresInSeconds, int ResendAfterSeconds, string EmailHint);
+
+/// <summary>Body of <c>POST /auth/microsoft/reconnect/verify</c>: the UPT Entra access token and the code emailed to the
+/// account it was unlinked from.</summary>
+public sealed record MicrosoftReconnectVerifyRequest(string AccessToken, string Code);
 
 /// <summary>Body of <c>POST /auth/refresh</c> and <c>POST /auth/sign-out</c>.</summary>
 public sealed record RefreshTokenRequest(string RefreshToken);
@@ -55,7 +71,22 @@ public static partial class AuthEndpoints
 
         auth.MapPost("/microsoft", SignInWithMicrosoft)
             .WithName("SignInWithMicrosoft")
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        auth.MapPost("/microsoft/reconnect/start", StartUptReconnect)
+            .WithName("StartUptReconnect")
+            .RequireRateLimiting(RateLimitSetup.EmailStartPolicy)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        auth.MapPost("/microsoft/reconnect/verify", VerifyUptReconnect)
+            .WithName("VerifyUptReconnect")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         auth.MapPost("/refresh", Refresh)
@@ -81,7 +112,7 @@ public static partial class AuthEndpoints
     {
         if (!Emails.IsValid(request.Email))
         {
-            return InvalidEmail();
+            return EmailCodes.InvalidEmail();
         }
 
         if (!tokens.IsConfigured)
@@ -89,59 +120,10 @@ public static partial class AuthEndpoints
             return SignInUnavailable();
         }
 
-        if (!sender.IsConfigured)
-        {
-            return EmailUnavailable("No email sender is configured on this server.");
-        }
-
-        var email = Emails.Normalize(request.Email);
-        var now = time.GetUtcNow();
-        string code;
-        EmailSignInCode.Replaced replaced;
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
-        {
-            var row = await LockCodeAsync(db, email, create: true, cancellationToken);
-            if (row!.SendRefusal(now) is { } wait)
-            {
-                var seconds = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds));
-                context.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
-                return Problems.Of(StatusCodes.Status429TooManyRequests, "too-many-codes", "Too many codes for this address",
-                    $"Try again in {seconds} s.");
-            }
-
-            code = EmailSignInCode.NewCode();
-            replaced = row.Issue(code, now);
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
-
-        // Sent and, when that fails, withdrawn whether or not the client is still waiting: a code issued and counted
-        // must not be left behind by a dropped connection. The sender's own timeout bounds it.
-        var logger = loggers.CreateLogger(LogCategory);
-        var message = SignInEmail.Compose(email, code, request.Language);
-        bool sent;
-        try
-        {
-            sent = await sender.SendAsync(message, CancellationToken.None);
-        }
-        catch (Exception e)
-        {
-            // Any sender fault is a failed send: the code is withdrawn below rather than left issued behind a 500. The
-            // exception's message isn't logged (a sender's may quote the address), its type and stack trace are.
-            LogSenderFailed(logger, e.GetType().Name, e.StackTrace);
-            sent = false;
-        }
-
-        if (!sent)
-        {
-            await WithdrawAsync(db, email, now, replaced, CancellationToken.None);
-            LogCodeNotDelivered(logger);
-            return EmailUnavailable("The email couldn't be sent. Try again later.");
-        }
-
-        LogCodeSent(logger);
-        return TypedResults.Accepted((string?)null,
-            new EmailStartResponse((int)EmailSignInCode.Lifetime.TotalSeconds, ResendAfterSeconds));
+        return await EmailCodes.SendAsync(db, sender, Emails.Normalize(request.Email), request.Language, CodePurpose.SignIn, time, context,
+            loggers.CreateLogger(LogCategory), cancellationToken) is { } refused
+            ? refused
+            : TypedResults.Accepted((string?)null, EmailCodes.Started);
     }
 
     /// <summary>
@@ -154,7 +136,7 @@ public static partial class AuthEndpoints
     {
         if (!Emails.IsValid(request.Email))
         {
-            return InvalidEmail();
+            return EmailCodes.InvalidEmail();
         }
 
         if (!tokens.IsConfigured)
@@ -165,38 +147,25 @@ public static partial class AuthEndpoints
         var email = Emails.Normalize(request.Email);
         var now = time.GetUtcNow();
         var logger = loggers.CreateLogger(LogCategory);
-        CodeCheck check;
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        if (await EmailCodes.CheckAsync(db, email, request.Code, CodePurpose.SignIn, now, logger, cancellationToken) is { } refused)
         {
-            var row = await LockCodeAsync(db, email, create: false, cancellationToken);
-            check = row?.Check((request.Code ?? "").Trim(), now) ?? CodeCheck.Invalid;
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            return refused;
         }
 
-        if (check != CodeCheck.Accepted)
-        {
-            LogCodeRefused(logger, check.ToString());
-            return check == CodeCheck.Burned
-                ? Problems.Of(StatusCodes.Status400BadRequest, "code-burned", "Too many wrong codes",
-                    "This code can't be used any more: ask for a new one.")
-                : Problems.Of(StatusCodes.Status400BadRequest, "invalid-code", "Wrong or expired code",
-                    "Check the code in the latest email, or ask for a new one.");
-        }
-
-        db.ChangeTracker.Clear();
         var (user, created) = await SignIn.EmailAsync(db, email, now, cancellationToken);
         LogEmailSignedIn(logger, created);
         return TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, user, SignIn.EmailMethod, created, now, cancellationToken));
     }
 
     /// <summary>
-    /// Signs in with a UPT Entra access token, checked exactly as the Entra bearer scheme checks one: the account of
-    /// that UPT account, else (linked automatically) one with the same verified email, else a new one. 401
-    /// <c>microsoft-token-invalid</c>; 503 <c>microsoft-unavailable</c> when UPT sign-in isn't configured or Microsoft's
-    /// keys can't be loaded.
+    /// Signs in with a UPT Entra access token, checked exactly as the Entra bearer scheme checks one
+    /// (<see cref="SignIn.UptAsync"/>): the account that UPT account is linked to; else, when it was unlinked from an
+    /// account, 409 <c>upt-previously-linked</c> with that account's masked email (<c>emailHint</c>): the student
+    /// reconnects it (<c>/auth/microsoft/reconnect/*</c>) or asks again with <c>createNew</c>; else an account with the
+    /// same verified UPT address (linked automatically), else a new one. 422 <c>microsoft-token-invalid</c>; 503
+    /// <c>microsoft-unavailable</c> when UPT sign-in isn't configured or Microsoft's keys can't be loaded.
     /// </summary>
-    internal static async Task<Results<Ok<TokenResponse>, ProblemHttpResult>> SignInWithMicrosoft(MicrosoftTokenRequest request,
+    internal static async Task<Results<Ok<TokenResponse>, ProblemHttpResult>> SignInWithMicrosoft(MicrosoftSignInRequest request,
         CampusPulseDbContext db, CampusPulseTokens tokens, EntraTokenValidator entra, TimeProvider time, ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
@@ -212,10 +181,140 @@ public static partial class AuthEndpoints
         }
 
         var now = time.GetUtcNow();
-        var (user, created) = await SignIn.UptAsync(db, UptClaims.From(principal!), now, cancellationToken);
-        LogUptSignedIn(loggers.CreateLogger(LogCategory), created);
-        return TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, user, UserIdentity.UptMicrosoft, created, now, cancellationToken));
+        var result = await SignIn.UptAsync(db, UptClaims.From(principal!), now, request.CreateNew, cancellationToken);
+        if (result.PreviouslyLinkedTo is { } previous)
+        {
+            return SignIn.PreviouslyLinked(previous);
+        }
+
+        LogUptSignedIn(loggers.CreateLogger(LogCategory), result.Created);
+        return TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, result.User!, UserIdentity.UptMicrosoft, result.Created, now,
+            cancellationToken));
     }
+
+    /// <summary>
+    /// The first step of reconnecting a UPT account to the account it was unlinked from (after a
+    /// <c>409 upt-previously-linked</c>): emails a code to that account's verified email, with the same rules and limits
+    /// as email sign-in. 202 with where it went, masked. 409 <c>nothing-to-reconnect</c> when the UPT account is linked
+    /// (sign in with it) or wasn't unlinked from any account (sign in normally); 422 <c>microsoft-token-invalid</c>.
+    /// </summary>
+    internal static async Task<Results<Accepted<MicrosoftReconnectStartResponse>, ProblemHttpResult>> StartUptReconnect(
+        MicrosoftReconnectStartRequest request, CampusPulseDbContext db, IEmailSender sender, CampusPulseTokens tokens,
+        EntraTokenValidator entra, TimeProvider time, HttpContext context, ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        if (!tokens.IsConfigured)
+        {
+            return SignInUnavailable();
+        }
+
+        var (check, principal) = await entra.ValidateAsync(request.AccessToken, cancellationToken);
+        if (check != EntraCheck.Valid)
+        {
+            return MicrosoftProblem(check);
+        }
+
+        var upt = UptClaims.From(principal!);
+        if (await ReconnectTargetAsync(db, upt.Oid, cancellationToken) is not { } target)
+        {
+            return NothingToReconnect();
+        }
+
+        return await EmailCodes.SendAsync(db, sender, target.Email!, request.Language, CodePurpose.ReconnectUpt, time, context,
+            loggers.CreateLogger(LogCategory), cancellationToken) is { } refused
+            ? refused
+            : TypedResults.Accepted((string?)null, new MicrosoftReconnectStartResponse(EmailCodes.Started.ExpiresInSeconds,
+                EmailCodes.Started.ResendAfterSeconds, Emails.Mask(target.Email!)));
+    }
+
+    /// <summary>
+    /// Reconnects a UPT account to the account it was unlinked from with the code emailed there, and signs in as that
+    /// account (200 <see cref="TokenResponse"/>). 400 <c>invalid-code</c> / <c>code-burned</c> as for email sign-in; 409
+    /// <c>nothing-to-reconnect</c> as for the start; 409 <c>already-linked</c> when that account has linked another UPT
+    /// account meanwhile; 422 <c>microsoft-token-invalid</c>.
+    /// </summary>
+    internal static async Task<Results<Ok<TokenResponse>, ProblemHttpResult>> VerifyUptReconnect(MicrosoftReconnectVerifyRequest request,
+        CampusPulseDbContext db, CampusPulseTokens tokens, EntraTokenValidator entra, TimeProvider time, ILoggerFactory loggers,
+        CancellationToken cancellationToken)
+    {
+        if (!tokens.IsConfigured)
+        {
+            return SignInUnavailable();
+        }
+
+        var (check, principal) = await entra.ValidateAsync(request.AccessToken, cancellationToken);
+        if (check != EntraCheck.Valid)
+        {
+            return MicrosoftProblem(check);
+        }
+
+        var upt = UptClaims.From(principal!);
+        if (await ReconnectTargetAsync(db, upt.Oid, cancellationToken) is not { } target)
+        {
+            return NothingToReconnect();
+        }
+
+        if (await db.UserIdentities.AnyAsync(i => i.UserId == target.Id && i.Provider == UserIdentity.UptMicrosoft, cancellationToken))
+        {
+            return Problems.Of(StatusCodes.Status409Conflict, "already-linked", "Another UPT account is linked",
+                "That account has linked another UPT account since. Sign in with your email instead.");
+        }
+
+        var now = time.GetUtcNow();
+        var logger = loggers.CreateLogger(LogCategory);
+        if (await EmailCodes.CheckAsync(db, target.Email!, request.Code, CodePurpose.ReconnectUpt, now, logger, cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == target.Id, cancellationToken);
+        if (user is null)
+        {
+            return NothingToReconnect(); // deleted meanwhile
+        }
+
+        // Linked again, and no longer "unlinked from this account": one transaction, so a clash leaves both as they were.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        user.LinkUpt(upt.Oid);
+        user.Seen(upt.Name, now);
+        db.UserIdentities.Add(new UserIdentity(user.Id, UserIdentity.UptMicrosoft, upt.Oid, upt.Email, now));
+        await db.UnlinkedIdentities.Where(u => u.Provider == UserIdentity.UptMicrosoft && u.Subject == upt.Oid && u.UserId == user.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return NothingToReconnect(); // the account was deleted meanwhile
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+        {
+            return NothingToReconnect(); // the account was deleted meanwhile
+        }
+        catch (DbUpdateException e) when (SignIn.UniqueViolation(e) is { } key)
+        {
+            // Linked somewhere at the same moment: this account to another UPT account, or this UPT account elsewhere.
+            return key == "ix_user_identities_user_id_provider"
+                ? Problems.Of(StatusCodes.Status409Conflict, "already-linked", "Another UPT account is linked",
+                    "That account has linked another UPT account since. Sign in with your email instead.")
+                : NothingToReconnect();
+        }
+
+        LogUptReconnected(logger);
+        return TypedResults.Ok(await SignIn.StartSessionAsync(db, tokens, user, UserIdentity.UptMicrosoft, isNew: false, now, cancellationToken));
+    }
+
+    /// <summary>The account a UPT account may be reconnected to: the one it was last unlinked from, when it is linked
+    /// to none now.</summary>
+    private static async Task<User?> ReconnectTargetAsync(CampusPulseDbContext db, string oid, CancellationToken cancellationToken) =>
+        await db.UserIdentities.AnyAsync(i => i.Provider == UserIdentity.UptMicrosoft && i.Subject == oid, cancellationToken)
+        || await db.Users.AnyAsync(u => u.EntraObjectId == oid, cancellationToken)
+            ? null
+            : await SignIn.PreviousAccountAsync(db, oid, cancellationToken);
+
+    private static ProblemHttpResult NothingToReconnect() => Problems.Of(StatusCodes.Status409Conflict, "nothing-to-reconnect",
+        "Nothing to reconnect", "This UPT account is linked to an account, or was never unlinked from one: sign in with it instead.");
 
     /// <summary>A new access token and a new refresh token for a refresh token, which stops working. 401
     /// <c>refresh-invalid</c> when it is unknown, expired, revoked or already used (then its whole session is revoked):
@@ -257,65 +356,11 @@ public static partial class AuthEndpoints
     internal static ProblemHttpResult MicrosoftProblem(EntraCheck check) => check == EntraCheck.Unavailable
         ? Problems.Of(StatusCodes.Status503ServiceUnavailable, "microsoft-unavailable", "UPT sign-in unavailable",
             "Signing in with UPT doesn't work on this server right now. Try again later, or use your email.")
-        : Problems.Of(StatusCodes.Status401Unauthorized, "microsoft-token-invalid", "Microsoft token refused",
-            "The token isn't a UPT access token for this app.");
-
-    /// <summary>The address's code row, locked for this transaction; with <paramref name="create"/>, made first when
-    /// missing (two first requests at once can't both insert).</summary>
-    private static async Task<EmailSignInCode?> LockCodeAsync(CampusPulseDbContext db, string email, bool create,
-        CancellationToken cancellationToken)
-    {
-        if (create)
-        {
-            var none = Array.Empty<DateTimeOffset>();
-            var epoch = DateTimeOffset.UnixEpoch;
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO email_sign_in_codes (email, expires_at, attempts, created_at, sends)
-                VALUES ({email}, {epoch}, 0, {epoch}, {none})
-                ON CONFLICT (email) DO NOTHING
-                """, cancellationToken);
-        }
-
-        return (await db.EmailSignInCodes.FromSql($"SELECT * FROM email_sign_in_codes WHERE email = {email} FOR UPDATE")
-            .ToListAsync(cancellationToken)).SingleOrDefault();
-    }
-
-    /// <summary>Takes back the code issued at <paramref name="issuedAt"/> and puts back the one it
-    /// <paramref name="replaced"/>, unless a newer code replaced it meanwhile.</summary>
-    private static async Task WithdrawAsync(CampusPulseDbContext db, string email, DateTimeOffset issuedAt,
-        EmailSignInCode.Replaced replaced, CancellationToken cancellationToken)
-    {
-        db.ChangeTracker.Clear();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (await LockCodeAsync(db, email, create: false, cancellationToken) is { } row && row.IssuedAt(issuedAt))
-        {
-            row.Withdraw(issuedAt, replaced);
-            await db.SaveChangesAsync(cancellationToken);
-        }
-
-        await transaction.CommitAsync(cancellationToken);
-    }
-
-    private static ProblemHttpResult InvalidEmail() => Problems.Of(StatusCodes.Status400BadRequest, "invalid-email",
-        "Not an email address", "email must be a plain address like name@example.com.");
-
-    private static ProblemHttpResult EmailUnavailable(string detail) =>
-        Problems.Of(StatusCodes.Status503ServiceUnavailable, "email-unavailable", "Email sign-in unavailable", detail);
+        : Problems.Of(StatusCodes.Status422UnprocessableEntity, "microsoft-token-invalid", "Microsoft token refused",
+            "The token isn't a UPT access token for this app. Sign in with Microsoft again.");
 
     private static ProblemHttpResult SignInUnavailable() => Problems.Of(StatusCodes.Status503ServiceUnavailable, "sign-in-unavailable",
         "Sign-in unavailable", "This server can't issue sessions (Auth__SigningKey isn't set).");
-
-    [LoggerMessage(EventId = 100, Level = LogLevel.Information, Message = "Email sign-in code sent")]
-    private static partial void LogCodeSent(ILogger logger);
-
-    [LoggerMessage(EventId = 108, Level = LogLevel.Error, Message = "The email sender failed: {Reason}\n{StackTrace}")]
-    private static partial void LogSenderFailed(ILogger logger, string reason, string? stackTrace);
-
-    [LoggerMessage(EventId = 101, Level = LogLevel.Warning, Message = "Email sign-in code not delivered (the code was withdrawn)")]
-    private static partial void LogCodeNotDelivered(ILogger logger);
-
-    [LoggerMessage(EventId = 102, Level = LogLevel.Information, Message = "Email sign-in code refused: {Outcome}")]
-    private static partial void LogCodeRefused(ILogger logger, string outcome);
 
     [LoggerMessage(EventId = 103, Level = LogLevel.Information, Message = "Signed in with an email code (new account: {NewAccount})")]
     private static partial void LogEmailSignedIn(ILogger logger, bool newAccount);
@@ -325,4 +370,7 @@ public static partial class AuthEndpoints
 
     [LoggerMessage(EventId = 105, Level = LogLevel.Warning, Message = "A refresh token was used again: its session was revoked")]
     private static partial void LogRefreshReused(ILogger logger);
+
+    [LoggerMessage(EventId = 109, Level = LogLevel.Information, Message = "UPT reconnected to the account it was unlinked from")]
+    private static partial void LogUptReconnected(ILogger logger);
 }
