@@ -190,7 +190,7 @@ cells:                        # by the cell's top-left "Sheet!A1"
   "An 1!C29": { text: "Teh.avans.", kind: course }            # a class written without its mark
   # also: skip, asNote, subject, start, room, teacher, note
 rooms:
-  K210: { building: "North", floor: "2", capacity: 120 }
+  K210: { capacity: 120 }     # building and floor are read from data/rooms/ (README "Room locations"), not from here
 
 campusVirtual:                # each subject's Campus Virtual course: see "Campus Virtual courses" below
   search: ["S1-X-FAC"]        # the catalog's shortname prefixes (the script's input)

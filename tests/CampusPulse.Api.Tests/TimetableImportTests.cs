@@ -332,6 +332,42 @@ public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFix
         }
     }
 
+    /// <summary>An offer whose room is now read differently (renamed, or a room written with its building, #66) is the
+    /// same offer: the students' picks stay, nothing is refused, and the room nothing uses any more goes.</summary>
+    [PostgresFact]
+    public async Task An_offer_in_another_room_keeps_its_picks_and_the_unused_room_goes()
+    {
+        using (var first = TimetableParserTests.Workbook(facultativeTimes: "Luni 14-16 Q271"))
+        {
+            await Import("2039-2040", first);
+        }
+
+        var semesterId = (await Counts("2039-2040")).Semester;
+        Guid group, facultative, offer;
+        await using (var db = factory.CreateDbContext())
+        {
+            group = (await db.StudyGroups.Where(g => g.SemesterId == semesterId).ToListAsync()).Single(g => g.Series == "X" && g.Label == "1.2").Id;
+            facultative = (await db.Subjects.SingleAsync(s => s.SemesterId == semesterId && s.Name == "Pedagogia jocului")).Id;
+            offer = (await db.OfferedSlots.SingleAsync(o => o.SubjectId == facultative)).Id;
+        }
+
+        var student = await Student(group, facultative, offer);
+        using var second = TimetableParserTests.Workbook(facultativeTimes: "Luni 14-16 Q272");
+        var result = await Import("2039-2040", second);
+
+        Assert.Equal(ImportExit.Done, result.Exit);
+        Assert.Contains("0 picked offered slots cleared", result.Output);
+        Assert.Contains("rooms no class uses any more, removed: Q271", result.Output);
+        await using (var db = factory.CreateDbContext())
+        {
+            var kept = await db.OfferedSlots.SingleAsync(o => o.SubjectId == facultative);
+            Assert.Equal(offer, kept.Id);
+            Assert.Equal((await db.Rooms.SingleAsync(r => r.Code == "Q272")).Id, kept.RoomId);
+            Assert.Equal(offer, (await db.StudentSubjects.SingleAsync(s => s.UserId == student.UserId)).OfferedSlotId);
+            Assert.False(await db.Rooms.AnyAsync(r => r.Code == "Q271"));
+        }
+    }
+
     [PostgresFact]
     public async Task Two_workbooks_in_one_run_share_their_groups_and_subjects()
     {

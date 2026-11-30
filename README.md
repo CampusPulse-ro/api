@@ -486,12 +486,45 @@ week parity. What is the same for everyone comes from memory and is reloaded aft
 - `GET /timetable/groups/{id}?from=&to=`: a group's classes, optional subjects included (`optional`).
 - `GET /rooms`, `GET /rooms/{code}/timetable?date=`: everything in a room on a date, grid slots and
   offered slots.
+- **Where a room is** (CampusPulse-ro/api#66): every room (`location`) and every class (`roomLocation`) carries its
+  building and floor, see [Room locations](#room-locations).
 
 Clients: read the student's group from `GET /me/settings` after `POST /me`. With no group, send them to
 the picker. With `noLongerOffered` (a newer timetable doesn't have it) or `fromAnotherSemester` (a new
 semester was imported), ask them to pick again. A chosen subject with `noLongerOffered` is shown as such.
 Every class, subject and room entry carries `campusVirtualUrl`: the subject's course page on Campus Virtual
 (cv.upt.ro), or null when it has none we know of. Link to it as given; don't build the URL.
+
+### Room locations
+
+Which building each room is in, and on which floor, so the apps can say "B528A: Electro B, floor 5" and open
+directions (CampusPulse-ro/api#66). The data is curated by hand in [`data/rooms/`](data/rooms/README.md) (sources,
+confidence, what still needs checking on site) and built into the API (`RoomLocations`): a correction is a change
+there and a deploy, no import.
+
+```jsonc
+// RoomResponse (GET /rooms, and "room" in GET /rooms/{code}/timetable)
+{ "code": "B528A", "capacity": null,
+  "location": { "building": { "code": "ELECTRO-B", "name": "Clădirea Electro, corpul B", "shortName": "Electro B",
+                              "address": "Bulevardul Vasile Pârvan 2, 300223 Timișoara",
+                              "latitude": 45.747317, "longitude": 21.226218 },
+                "buildingConfidence": "confirmed", "floor": 5, "floorConfidence": "confirmed" } }
+// OccurrenceResponse (GET /me/timetable, GET /timetable/groups/{id}): "room": "B528A", "roomLocation": { … as above }
+```
+
+- `location` / `roomLocation` is **null** when the data doesn't place the room (unknown: `NOKIA`, `FAKELMANN`), or
+  there is no room.
+- `floor` is null when unknown (`floorConfidence` too); 0 is the ground floor.
+- `buildingConfidence` / `floorConfidence`: `confirmed` (a source states it) or `likely` (deduced). Apps can say
+  "probably floor 3" for a likely floor.
+- The point is the building's main entrance where OpenStreetMap has one, else its centre (WGS84). Open directions with
+  it (`geo:` / Apple Maps / Google Maps URLs). **Coordinates © OpenStreetMap contributors, ODbL**: a map showing them
+  credits OpenStreetMap.
+
+**Room codes.** The import writes a room as the timetables do (`B528A`, `303CP`, `SPM202`). Rooms written with their
+building keep their own code: `OROLOGERIE-407`, `ASPC-A303`, `MPT-M102`, `MPT-A1` (not Chemistry's `A1`),
+`SPM-CIDUCOS`, `FAKELMANN`; "MEC - M304" is `M304` and the typo `SMP205` is `SPM205`. An offer whose room is read
+differently keeps its id and the students' picks, and a room no class uses any more is removed by the import.
 
 ## Database migrations
 

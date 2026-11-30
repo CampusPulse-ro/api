@@ -48,15 +48,19 @@ public sealed class TimetableSnapshot
         WeeklyClass Weekly(TimetableSlot slot)
         {
             var subject = _subjects[slot.SubjectId];
+            var room = RoomCode(slot.RoomId);
             return new WeeklyClass(slot.Weekday, slot.StartsAt, slot.EndsAt, subject, CampusVirtual.CourseUrl(subject.CampusVirtualCourseId),
-                semestersById[subject.SemesterId], slot.Weeks, slot.Kinds.List(), RoomCode(slot.RoomId), slot.Teacher, slot.Note, slot.Id, null);
+                semestersById[subject.SemesterId], slot.Weeks, slot.Kinds.List(), room, RoomLocations.Curated.Of(room), slot.Teacher, slot.Note,
+                slot.Id, null);
         }
 
         WeeklyClass Offered(OfferedSlot offer)
         {
             var subject = _subjects[offer.SubjectId];
+            var room = RoomCode(offer.RoomId);
             return new WeeklyClass(offer.Weekday, offer.StartsAt, offer.EndsAt, subject, CampusVirtual.CourseUrl(subject.CampusVirtualCourseId),
-                semestersById[subject.SemesterId], offer.Weeks, offer.Kinds.List(), RoomCode(offer.RoomId), null, null, null, offer.Id);
+                semestersById[subject.SemesterId], offer.Weeks, offer.Kinds.List(), room, RoomLocations.Curated.Of(room), null, null, null,
+                offer.Id);
         }
 
         _weekByGroup = slots.SelectMany(s => s.Groups.Select(g => (g.StudyGroupId, Slot: s)))
@@ -240,11 +244,11 @@ public sealed class TimetableSnapshot
     /// <summary>One weekly class of a group, or one offered slot, resolved once per import: what each of its
     /// occurrences repeats.</summary>
     private sealed record WeeklyClass(DayOfWeek Weekday, TimeOnly StartsAt, TimeOnly EndsAt, Subject Subject, string? CampusVirtualUrl,
-        Semester Semester, WeekSet Weeks, IReadOnlyList<ActivityKind> Kinds, string? Room, string? Teacher, string? Note, Guid? SlotId,
-        Guid? OfferedSlotId)
+        Semester Semester, WeekSet Weeks, IReadOnlyList<ActivityKind> Kinds, string? Room, RoomLocationResponse? RoomLocation, string? Teacher,
+        string? Note, Guid? SlotId, Guid? OfferedSlotId)
     {
         public OccurrenceResponse On(DateOnly date, int week) => new(date, week, StartsAt, EndsAt, Subject.Id, Subject.Name, Subject.ShortName,
-            CampusVirtualUrl, Kinds, Room, Teacher, Note, Subject.Choice == SubjectChoice.Optional, SlotId, OfferedSlotId);
+            CampusVirtualUrl, Kinds, Room, RoomLocation, Teacher, Note, Subject.Choice == SubjectChoice.Optional, SlotId, OfferedSlotId);
     }
 
     /// <summary>A grid slot or an offered slot in a room, with the answer it gives on each of its dates.</summary>

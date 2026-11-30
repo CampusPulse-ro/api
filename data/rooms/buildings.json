@@ -1,0 +1,249 @@
+[
+  {
+    "code": "ELECTRO-A",
+    "name": "Clădirea Electro, corpul A",
+    "shortName": "Electro A",
+    "address": "Bulevardul Vasile Pârvan 2, 300223 Timișoara",
+    "latitude": 45.747358,
+    "longitude": 21.226845,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://admitere.ac.upt.ro/uploads/amplasare-sali-de-examen-reguli-acces-2025.pdf",
+      "https://www.openstreetmap.org/way/40891717"
+    ],
+    "complex": "Electro",
+    "osm": "way/40891717",
+    "coordinateBasis": "OSM node 4290437596 (entrance=main) on way 40891717",
+    "evidence": "Legenda sali: \"Axyz – sala in corpul A al cladirii Electro (unde e si decanatul facultatii) – etajul x\". UPT campus map labels A in the Electro block (Fac. AC, IEE și ETcTI). AC admission rooms A101/A106/A117 at Bd. Vasile Pârvan 2, 300223, coordinates 45.7475427, 21.2264415 (37 m from the OSM main entrance used here). OSM way \"Corp A\", 4 levels."
+  },
+  {
+    "code": "ELECTRO-B",
+    "name": "Clădirea Electro, corpul B",
+    "shortName": "Electro B",
+    "address": "Bulevardul Vasile Pârvan 2, 300223 Timișoara",
+    "latitude": 45.747317,
+    "longitude": 21.226218,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://www.openstreetmap.org/way/40892455"
+    ],
+    "complex": "Electro",
+    "osm": "way/40892455",
+    "coordinateBasis": "centroid of OSM way 40892455",
+    "evidence": "Legenda sali: \"Bxyz – sala in corpul B al cladirii Electro (corpul cu 7 etaje) – etajul x\". UPT campus map labels B at the west end of the Electro block. OSM way \"Corp B\" (tagged 9 levels; the legend says 7 floors). Two entrance=yes nodes, no main: centroid used."
+  },
+  {
+    "code": "ELECTRO-C",
+    "name": "Clădirea Electro, corpul C",
+    "shortName": "Electro C",
+    "address": "Bulevardul Vasile Pârvan 2, 300223 Timișoara",
+    "latitude": 45.747176,
+    "longitude": 21.227762,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://www.upt.ro/en/campus",
+      "https://www.openstreetmap.org/way/40891709"
+    ],
+    "complex": "Electro",
+    "osm": "way/40891709",
+    "coordinateBasis": "centroid of OSM way 40891709",
+    "evidence": "Legenda sali: \"Cxyz – sala in corpul C al cladirii Electro – etajul x\". UPT campus map labels C at the east end of the Electro block, next to Biblioteca UPT. One timetable cell writes \"sala C302 (Biblioteca)\", and upt.ro/en/campus gives an office at \"UPT Central Library Building, Vasile Pârvan Blvd No. 2B, Building C, 3rd Floor, Room 303\": corp C may be reached through, or counted as part of, the library building (nr. 2B). OSM way \"Corp C\", 5 levels."
+  },
+  {
+    "code": "ELECTRO-D",
+    "name": "Clădirea Electro, corpul D",
+    "shortName": "Electro D",
+    "address": "Bulevardul Vasile Pârvan 2, 300223 Timișoara",
+    "latitude": 45.746956,
+    "longitude": 21.227354,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://admitere.ac.upt.ro/uploads/amplasare-sali-de-examen-reguli-acces-2025.pdf",
+      "https://iee.upt.ro/sites/default/files/orar/ghidul-studentului-ee.pdf",
+      "https://iee.upt.ro/web/sites/default/files/orar/ORAR%20SALI%20SEM.II%202019-2020.pdf",
+      "https://iee.upt.ro/web/sites/default/files/orar/orar%203%20Ing%20Electrica%2025-26%20sem2_3.pdf",
+      "https://www.openstreetmap.org/way/223647773"
+    ],
+    "complex": "Electro",
+    "osm": "way/223647773",
+    "coordinateBasis": "OSM node 4290434884 (entrance=main) on way 223647773",
+    "evidence": "Legenda sali: \"D1 – sala in cladirea Electro, corpul din spate cu un singur etaj (corpul D)\". UPT campus map labels D behind A/C. AC admission: exam rooms in \"corpul A și corpul D, Bd. V. Pârvan nr. 2\". IEE student guide: the high-voltage laboratory (corpul D) built 1975. OSM way \"Electro - Corp D\", 2 levels, main entrance on its north side. IEE's \"ORAR SĂLI – FACULTATEA ELECTRO\" lists D001 among Electro rooms; its 2025–26 timetables use D001A, D005, D010, D104."
+  },
+  {
+    "code": "MEC-M",
+    "name": "Facultatea de Mecanică, corpul M",
+    "shortName": "Mecanică M",
+    "address": "Bulevardul Mihai Viteazu 1, 300222 Timișoara",
+    "latitude": 45.745952,
+    "longitude": 21.225914,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://mec.upt.ro/wp-content/uploads/2025/09/Deschiderea-anului-universitar-2025-2026.pdf",
+      "https://upt.ro/img/files/rapoarte/2019/Raport_Decan_Mecanica_2019.pdf",
+      "https://mec.upt.ro/wp-content/uploads/2026/05/Fisele-disciplinelor.pdf",
+      "https://www.openstreetmap.org/way/107363401"
+    ],
+    "complex": "Mecanică",
+    "osm": "way/107363401",
+    "coordinateBasis": "centroid of OSM way 107363401",
+    "evidence": "Legenda sali: \"M304 - MEC – sala in Facultatea de Mecanica (Bv. Mihai Viteazu)\". UPT campus map labels M (south wing) and N (north wing) of the Mecanică building. The faculty names rooms \"M 104\", \"M 204\" and \"N 110\", \"N 210\". OSM building:part \"Corp M\", 4 levels; no tagged entrance on it: centroid used (the faculty main entrance is on corp N). Course sheet: \"Laboratorul de Termotehnică, Facultatea de Mecanică, corpul M, et.1, sala M101\"."
+  },
+  {
+    "code": "MEC-N",
+    "name": "Facultatea de Mecanică, corpul N (clădirea nouă)",
+    "shortName": "Mecanică N",
+    "address": "Bulevardul Mihai Viteazu 1, 300222 Timișoara",
+    "latitude": 45.746345,
+    "longitude": 21.226077,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://mec.upt.ro/wp-content/uploads/2025/09/Deschiderea-anului-universitar-2025-2026.pdf",
+      "https://www.openstreetmap.org/way/107444818"
+    ],
+    "complex": "Mecanică",
+    "osm": "way/107444818",
+    "coordinateBasis": "OSM node 4290434877 (entrance=main) on way 107444818",
+    "evidence": "Legenda sali (AIA file): \"MEC-N205 – sala Nx05 Facultatea de Mecanica – cladirea noua – etajul x (Bv. Mihai Viteazu, nr. 1)\". UPT campus map labels N. OSM building:part \"Corp N\", 5 levels, entrance=main of the Facultatea de Mecanică outline."
+  },
+  {
+    "code": "OROLOGERIE",
+    "name": "Clădirea Orologerie (corpul O)",
+    "shortName": "Orologerie",
+    "address": "Bulevardul Mihai Viteazu 1, 300222 Timișoara",
+    "latitude": 45.74643,
+    "longitude": 21.22742,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://ria.upt.ro/",
+      "https://mec.upt.ro/wp-content/uploads/2026/07/Anexa_Anexa-Fisa-Laboratoare_TCM-2026_v.pdf",
+      "https://www.google.com/maps/place/Facultatea+de+Robotic%C4%83,+Inteligen%C8%9B%C4%83+Artificial%C4%83+%C8%99i+Sisteme+Autonome/@45.7463727,21.2273623,19z",
+      "https://www.openstreetmap.org/way/190265148"
+    ],
+    "complex": "Mecanică",
+    "osm": "way/190265148",
+    "coordinateBasis": "centre of the east, multi-storey brick wing of OSM way 190265148 (the part east of the step at lon 21.22735 that projects past the low hall to the south and north). Corrected 2026-11-30: the earlier point was the outline's entrance=main node 4290434874 on the low hall's south side, which Google Maps labels \"Departamentul de Mecatronică\"; a student who has the MER lab there placed the lab a bit to the right (east). Google's POI for the faculty housed in Corp Orologerie (RIA) is 8 m from the new point.",
+    "evidence": "Legenda sali: \"Orol 114 – sala la Orologerie – Departamentul de Mecanica si Rezistenta Materialelor, Facultatea de Mecanica (Bv. Mihai Viteazu, nr. 1)\". The Facultatea de Robotică, Inteligență Artificială și Sisteme Autonome (RIA, founded 2026) gives its address as \"Bv. Mihai Viteazu nr.1, Corp Orologerie\" (ria.upt.ro); Google Maps places RIA at 45.7463727, 21.2273623, in the east wing. Mecanică names rooms there \"O 110\" (Laborator de Mecanică). UPT campus map labels \"Orol.\" south of Electro corp D. OSM way \"Orologerie - Corp O\" (5 levels) is one outline over two structures: a low hall (west, where OSM's entrance=main is) and a multi-storey brick wing (east), visible on Esri World Imagery. The timetable's Orologerie rooms are robotics classes (407: Mechanical Engineering and Robotics lab; 112: Robotică), so the point is the multi-storey wing, where a floor-4 room can be."
+  },
+  {
+    "code": "SPM",
+    "name": "Clădirea SPM (Facultatea de Mecanică)",
+    "shortName": "SPM",
+    "address": "Bulevardul Mihai Viteazu 1, 300222 Timișoara",
+    "latitude": 45.745497,
+    "longitude": 21.227011,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://upt.ro/img/files/rapoarte/2019/Raport_Decan_Mecanica_2019.pdf",
+      "https://mpt.upt.ro/pdf/Ghidul-studentului-MPT.pdf",
+      "https://mpt.upt.ro/wp-content/uploads/2026/02/Raport_decan_pt-anul_2025.pdf",
+      "https://www.openstreetmap.org/way/117230701"
+    ],
+    "complex": "Mecanică",
+    "osm": "way/117230701",
+    "coordinateBasis": "centroid of OSM way 117230701",
+    "evidence": "Legenda sali: \"SPM 202, SPM 205 – sali in cladirea SPM (vizavi de caminul 2MV)\"; \"CIDUCOS – sala in cladirea SPM, la parter langa portar\". Mecanică dean report 2019: \"Facultatea de Mecanică, Clădirea SPM, Bd. Mihai Viteazu nr. 1, 300222\". MPT guide: MPT labs are in \"Bulevardul Mihai Viteazu nr. 1 (SPM)\". MPT dean report 2025: \"SPM etaj 2 sala 203\", \"sălii 206 din SPM etaj 2\". UPT campus map labels SPM north of 1MV/2MV. OSM way \"SPM - Corp S\", 3 levels; several entrance=yes, no main: centroid used. The acronym is not expanded in any source found."
+  },
+  {
+    "code": "ASPC",
+    "name": "Atelierul Școlar pentru Proiectare și Cercetare (ASPC)",
+    "shortName": "ASPC",
+    "address": "Strada Ioan Curea 1, Timișoara",
+    "latitude": 45.745865,
+    "longitude": 21.231574,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://mpt.upt.ro/pdf/Ghidul-studentului-MPT.pdf",
+      "https://www.openstreetmap.org/way/40892736"
+    ],
+    "complex": null,
+    "osm": "way/40892736",
+    "coordinateBasis": "centroid of OSM way 40892736",
+    "evidence": "Legenda sali: \"ASPC – sala curs parter in cladirea ASPC – Atelier Școlar pentru Proiectare și Cercetare (str. Ioan Curea, nr. 1)\"; \"S4, P14, P17 – sali laborator parter in cladirea ASPC\"; \"ASPC-A325 – sala seminar etaj 3 in cladirea ASPC\". UPT campus map labels ASPC east of the Construcții buildings. Address differs by source: str. Ioan Curea 1 (AC timetable legend), Str. Petre Râmneanțu 2 (MPT student guide), Strada Traian Lalescu 2 (OSM); the building sits where Ioan Curea ends, along Petre Râmneanțu. OSM way \"Atelier Școlar pentru Proiectare și Cercetare\" (alt_name Corp G), 4 levels; two entrance=yes on its east side, no main: centroid used."
+  },
+  {
+    "code": "CCTFC",
+    "name": "Clădirea Departamentului de Căi de Comunicație Terestre, Fundații și Cadastru (Facultatea de Construcții)",
+    "shortName": "Cadastru (CCTFC)",
+    "address": "Strada Ioan Curea 1A, 300224 Timișoara",
+    "latitude": 45.745428,
+    "longitude": 21.230906,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://www.ct.upt.ro/en/cctfc/index.htm",
+      "https://www.ct.upt.ro/studenti/orare/files/grafic/1.%20AMFITEATRE%20GRAFICUL%20SALILOR%20SEM%201%202026-2027.pdf",
+      "https://www.openstreetmap.org/way/97928983"
+    ],
+    "complex": "Construcții",
+    "osm": "way/97928983",
+    "coordinateBasis": "centroid of OSM way 97928983",
+    "evidence": "Legenda sali: \"MP - Cadastru – sala in cladirea situata intre ASPC si Facultatea de Constructii, pe str. Ioan Curea\". UPT campus map labels the building between CMMC (Construcții) and ASPC \"CCTFC\". The department's page (Overland Communication Ways, Foundations and Cadastral Survey) gives its laboratory at \"str. Ioan Curea nr. 1A, 300224\". OSM way \"Corp F\" (Strada Ioan Curea 1, 3 levels), which also holds the OSM node \"Departamentul Căi de Comunicație Terestre, Fundații și Cadastru\"; centroid used. Construcții's amphitheatre schedule lists \"MP\" (98 seats) among its amphitheatres."
+  },
+  {
+    "code": "CHIMIE",
+    "name": "Facultatea de Inginerie Chimică, Biotehnologii și Protecția Mediului – clădirea veche",
+    "shortName": "Chimie",
+    "address": "Bulevardul Vasile Pârvan 6, 300223 Timișoara",
+    "latitude": 45.747575,
+    "longitude": 21.233032,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://admitere.ac.upt.ro/uploads/amplasare-sali-de-examen-reguli-acces-2025.pdf",
+      "https://chim.upt.ro/",
+      "https://chim.upt.ro/wp-content/uploads/2024/09/Monografie_70_ani_facultate.pdf",
+      "https://www.openstreetmap.org/way/97929171"
+    ],
+    "complex": "Chimie",
+    "osm": "way/97929171",
+    "coordinateBasis": "OSM node 5676019428 (entrance=main) on way 97929171",
+    "evidence": "Legenda sali: \"A2 - Chimie, A3 - Chimie – sali in cladirea Facultatii de Chimie Industrială și Ingineria Mediului (Bd. Vasile Pârvan, nr. 6) – cladirea veche\"; AIA legend: \"A1, A2, B8 – … cladirea veche\". The faculty's monograph shows \"Amfiteatrul A1 din clădirea de pe b-dul V. Pârvan, nr. 6\" (amphitheatres are numbered A1…). chim.upt.ro: current name since 2024, address Bd. Vasile Pârvan nr. 6, 300223. AC admission coordinates for Chimie 45.7477872, 21.2331387 (25 m from the entrance used here). UPT campus map label \"Fac. ICBPM\". OSM way \"Facultatea de Chimie Industrială și Ingineria Mediului\" (alt_name Corp P, P+4 per the ADR Vest press release; OSM says addr 4b), entrance=main."
+  },
+  {
+    "code": "CHIMIE-PARC",
+    "name": "Chimie Parc – corpul nou al Facultății de Inginerie Chimică, Biotehnologii și Protecția Mediului",
+    "shortName": "Chimie Parc",
+    "address": "Bulevardul Vasile Pârvan 6, 300223 Timișoara",
+    "latitude": 45.747841,
+    "longitude": 21.234182,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://adrvest.ro/wp-content/uploads/2019/02/Comunicat-de-presa.pdf",
+      "https://chim.upt.ro/wp-content/uploads/2026/06/Program-Simpozion-Studentesc_2026.pdf",
+      "https://admitere.ac.upt.ro/uploads/amplasare-sali-de-examen-reguli-acces-2025.pdf",
+      "https://www.openstreetmap.org/way/919216308"
+    ],
+    "complex": "Chimie",
+    "osm": "way/919216308",
+    "coordinateBasis": "centroid of OSM way 919216308",
+    "evidence": "Legenda sali: \"303CP, 304CP – sali in cladirea Chimie Parc (Bd. Vasile Pârvan, nr. 6 – Facultatea de Chimie Industrială și Ingineria Mediului – noul corp de cladire)\"; AIA legend \"30xCP – sala in cladirea Chimie Parc\". ADR Vest (2019): two new buildings at Bd. Vasile Pârvan 6, \"în vecinătatea Bisericii Studenților\", one of them S+P+3E. OSM way \"Extensie Facultatea de Chimie Industrială și Ingineria Mediului\", 4 levels, first mapped March 2021 (after the October 2020 groundbreaking): taken to be this new building. Nominatim reverse on its centroid answers the old building next door (the extension has no address in OSM). Centroid used: its two entrance=yes nodes face the old building and may be internal."
+  },
+  {
+    "code": "MPT",
+    "name": "Facultatea de Management în Producție și Transporturi",
+    "shortName": "MPT",
+    "address": "Strada Remus 14, 300191 Timișoara",
+    "latitude": 45.74578,
+    "longitude": 21.22273,
+    "sources": [
+      "https://ac.upt.ro/orare/",
+      "https://media.upt.ro/Harta%20Campusului%20UPT.pdf",
+      "https://www.upt.ro/img/files/anuare/2011/7_MPT-2011.pdf",
+      "https://mpt.upt.ro/pdf/Ghidul-studentului-MPT.pdf",
+      "https://www.openstreetmap.org/way/464303946"
+    ],
+    "complex": null,
+    "osm": "way/464303946",
+    "coordinateBasis": "interior point (centroid falls outside the L-shaped outline) of OSM way 464303946",
+    "evidence": "Legenda sali: \"M102 - MPT – sala in cladirea Facultatii de Management in Productie si Transporturi (MPT), str. Remus, nr. 14\". MPT 2011 yearbook: \"14, Remus Str., 300191 Timişoara\". MPT student guide: main seat at Strada Remus nr. 14, with most lecture rooms. UPT campus map label \"Fac. MPT\" west of Bd. Mihai Viteazu. OSM way at Strada Remus 14 (2 levels, the zig-zag outline the UPT map draws); its centroid falls outside the outline, so an interior point is used."
+  }
+]

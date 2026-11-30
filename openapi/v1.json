@@ -1987,6 +1987,39 @@
           }
         }
       },
+      "BuildingResponse": {
+        "required": [
+          "code",
+          "name",
+          "shortName",
+          "address",
+          "latitude",
+          "longitude"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shortName": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "CalendarNameResponse": {
         "required": [
           "ro",
@@ -2238,6 +2271,12 @@
           }
         }
       },
+      "LocationConfidence": {
+        "enum": [
+          "confirmed",
+          "likely"
+        ]
+      },
       "MeResponse": {
         "required": [
           "id",
@@ -2311,6 +2350,7 @@
           "campusVirtualUrl",
           "kinds",
           "room",
+          "roomLocation",
           "teacher",
           "note",
           "optional",
@@ -2364,6 +2404,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "roomLocation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RoomLocationResponse"
+              }
             ]
           },
           "teacher": {
@@ -2584,6 +2634,40 @@
           }
         }
       },
+      "RoomLocationResponse": {
+        "required": [
+          "building",
+          "buildingConfidence",
+          "floor",
+          "floorConfidence"
+        ],
+        "type": "object",
+        "properties": {
+          "building": {
+            "$ref": "#/components/schemas/BuildingResponse"
+          },
+          "buildingConfidence": {
+            "$ref": "#/components/schemas/LocationConfidence"
+          },
+          "floor": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "floorConfidence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocationConfidence"
+              }
+            ]
+          }
+        }
+      },
       "RoomOccurrenceResponse": {
         "required": [
           "startsAt",
@@ -2633,26 +2717,13 @@
       "RoomResponse": {
         "required": [
           "code",
-          "building",
-          "floor",
-          "capacity"
+          "capacity",
+          "location"
         ],
         "type": "object",
         "properties": {
           "code": {
             "type": "string"
-          },
-          "building": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "floor": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "capacity": {
             "type": [
@@ -2660,6 +2731,16 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "location": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RoomLocationResponse"
+              }
+            ]
           }
         }
       },

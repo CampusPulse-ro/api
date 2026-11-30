@@ -87,20 +87,64 @@ public static partial class CellText
     public static string? Teacher(string afterMark) =>
         TeacherPattern().Match(afterMark) is { Success: true } match ? Collapse(match.Value) : null;
 
-    /// <summary>The room: the word after <c>sala</c>/<c>room</c>, or else the first thing shaped like a
-    /// room code. Upper case, no spaces (<c>R418A</c>, <c>707CP</c>, <c>SPM909</c>).</summary>
+    /// <summary>The room: one written with its building (<see cref="QualifiedRoom"/>), the word after
+    /// <c>sala</c>/<c>room</c>, or else the first thing shaped like a room code, whichever comes first. Upper case, no
+    /// spaces (<c>R418A</c>, <c>707CP</c>, <c>SPM909</c>, <c>OROLOGERIE-407</c>).</summary>
     public static string? Room(string afterMark)
     {
         var named = NamedRoomPattern().Match(afterMark);
-        var code = named.Success ? named.Groups["code"].Value : BareRoomPattern().Match(afterMark) is { Success: true } bare
-            ? bare.Value
-            : null;
-        return code is null ? null : NormalizeRoom(code);
+        (int Index, string Code)? found = named.Success
+            ? (named.Groups["code"].Index, NormalizeRoom(named.Groups["code"].Value))
+            : BareRoomPattern().Match(afterMark) is { Success: true } bare ? (bare.Index, NormalizeRoom(bare.Value)) : null;
+        return QualifiedRoom(afterMark) is { } qualified && (found is null || qualified.Index <= found.Value.Index)
+            ? qualified.Code
+            : found?.Code;
     }
 
+    /// <summary>
+    /// A room written with its building, as the timetables write rooms outside the Electro building (CampusPulse-ro/api#66).
+    /// Each keeps its own code, where reading only the first word kept the building and lost the room:
+    /// <list type="bullet">
+    /// <item><c>ASPC A303</c>, <c>ASPC-A303</c>, <c>ASPC A310/ A311</c> → <c>ASPC-A303</c>, <c>ASPC-A310</c> (the first of a
+    /// pair); <c>ASPC P1</c>, <c>ASPC P17</c> → <c>P1</c>, <c>P17</c>, as the ASPC labs are also written alone;</item>
+    /// <item><c>Orologerie 407</c>, <c>Orol 114</c> → <c>OROLOGERIE-407</c>, <c>OROLOGERIE-114</c>;</item>
+    /// <item><c>MPT - M102</c> → <c>MPT-M102</c> (not Mecanică's corp M); <c>amf. A1 MPT</c> → <c>MPT-A1</c> (not
+    /// Chemistry's A1);</item>
+    /// <item><c>MEC - M304</c> → <c>M304</c>, as <c>M304 - MEC</c> is;</item>
+    /// <item><c>SPM CIDUCOS</c> → <c>SPM-CIDUCOS</c>; <c>amf H Fakelmann</c> → <c>FAKELMANN</c>.</item>
+    /// </list>
+    /// The earliest such room in the text, with where it starts; null when there is none.
+    /// </summary>
+    public static (int Index, string Code)? QualifiedRoom(string text)
+    {
+        (int Index, string Code)? first = null;
+        void Consider(Match match, Func<Match, string> code)
+        {
+            if (match.Success && (first is null || match.Index < first.Value.Index))
+            {
+                first = (match.Index, NormalizeRoom(code(match)));
+            }
+        }
+
+        Consider(AspcRoomPattern().Match(text), m => AspcCode(m.Groups["room"].Value.ToUpperInvariant()));
+        Consider(OrologerieRoomPattern().Match(text), m => "OROLOGERIE-" + m.Groups["n"].Value);
+        Consider(MptRoomPattern().Match(text), m => "MPT-" + m.Groups["room"].Value);
+        Consider(MptAmphitheatrePattern().Match(text), m => "MPT-" + m.Groups["room"].Value);
+        Consider(MecRoomPattern().Match(text), m => m.Groups["room"].Value);
+        Consider(CiducosPattern().Match(text), _ => "SPM-CIDUCOS");
+        Consider(FakelmannPattern().Match(text), _ => "FAKELMANN");
+        return first;
+
+        static string AspcCode(string room) => room[0] is 'P' or 'S' ? room : "ASPC-" + room;
+    }
+
+    /// <summary>A room code as stored: upper case, no spaces, at most <see cref="Domain.Timetable.Room.CodeMaxLength"/>
+    /// characters. <c>SMP205</c> is read as <c>SPM205</c>: no "SMP" building exists, and the same first-year seminars
+    /// are in SPM205.</summary>
     public static string NormalizeRoom(string code)
     {
         var normalized = WhitespacePattern().Replace(code, "").ToUpperInvariant();
+        normalized = SmpTypoPattern().Replace(normalized, "SPM$1");
         return normalized.Length > Domain.Timetable.Room.CodeMaxLength ? normalized[..Domain.Timetable.Room.CodeMaxLength] : normalized;
     }
 
@@ -247,10 +291,7 @@ public static partial class CellText
         foreach (var segment in Segments(text))
         {
             var withoutWeeks = WithoutWeeks(segment);
-            var segmentRoom = NamedRoomPattern().Match(withoutWeeks) is { Success: true } named
-                ? NormalizeRoom(named.Groups["code"].Value)
-                : BareRoomPattern().Match(withoutWeeks) is { Success: true } bare ? NormalizeRoom(bare.Value) : null;
-            room = segmentRoom ?? room;
+            room = Room(withoutWeeks) ?? room;
             var weeks = Weeks(segment, weekCount) ?? defaultWeeks;
             foreach (Match token in DayOrTimePattern().Matches(withoutWeeks))
             {
@@ -324,6 +365,31 @@ public static partial class CellText
 
     [GeneratedRegex(@"(?<![\p{L}\d])(?:\d{3}\s?CP|P\d{2}-CP|ASPC\s?\d?(?!\d)|SPM\s?\d{3}[a-z]?|MEC-N\d{3}|[A-Z]{1,2}\d{1,3}[A-Za-z]?)(?![\p{L}\d])")]
     private static partial Regex BareRoomPattern();
+
+    // Rooms written with their building (QualifiedRoom).
+    [GeneratedRegex(@"\bASPC\s*[-–]?\s*(?<room>[APS]\d{1,3})(?![\p{L}\d])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AspcRoomPattern();
+
+    [GeneratedRegex(@"\bOrol(?:ogerie)?\.?\s+(?<n>\d{2,3})(?!\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrologerieRoomPattern();
+
+    [GeneratedRegex(@"\bMPT\s*[-–]\s*(?<room>[A-Z]\d{3})(?![\p{L}\d])", RegexOptions.CultureInvariant)]
+    private static partial Regex MptRoomPattern();
+
+    [GeneratedRegex(@"\bamf\.?\s*(?<room>A\d)\s+MPT\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MptAmphitheatrePattern();
+
+    [GeneratedRegex(@"\bMEC\s*[-–]\s*(?<room>M\d{3})(?![\p{L}\d])", RegexOptions.CultureInvariant)]
+    private static partial Regex MecRoomPattern();
+
+    [GeneratedRegex(@"\b(?:SPM\s+)?CIDUCOS\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CiducosPattern();
+
+    [GeneratedRegex(@"\bamf\.?\s+H\.?\s*Fakelmann\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FakelmannPattern();
+
+    [GeneratedRegex(@"^SMP(\d{3}[A-Z]?)$", RegexOptions.CultureInvariant)]
+    private static partial Regex SmpTypoPattern();
 
     [GeneratedRegex(@"(?:\bs[aă]pt(?:[aă]m[aâ]n(?:ile|a|ii))?\.?|\bweeks?|\bwk\.?|\bs\.)\s*(?<list>\d{1,2}(?:\s*(?:[-–,&]|\bși\b|\bsi\b|\band\b)\s*\d{1,2})*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WeekListPattern();
