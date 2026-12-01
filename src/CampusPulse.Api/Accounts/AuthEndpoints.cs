@@ -1,5 +1,6 @@
 using CampusPulse.Api.Accounts.Email;
 using CampusPulse.Api.Auth;
+using CampusPulse.Api.Http;
 using CampusPulse.Api.RateLimiting;
 using CampusPulse.Api.Users;
 using CampusPulse.Domain.Users;
@@ -67,12 +68,12 @@ public static partial class AuthEndpoints
         auth.MapPost("/email/verify", VerifyEmail)
             .WithName("VerifyEmailSignIn")
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblemWith(StatusCodes.Status409Conflict, OpenApiProblems.AccountUsesAnotherEmailProblem)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         auth.MapPost("/microsoft", SignInWithMicrosoft)
             .WithName("SignInWithMicrosoft")
-            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblemWith(StatusCodes.Status409Conflict, OpenApiProblems.EmailHintProblem)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 

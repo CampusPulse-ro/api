@@ -1,0 +1,71 @@
+namespace CampusPulse.Api;
+
+/// <summary>A ProblemDetails <c>type</c> the API sends: the value, the statuses it comes with, and what it means.</summary>
+public sealed record ProblemTypeInfo(string Type, IReadOnlyList<int> Statuses, string Meaning);
+
+/// <summary>
+/// Every ProblemDetails <c>type</c> the API sends, for the contract (<c>ProblemType</c> in /openapi/v1.json, #79). Our
+/// own are stable slugs a client switches on. A problem written without one gets ASP.NET's link to its status's section
+/// of RFC 9110 (a 404 "No such deadline", a 500, a 504): those are listed too, so the enum is the whole truth.
+/// <c>ProblemTypesTests</c> fails when the code sends a type missing here, or this lists one the code no longer sends.
+/// </summary>
+public static class ProblemTypes
+{
+    private const string Rfc9110 = "https://tools.ietf.org/html/rfc9110#section-";
+
+    public static readonly IReadOnlyList<ProblemTypeInfo> All =
+    [
+        // Any endpoint.
+        new("invalid-request", [400], "The request doesn't match the contract: a body that is missing, isn't JSON or lacks a required "
+            + "field, or a query parameter of the wrong type."),
+        new("body-too-large", [413], "The request body is over the size limit (this API only takes small JSON bodies)."),
+        new("rate-limited", [429], "Too many requests from this client (or one test notification a minute): wait Retry-After seconds."),
+        new("account-gone", [404], "The token is valid but its account doesn't exist (deleted, maybe on another device): sign out."),
+
+        // Sign-in and sessions.
+        new("sign-in-unavailable", [503], "This server can't issue sessions (no signing key)."),
+        new("refresh-invalid", [401], "The refresh token is unknown, expired, revoked or already used: sign out."),
+        new("microsoft-unavailable", [503], "UPT sign-in isn't configured, or Microsoft's keys can't be loaded."),
+        new("microsoft-token-invalid", [422], "The Microsoft token isn't a UPT access token for this app."),
+        new("upt-previously-linked", [409], "The student unlinked this UPT account from an account: offer to reconnect it or make a new "
+            + "one. Carries emailHint."),
+        new("nothing-to-reconnect", [409], "The UPT account is linked, or was never unlinked: sign in with it instead."),
+        new("account-uses-another-email", [409], "An account's email was changed away from this address. Carries emailHint and "
+            + "uptLinked."),
+
+        // Email codes.
+        new("invalid-email", [400], "Not a plain email address."),
+        new("invalid-code", [400], "The code is wrong, expired or used (the attempt counts). At /me/email/change/verify it is the new "
+            + "address's code, with wrongCodes."),
+        new("code-burned", [400], "The 5th wrong attempt: the code can't be used any more, ask for a new one."),
+        new("invalid-current-code", [400], "At /me/email/change/verify: the current address's code is wrong, expired or used. With "
+            + "wrongCodes."),
+        new("current-code-burned", [400], "At /me/email/change/verify: the current address's code is burned. With wrongCodes."),
+        new("current-code-required", [400], "At /me/email/change/verify: the account has no UPT linked, so currentCode is needed."),
+        new("too-many-codes", [429], "Too many codes for this address: wait Retry-After seconds."),
+        new("email-unavailable", [503], "No email can be sent: no sender, or sending failed (the code was withdrawn)."),
+
+        // The account's sign-in methods and email.
+        new("identity-in-use", [409], "That UPT account belongs to another CampusPulse account."),
+        new("already-linked", [409], "The account has another UPT account linked."),
+        new("last-sign-in-method", [409], "The account has no verified email, so UPT can't be unlinked."),
+        new("email-already-verified", [409], "The account has an email: change it with /me/email/change/*."),
+        new("no-email", [409], "The account has no email to change: add one with /me/email/start."),
+        new("email-unchanged", [409], "The address is the account's email already."),
+        new("email-in-use", [409], "Another account signs in with this address."),
+        new("email-changed", [409], "The account's email changed since the codes were sent: start again."),
+
+        // Deadlines.
+        new("invalid-deadline", [400], "A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099)."),
+        new("deadline-limit", [409], "The student has the most deadlines allowed."),
+
+        // Problems written without a type of their own: ASP.NET links the status's section of RFC 9110. Read title and
+        // detail for which one.
+        new(Rfc9110 + "15.5.1", [400], "A 400 without a type of its own (a study group, subject offer, reminder time, push token or date "
+            + "range that isn't valid)."),
+        new(Rfc9110 + "15.5.5", [404], "A 404 without a type of its own (no such deadline, subject, room or study group; no timetable)."),
+        new(Rfc9110 + "15.6.1", [500], "An unexpected error (logged with requestId)."),
+        new(Rfc9110 + "15.6.3", [502], "The push service couldn't be reached."),
+        new(Rfc9110 + "15.6.5", [504], "The request took too long and was cancelled."),
+    ];
+}

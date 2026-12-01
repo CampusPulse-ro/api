@@ -59,7 +59,7 @@ public static partial class MeEndpoint
             .WithName("CreateMe")
             .WithTags("Users")
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblemWith(StatusCodes.Status409Conflict, OpenApiProblems.EmailHintProblem)
             .Produces(StatusCodes.Status401Unauthorized);
 
         app.MapDelete("/me", DeleteMe)

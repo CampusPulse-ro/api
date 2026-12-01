@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using CampusPulse.Api.Accounts;
 using CampusPulse.Api.Accounts.Email;
+using CampusPulse.Api.Http;
 using CampusPulse.Api.RateLimiting;
 using CampusPulse.Domain.Users;
 using CampusPulse.Infrastructure;
@@ -78,7 +79,7 @@ public static partial class AccountEmailEndpoints
 
         email.MapPost("/change/verify", VerifyChange)
             .WithName("VerifyChangeEmail")
-            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblemWith(StatusCodes.Status400BadRequest, OpenApiProblems.WrongCodesProblem)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status401Unauthorized);

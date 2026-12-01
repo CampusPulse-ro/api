@@ -57,7 +57,8 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 // A body that can't be read is a 400 in every environment (Development would throw instead).
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 
-builder.Services.AddOpenApi(options => options.AddBearerSecurity());
+// The contract describes the error bodies too (OpenApiProblems): every type, and each response's extension fields.
+builder.Services.AddOpenApi(options => options.AddBearerSecurity().AddProblemSchemas());
 
 builder.Services.AddSingleton(TimeProvider.System);
 
