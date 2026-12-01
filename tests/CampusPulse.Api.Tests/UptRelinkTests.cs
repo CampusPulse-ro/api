@@ -80,7 +80,8 @@ public sealed class UptRelinkTests(PostgresAppFactory factory) : IClassFixture<P
         var body = await started.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal((600, Emails.Mask(account.User.Email!)), (body.GetProperty("expiresInSeconds").GetInt32(), body.GetProperty("emailHint").GetString()));
         Assert.StartsWith("Codul", app.Email.Sent[^1].Subject);
-        Assert.Contains("reconecta contul UPT", app.Email.Sent[^1].Text);
+        Assert.Contains("reconectezi o metodă de conectare la contul pe care îl folosești în CampusPulse", app.Email.Sent[^1].Text);
+        Assert.DoesNotContain("UPT", app.Email.Sent[^1].Text + app.Email.Sent[^1].Subject + app.Email.Sent[^1].Html);
         var code = app.Email.CodeFor(account.User.Email!);
 
         var reconnected = await AccountsApp.Tokens(await app.Post("/auth/microsoft/reconnect/verify",

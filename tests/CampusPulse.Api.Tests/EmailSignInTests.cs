@@ -23,11 +23,11 @@ public sealed class EmailSignInTests(PostgresAppFactory factory) : IClassFixture
         var message = Assert.Single(app.Email.Sent);
         Assert.Equal(email, message.To);
         var code = CapturingEmailSender.Code(message);
-        Assert.Equal($"Your CampusPulse code: {code}", message.Subject);
+        Assert.Equal("Your CampusPulse sign-in code", message.Subject);
+        Assert.StartsWith("You (or someone using your address) asked to sign in to CampusPulse, a student-made campus app.", message.Text);
         Assert.Contains("expires in 10 minutes", message.Text);
-        Assert.Contains("If you didn't ask for this, ignore this email.", message.Text);
+        Assert.Contains("If it wasn't you, ignore this email", message.Text);
         Assert.Contains(code, message.Html);
-        Assert.DoesNotContain("http", message.Text + message.Html.Replace("<!DOCTYPE html>", ""), StringComparison.OrdinalIgnoreCase);
     }
 
     [PostgresFact]
@@ -39,8 +39,9 @@ public sealed class EmailSignInTests(PostgresAppFactory factory) : IClassFixture
         await app.StartEmail(email, "ro");
 
         var message = Assert.Single(app.Email.Sent);
-        Assert.StartsWith("Codul tău CampusPulse: ", message.Subject);
+        Assert.Equal("Codul tău de conectare CampusPulse", message.Subject);
         Assert.Contains("Codul expiră în 10 minute.", message.Text);
+        Assert.Contains("o aplicație de campus făcută de studenți", message.Text);
     }
 
     /// <summary>The answer is the same for an address with an account and one without: start says nothing about who is

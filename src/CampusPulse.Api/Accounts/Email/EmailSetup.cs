@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Net.Mail;
 using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.Accounts.Email;
@@ -9,7 +10,11 @@ public static class EmailSetup
     /// none elsewhere.</summary>
     public static WebApplicationBuilder AddCampusPulseEmail(this WebApplicationBuilder builder)
     {
-        builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.Section));
+        builder.Services.AddOptions<EmailOptions>()
+            .Bind(builder.Configuration.GetSection(EmailOptions.Section))
+            .Validate(o => string.IsNullOrWhiteSpace(o.ReplyTo) || IsOneAddress(o.ReplyTo),
+                "Email:ReplyTo must be one plain email address, like campuspulse@thorsp.net, or empty for none.")
+            .ValidateOnStart();
         if (!string.IsNullOrWhiteSpace(builder.Configuration["Email:ResendApiKey"]))
         {
             builder.Services.AddHttpClient<IEmailSender, ResendEmailSender>((provider, client) =>
@@ -30,5 +35,16 @@ public static class EmailSetup
         }
 
         return builder;
+    }
+
+    /// <summary>One plain address with a dotted domain: Resend refuses an email whose Reply-To it can't parse, so a typo
+    /// here would fail every sign-in code quietly. Checked at startup instead.</summary>
+    public static bool IsOneAddress(string value)
+    {
+        var trimmed = value.Trim();
+        return MailAddress.TryCreate(trimmed, out var address)
+            && address.Address == trimmed
+            && address.Host.Contains('.', StringComparison.Ordinal)
+            && !address.Host.EndsWith('.');
     }
 }

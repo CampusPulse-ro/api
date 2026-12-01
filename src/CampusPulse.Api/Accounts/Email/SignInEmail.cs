@@ -1,3 +1,5 @@
+using CampusPulse.Domain.Users;
+
 namespace CampusPulse.Api.Accounts.Email;
 
 /// <summary>The language of the sign-in email: the app's.</summary>
@@ -16,35 +18,76 @@ public enum CodePurpose
     AddEmail,
 }
 
-/// <summary>The code email: what it's for, the code large, that it expires in 10 minutes, and to ignore it when it wasn't
-/// asked for. No links (nothing to phish with).</summary>
+/// <summary>
+/// The code email, written not to look like phishing (#73: Outlook at UPT filed it as Junk, <c>CAT:PHISH</c>, though SPF,
+/// DKIM and DMARC passed): no code in the subject, one plain line on who sends it and why, never the recipient's
+/// organisation named ("your UPT account" from outside UPT reads as impersonation), the code large, when it expires
+/// (<see cref="EmailSignInCode.Lifetime"/>), to ignore it when it wasn't asked for, and one link, to the app's own site
+/// on the sender's domain. Plain text and the same in simple HTML.
+/// </summary>
 public static class SignInEmail
 {
+    /// <summary>The app's site: the only link in the email. Fixed, so it is on the sender's domain only while
+    /// <c>Email__From</c> stays on campuspulse.thorsp.net (the default).</summary>
+    public const string SiteUrl = "https://campuspulse.thorsp.net";
+
     public static EmailMessage Compose(string to, string code, SignInLanguage language, CodePurpose purpose = CodePurpose.SignIn) =>
         language == SignInLanguage.Ro
-            ? Message(to, $"Codul tău CampusPulse: {code}", purpose switch
+            ? purpose switch
             {
-                CodePurpose.ReconnectUpt => "Codul pentru a reconecta contul UPT la contul tău CampusPulse este:",
-                CodePurpose.AddEmail => "Codul pentru a adăuga această adresă la contul tău CampusPulse este:",
-                _ => "Codul tău de conectare la CampusPulse este:",
-            }, code, "Codul expiră în 10 minute. Dacă nu l-ai cerut tu, ignoră acest email.", "ro")
-            : Message(to, $"Your CampusPulse code: {code}", purpose switch
+                CodePurpose.ReconnectUpt => Message(to, "Codul tău de reconectare CampusPulse",
+                    "Tu (sau cineva care îți folosește adresa) ai cerut să reconectezi o metodă de conectare la contul pe care îl folosești în "
+                    + "CampusPulse, o aplicație de campus făcută de studenți.",
+                    "Codul tău:", code, RoFooter, "ro"),
+                CodePurpose.AddEmail => Message(to, "Confirmă adresa ta pentru CampusPulse",
+                    "Tu (sau cineva care îți folosește adresa) ai cerut să adaugi această adresă la un cont CampusPulse, o aplicație de "
+                    + "campus făcută de studenți.",
+                    "Codul de confirmare:", code, RoFooter, "ro"),
+                _ => Message(to, "Codul tău de conectare CampusPulse",
+                    "Tu (sau cineva care îți folosește adresa) ai cerut să te conectezi la CampusPulse, o aplicație de campus făcută de studenți.",
+                    "Codul tău de conectare:", code, RoFooter, "ro"),
+            }
+            : purpose switch
             {
-                CodePurpose.ReconnectUpt => "Your code to reconnect your UPT account to your CampusPulse account is:",
-                CodePurpose.AddEmail => "Your code to add this address to your CampusPulse account is:",
-                _ => "Your CampusPulse sign-in code is:",
-            }, code, "It expires in 10 minutes. If you didn't ask for this, ignore this email.", "en");
+                CodePurpose.ReconnectUpt => Message(to, "Your CampusPulse reconnection code",
+                    "You (or someone using your address) asked to reconnect a sign-in method to the account you use with CampusPulse, a "
+                    + "student-made campus app.",
+                    "Your code:", code, EnFooter, "en"),
+                CodePurpose.AddEmail => Message(to, "Confirm your address for CampusPulse",
+                    "You (or someone using your address) asked to add this address to an account on CampusPulse, a student-made campus app.",
+                    "Your confirmation code:", code, EnFooter, "en"),
+                _ => Message(to, "Your CampusPulse sign-in code",
+                    "You (or someone using your address) asked to sign in to CampusPulse, a student-made campus app.",
+                    "Your sign-in code:", code, EnFooter, "en"),
+            };
 
-    private static EmailMessage Message(string to, string subject, string intro, string code, string footer, string lang) => new(
+    private static readonly string EnFooter =
+        $"It expires in {EnMinutes(Minutes)}. If it wasn't you, ignore this email: nothing happens without the code.";
+
+    private static readonly string RoFooter =
+        $"Codul expiră în {RoMinutes(Minutes)}. Dacă nu ai fost tu, ignoră acest email: fără cod nu se întâmplă nimic.";
+
+    /// <summary>The code's lifetime in whole minutes, from the code itself, so the email can't promise another one.</summary>
+    private static int Minutes => (int)EmailSignInCode.Lifetime.TotalMinutes;
+
+    public static string EnMinutes(int n) => n == 1 ? "1 minute" : $"{n} minutes";
+
+    /// <summary>Romanian puts "de" before the noun when the last two digits are 00 or 20–99 (20 de minute, 101 minute,
+    /// 120 de minute).</summary>
+    public static string RoMinutes(int n) => n == 1 ? "1 minut" : n % 100 is 0 or >= 20 ? $"{n} de minute" : $"{n} minute";
+
+    private static EmailMessage Message(string to, string subject, string why, string label, string code, string footer, string lang) => new(
         to,
         subject,
-        $"{intro}\n\n    {code}\n\n{footer}\n",
+        $"{why}\n\n{label}\n\n    {code}\n\n{footer}\n\nCampusPulse · {SiteUrl}\n",
         $"""
         <!DOCTYPE html>
         <html lang="{lang}"><head><meta charset="utf-8"><title>CampusPulse</title></head><body style="font-family:sans-serif">
-        <p>{intro}</p>
+        <p>{why}</p>
+        <p>{label}</p>
         <p style="font-size:32px;font-weight:bold;letter-spacing:6px">{code}</p>
         <p>{footer}</p>
+        <p>CampusPulse · <a href="{SiteUrl}">campuspulse.thorsp.net</a></p>
         </body></html>
         """);
 }

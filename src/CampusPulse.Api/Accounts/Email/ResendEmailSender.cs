@@ -15,6 +15,10 @@ public sealed class EmailOptions
 
     /// <summary>The sender, with a name; its domain must be verified at Resend.</summary>
     public string From { get; set; } = "CampusPulse <no-reply@campuspulse.thorsp.net>";
+
+    /// <summary>Where a reply goes: a real, read address (a no-reply sender with nowhere to answer looks like phishing,
+    /// #73). Empty: none.</summary>
+    public string? ReplyTo { get; set; } = "campuspulse@thorsp.net";
 }
 
 /// <summary>
@@ -34,7 +38,8 @@ public sealed partial class ResendEmailSender(HttpClient http, IOptions<EmailOpt
         try
         {
             using var response = await http.PostAsJsonAsync("emails",
-                new ResendEmail(options.Value.From, [message.To], message.Subject, message.Text, message.Html), cancellationToken);
+                new ResendEmail(options.Value.From, [message.To], message.Subject, message.Text, message.Html,
+                    string.IsNullOrWhiteSpace(options.Value.ReplyTo) ? null : options.Value.ReplyTo.Trim()), cancellationToken);
             if (response.IsSuccessStatusCode)
             {
                 return true;
@@ -55,7 +60,8 @@ public sealed partial class ResendEmailSender(HttpClient http, IOptions<EmailOpt
         [property: JsonPropertyName("to")] IReadOnlyList<string> To,
         [property: JsonPropertyName("subject")] string Subject,
         [property: JsonPropertyName("text")] string Text,
-        [property: JsonPropertyName("html")] string Html);
+        [property: JsonPropertyName("html")] string Html,
+        [property: JsonPropertyName("reply_to"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReplyTo);
 
     [LoggerMessage(EventId = 90, Level = LogLevel.Warning, Message = "Resend refused an email: HTTP {Status}")]
     private static partial void LogRefused(ILogger logger, int status);
