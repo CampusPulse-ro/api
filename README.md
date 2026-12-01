@@ -350,6 +350,29 @@ clients follow `main`.
   `api` group in `Program.cs` get it), and a
   **304** on the GETs that opt into conditional requests (`.WithHttpCaching(...)`, see [HTTP caching](#http-caching)).
 
+**Error bodies are in the contract too** (#79, `Http/OpenApiProblems.cs`), so the clients get them typed:
+
+- **`ProblemType`**: an enum of every `type` the API sends, each described: our stable slugs (`invalid-code`,
+  `upt-previously-linked`, …), and the RFC 9110 links ASP.NET writes for a problem without a type of its own (a 404
+  "No such deadline", a 500). Switch on `type`; the title and detail are for people. The list is `ProblemTypes.cs`.
+- **`ProblemDetails`**: what every error body has: `type`, `title`, `status`; `detail` when there is more to say; and
+  `requestId` (put it in error reports: every log line of the request has it) and `traceId` whenever the request accepts
+  JSON (any app does).
+- **Extension fields** have their own schemas, built on `ProblemDetails` and referenced by exactly the responses that send
+  them:
+  - `EmailHintProblem` (`emailHint`): the 409 of `POST /auth/microsoft` and `POST /me`;
+  - `AccountUsesAnotherEmailProblem` (`emailHint`, `uptLinked`): the 409 of `POST /auth/email/verify`;
+  - `WrongCodesProblem` (`wrongCodes`, items `WrongCode`): the 400 of `POST /me/email/change/verify`.
+- Every 429 documents its **`Retry-After`** header (seconds). Every operation with a body lists the **400**
+  `invalid-request` and **413** `body-too-large`, one with query parameters the 400, and every one the **500** (an
+  unexpected error) and **504** (the request timeout).
+
+When you write a problem:
+- Give it a type with `Problems.Of(status, "slug", …)` and add the slug to `ProblemTypes.cs`. `ProblemTypesTests` reads
+  the source and fails when a type is sent but not listed, or listed but not sent.
+- Declare its status with `.ProducesProblem(status)`. If it carries extension fields, use
+  `.ProducesProblemWith(status, OpenApiProblems.<Schema>)` and add the schema in `OpenApiProblems`.
+
 ## Data
 
 - `users`: one row per account (CampusPulse-ro/api#63): `id`, `verified_email` (normalized, unique; null for an
