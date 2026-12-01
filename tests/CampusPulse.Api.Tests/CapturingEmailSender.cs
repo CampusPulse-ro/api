@@ -4,8 +4,8 @@ using CampusPulse.Api.Accounts.Email;
 
 namespace CampusPulse.Api.Tests;
 
-/// <summary>Stands in for Resend: keeps every message, and can be told to fail (<see cref="Refuse"/>) or to throw
-/// (<see cref="Throw"/>).</summary>
+/// <summary>Stands in for Resend: keeps every message, and can be told to fail (<see cref="Refuse"/>,
+/// <see cref="RefuseIf"/>), to throw (<see cref="Throw"/>), or to wait (<see cref="Before"/>).</summary>
 public sealed partial class CapturingEmailSender : IEmailSender
 {
     private readonly ConcurrentQueue<EmailMessage> _sent = new();
@@ -16,13 +16,24 @@ public sealed partial class CapturingEmailSender : IEmailSender
 
     public bool Throw { get; set; }
 
+    /// <summary>Refuses the messages it is true for (one address of several, say).</summary>
+    public Func<EmailMessage, bool>? RefuseIf { get; set; }
+
+    /// <summary>Awaited before each send: to hold sends, or to see whether two overlap.</summary>
+    public Func<EmailMessage, Task>? Before { get; set; }
+
     public IReadOnlyList<EmailMessage> Sent => [.. _sent];
 
-    public Task<bool> SendAsync(EmailMessage message, CancellationToken cancellationToken)
+    public async Task<bool> SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
-        if (Refuse)
+        if (Before is { } before)
         {
-            return Task.FromResult(false);
+            await before(message);
+        }
+
+        if (Refuse || RefuseIf?.Invoke(message) == true)
+        {
+            return false;
         }
 
         if (Throw)
@@ -31,7 +42,7 @@ public sealed partial class CapturingEmailSender : IEmailSender
         }
 
         _sent.Enqueue(message);
-        return Task.FromResult(true);
+        return true;
     }
 
     /// <summary>The code of the latest message to <paramref name="email"/>.</summary>
