@@ -172,9 +172,11 @@ there from then on.
      new address's code is enough. That is the case this feature exists for: a UPT current address, whose codes land in
      Junk. An account made by email with its UPT address and no UPT link gets that code in Junk too; linking UPT first
      avoids it.
-   - The two codes are issued together and **sent in parallel, all or nothing** (#81): a 429 at either address issues
-     neither, and when either email can't be sent both codes are withdrawn (neither works or counts; a delivered
-     one's too), then 503 `email-unavailable`.
+   - The two codes are issued together and **sent in parallel, all or nothing** (#81). A 429 at either address issues
+     neither (`Retry-After`: the longer wait). When either email can't be sent, the answer is 503 `email-unavailable`
+     and both codes are withdrawn once the sends are done. A delivered code works until then. The failed email doesn't
+     count against its address's limit, but the delivered one does, so a failing address can't be used to mail
+     another without end.
    - The codes are used only when all of them are right. A wrong one counts its own attempt (5 burn it) and leaves the
      right one usable, so a typo in one field costs nothing in the other.
 3. Then email sign-in, reconnecting UPT and every other code use the new address. UPT stays linked: "Continue with

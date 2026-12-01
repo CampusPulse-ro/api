@@ -99,6 +99,20 @@ public sealed class EmailSignInCodeTests
         Assert.Equal(CodeCheck.Invalid, row.Check("123456", T0.AddMinutes(1)));
     }
 
+    /// <summary>A delivered email withdrawn with its pair (#81): its code stops working, its send still counts.</summary>
+    [Fact]
+    public void Withdrawing_a_delivered_code_keeps_its_send()
+    {
+        var row = Issued("123456");
+        var replaced = row.Issue("654321", T0.AddMinutes(2));
+
+        row.Withdraw(T0.AddMinutes(2), replaced, delivered: true);
+
+        Assert.Equal(2, row.Sends.Count);
+        Assert.Equal(CodeCheck.Invalid, row.Check("654321", T0.AddMinutes(3)));
+        Assert.Equal(CodeCheck.Accepted, row.Check("123456", T0.AddMinutes(3)));
+    }
+
     [Fact]
     public void Withdrawing_a_resend_puts_the_earlier_code_back()
     {

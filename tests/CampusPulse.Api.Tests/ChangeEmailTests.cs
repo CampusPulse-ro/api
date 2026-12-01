@@ -472,7 +472,8 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
     }
 
     /// <summary>All or nothing: when one of the two emails can't be sent, neither code is left (the delivered one is
-    /// withdrawn too) and neither counts against its address's limit.</summary>
+    /// withdrawn too). The failed one doesn't count against its address's limit; the delivered one does, or a failing
+    /// address could be paired with someone else's to mail them without end.</summary>
     [PostgresFact]
     public async Task A_failed_send_withdraws_both_codes()
     {
@@ -481,7 +482,7 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         var account = await app.SignInByEmail(current);
         var next = AccountsApp.NewEmail();
         app.Email.RefuseIf = m => m.To == next;
-        app.Clock.Advance(TimeSpan.FromSeconds(1)); // a withdrawal takes back its own send by its instant: not the sign-in's
+        app.Clock.Advance(TimeSpan.FromSeconds(1)); // sends are told apart by their instant: not the sign-in's
 
         var start = await app.Post("/me/email/change/start", new { email = next }, account.AccessToken);
 
@@ -490,8 +491,31 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         await using var db = factory.CreateDbContext();
         var rows = await db.EmailSignInCodes.AsNoTracking().Where(c => c.Email == current || c.Email == next).ToListAsync();
         Assert.All(rows, r => Assert.Null(r.CodeHash));
-        Assert.Single(rows.Single(r => r.Email == current).Sends); // the sign-in's only
+        Assert.Equal(2, rows.Single(r => r.Email == current).Sends.Count); // the sign-in's and the delivered confirmation
         Assert.Empty(rows.Single(r => r.Email == next).Sends);
+    }
+
+    /// <summary>Both addresses past their limits: Retry-After is the longer wait, so a retry then works.</summary>
+    [PostgresFact]
+    public async Task A_429_at_both_addresses_says_the_longer_wait()
+    {
+        using var app = new AccountsApp(factory);
+        var current = AccountsApp.NewEmail();
+        var account = await app.SignInByEmail(current); // the current address's 1st code, at T0
+        var next = AccountsApp.NewEmail();
+        await app.StartEmail(current);
+        await app.StartEmail(current); // its 3rd at T0: free again at T0 + 15 min
+        app.Clock.Advance(TimeSpan.FromMinutes(5));
+        for (var i = 0; i < EmailSignInCode.ShortLimit; i++)
+        {
+            await app.StartEmail(next); // the new address's 3 at T0 + 5: free again at T0 + 20 min
+        }
+
+        app.Clock.Advance(TimeSpan.FromMinutes(1));
+        var start = await app.Post("/me/email/change/start", new { email = next }, account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.TooManyRequests, "too-many-codes"), await AccountsApp.Problem(start));
+        Assert.Equal("840", start.Headers.RetryAfter?.ToString()); // 14 minutes, the new address's; not the current's 9
     }
 
     /// <summary>All or nothing: an address past its code limit gets a 429, and the other address gets no code either.</summary>

@@ -34,10 +34,13 @@ internal static partial class EmailCodes
         SendAllAsync(db, sender, [new CodeEmail(email, language, purpose)], time, context, logger, cancellationToken);
 
     /// <summary>
-    /// <see cref="SendAsync"/> for several addresses at once, all or nothing (#81): the codes are issued in one
-    /// transaction (rows locked in address order), so a 429 on any address issues none; then the emails go out in
-    /// parallel, so two take as long as the slower one; when any can't be sent, every code is withdrawn (none works or
-    /// counts, and the ones they replaced work again), a delivered email's too.
+    /// <see cref="SendAsync"/> for several addresses at once, all or nothing (#81). Every address's limits are checked
+    /// first (rows locked in address order): a 429 at any issues no code (Retry-After the longest wait). Then the codes
+    /// are issued in one transaction and the emails go out in parallel, so two take as long as the slower one. When any
+    /// can't be sent, every code is withdrawn once the sends are done, and the ones they replaced work again; a
+    /// failed email doesn't count against its address's limits, a delivered one still does (else failures elsewhere
+    /// would let an address be sent mail without end). A delivered code works until then; used by then, it isn't
+    /// withdrawn.
     /// </summary>
     internal static async Task<ProblemHttpResult?> SendAllAsync(CampusPulseDbContext db, IEmailSender sender, IReadOnlyList<CodeEmail> emails,
         TimeProvider time, HttpContext context, ILogger logger, CancellationToken cancellationToken)
@@ -51,18 +54,23 @@ internal static partial class EmailCodes
         var issued = new List<(CodeEmail Email, string Code, EmailSignInCode.Replaced Replaced)>();
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
+            var rows = new List<(CodeEmail Email, EmailSignInCode Row)>();
             foreach (var email in emails.OrderBy(e => e.Email, StringComparer.Ordinal))
             {
-                var row = await LockAsync(db, email.Email, create: true, cancellationToken);
-                if (row!.SendRefusal(now) is { } wait)
-                {
-                    // Not committed: no code is issued, at this address or any other.
-                    var seconds = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds));
-                    context.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
-                    return Problems.Of(StatusCodes.Status429TooManyRequests, "too-many-codes", "Too many codes for this address",
-                        $"Try again in {seconds} s.");
-                }
+                rows.Add((email, (await LockAsync(db, email.Email, create: true, cancellationToken))!));
+            }
 
+            // All checked before any is issued: a refusal leaves nothing changed, in the database or in the context.
+            if (rows.Select(r => r.Row.SendRefusal(now)).Max() is { } wait)
+            {
+                var seconds = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds));
+                context.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+                return Problems.Of(StatusCodes.Status429TooManyRequests, "too-many-codes", "Too many codes for this address",
+                    $"Try again in {seconds} s.");
+            }
+
+            foreach (var (email, row) in rows)
+            {
                 var code = EmailSignInCode.NewCode();
                 issued.Add((email, code, row.Issue(code, now)));
             }
@@ -85,10 +93,27 @@ internal static partial class EmailCodes
             return null;
         }
 
-        foreach (var (email, _, replaced) in issued)
+        // Each withdrawal is tried, whatever the others do: a database error on one mustn't leave the next code live.
+        for (var i = 0; i < issued.Count; i++)
         {
-            await WithdrawAsync(db, email.Email, now, replaced, CancellationToken.None);
-            LogCodeNotDelivered(logger, email.Purpose);
+            var (email, _, replaced) = issued[i];
+            try
+            {
+                await WithdrawAsync(db, email.Email, now, replaced, delivered: sent[i], CancellationToken.None);
+            }
+            catch (Exception e)
+            {
+                LogWithdrawFailed(logger, email.Purpose, e.GetType().Name);
+            }
+
+            if (sent[i])
+            {
+                LogCodeWithdrawn(logger, email.Purpose);
+            }
+            else
+            {
+                LogCodeNotDelivered(logger, email.Purpose);
+            }
         }
 
         return Unavailable("The email couldn't be sent. Try again later.");
@@ -226,15 +251,16 @@ internal static partial class EmailCodes
     }
 
     /// <summary>Takes back the code issued at <paramref name="issuedAt"/> and puts back the one it
-    /// <paramref name="replaced"/>, unless a newer code replaced it meanwhile.</summary>
+    /// <paramref name="replaced"/>, unless a newer code replaced it meanwhile (or it was used); its send too, unless the
+    /// email was <paramref name="delivered"/>.</summary>
     private static async Task WithdrawAsync(CampusPulseDbContext db, string email, DateTimeOffset issuedAt,
-        EmailSignInCode.Replaced replaced, CancellationToken cancellationToken)
+        EmailSignInCode.Replaced replaced, bool delivered, CancellationToken cancellationToken)
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         if (await LockAsync(db, email, create: false, cancellationToken) is { } row && row.IssuedAt(issuedAt))
         {
-            row.Withdraw(issuedAt, replaced);
+            row.Withdraw(issuedAt, replaced, delivered);
             await db.SaveChangesAsync(cancellationToken);
         }
 
@@ -249,6 +275,13 @@ internal static partial class EmailCodes
 
     [LoggerMessage(EventId = 101, Level = LogLevel.Warning, Message = "Email code not delivered ({Purpose}; the code was withdrawn)")]
     private static partial void LogCodeNotDelivered(ILogger logger, CodePurpose purpose);
+
+    [LoggerMessage(EventId = 114, Level = LogLevel.Information,
+        Message = "Email code withdrawn ({Purpose}): delivered, but another email of the same request wasn't")]
+    private static partial void LogCodeWithdrawn(ILogger logger, CodePurpose purpose);
+
+    [LoggerMessage(EventId = 115, Level = LogLevel.Error, Message = "Email code not withdrawn ({Purpose}): {Reason}")]
+    private static partial void LogWithdrawFailed(ILogger logger, CodePurpose purpose, string reason);
 
     [LoggerMessage(EventId = 102, Level = LogLevel.Information, Message = "Email code refused ({Purpose}): {Outcome}")]
     private static partial void LogCodeRefused(ILogger logger, CodePurpose purpose, string outcome);
