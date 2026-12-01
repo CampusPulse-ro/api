@@ -426,6 +426,96 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         Assert.Equal((uptAccount.User.Id, upt, true), (byCode.User.Id, byCode.User.Email, byCode.User.EmailIsUpt));
     }
 
+    /// <summary>An email account's name is its address's local part: after a change it is the new one's. A UPT account's
+    /// (Microsoft) name stays (#81).</summary>
+    [PostgresFact]
+    public async Task A_name_made_from_the_address_follows_it_and_a_real_one_stays()
+    {
+        using var app = new AccountsApp(factory);
+        var byEmail = await app.SignInByEmail(AccountsApp.NewEmail());
+        var byUpt = await app.SignInWithUpt(NewOid(), AccountsApp.NewUptEmail());
+        var (next, other) = (AccountsApp.NewEmail(), AccountsApp.NewEmail());
+
+        var renamed = await Body(await Change(app, byEmail.AccessToken, next));
+        var kept = await Body(await Change(app, byUpt.AccessToken, other));
+
+        Assert.Equal(next[..next.IndexOf('@', StringComparison.Ordinal)], renamed.GetProperty("displayName").GetString());
+        Assert.Equal("Ana Pop", kept.GetProperty("displayName").GetString());
+    }
+
+    /// <summary>With two codes, both emails go out at once (#81): each send waits for the other to start, so sending one
+    /// after the other would time out.</summary>
+    [PostgresFact]
+    public async Task The_two_codes_are_sent_at_once()
+    {
+        using var app = new AccountsApp(factory);
+        var current = AccountsApp.NewEmail();
+        var account = await app.SignInByEmail(current);
+        var next = AccountsApp.NewEmail();
+        var started = 0;
+        var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Email.Before = async _ =>
+        {
+            if (Interlocked.Increment(ref started) == 2)
+            {
+                both.TrySetResult();
+            }
+
+            await both.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        };
+
+        var start = await app.Post("/me/email/change/start", new { email = next }, account.AccessToken);
+
+        Assert.Equal(HttpStatusCode.Accepted, start.StatusCode);
+        Assert.Contains(app.Email.Sent, m => m.To == current && m.Subject == "Confirm the new email of your CampusPulse account");
+        Assert.Contains(app.Email.Sent, m => m.To == next);
+    }
+
+    /// <summary>All or nothing: when one of the two emails can't be sent, neither code is left (the delivered one is
+    /// withdrawn too) and neither counts against its address's limit.</summary>
+    [PostgresFact]
+    public async Task A_failed_send_withdraws_both_codes()
+    {
+        using var app = new AccountsApp(factory);
+        var current = AccountsApp.NewEmail();
+        var account = await app.SignInByEmail(current);
+        var next = AccountsApp.NewEmail();
+        app.Email.RefuseIf = m => m.To == next;
+        app.Clock.Advance(TimeSpan.FromSeconds(1)); // a withdrawal takes back its own send by its instant: not the sign-in's
+
+        var start = await app.Post("/me/email/change/start", new { email = next }, account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, "email-unavailable"), await AccountsApp.Problem(start));
+        Assert.Contains(app.Email.Sent, m => m.To == current && m.Subject == "Confirm the new email of your CampusPulse account");
+        await using var db = factory.CreateDbContext();
+        var rows = await db.EmailSignInCodes.AsNoTracking().Where(c => c.Email == current || c.Email == next).ToListAsync();
+        Assert.All(rows, r => Assert.Null(r.CodeHash));
+        Assert.Single(rows.Single(r => r.Email == current).Sends); // the sign-in's only
+        Assert.Empty(rows.Single(r => r.Email == next).Sends);
+    }
+
+    /// <summary>All or nothing: an address past its code limit gets a 429, and the other address gets no code either.</summary>
+    [PostgresFact]
+    public async Task A_429_at_either_address_sends_neither_code()
+    {
+        using var app = new AccountsApp(factory);
+        var current = AccountsApp.NewEmail();
+        var account = await app.SignInByEmail(current);
+        var next = AccountsApp.NewEmail();
+        for (var i = 0; i < EmailSignInCode.ShortLimit; i++)
+        {
+            Assert.Equal(HttpStatusCode.Accepted, (await app.StartEmail(next)).StatusCode);
+        }
+
+        var sentToCurrent = app.Email.Sent.Count(m => m.To == current);
+        var start = await app.Post("/me/email/change/start", new { email = next }, account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.TooManyRequests, "too-many-codes"), await AccountsApp.Problem(start));
+        Assert.Equal(sentToCurrent, app.Email.Sent.Count(m => m.To == current));
+        await using var db = factory.CreateDbContext();
+        Assert.Null((await db.EmailSignInCodes.AsNoTracking().SingleAsync(c => c.Email == current)).CodeHash);
+    }
+
     [PostgresFact]
     public async Task An_address_another_account_has_is_refused()
     {

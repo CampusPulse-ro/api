@@ -39,7 +39,7 @@ public sealed class User
     public static User FromEmail(string verifiedEmail, DateTimeOffset now)
     {
         var email = Emails.Normalize(verifiedEmail);
-        return new User(email, email[..email.IndexOf('@', StringComparison.Ordinal)], now);
+        return new User(email, LocalPart(email), now);
     }
 
     /// <summary>An account made by signing in with UPT. <paramref name="verifiedEmail"/> is the UPT account's email,
@@ -104,12 +104,22 @@ public sealed class User
     }
 
     /// <summary>Replaces the account's verified email with <paramref name="email"/>, confirmed with a code sent to it
-    /// (#75: a student moves their codes from a UPT mailbox to a personal one). The legacy column follows.</summary>
+    /// (#75: a student moves their codes from a UPT mailbox to a personal one). The legacy column follows. A display name
+    /// that is the old address's local part (an email account's first name) becomes the new one's (#81); any other name
+    /// (Microsoft's, or one the student chose) is kept.</summary>
     public void ChangeEmail(string email)
     {
+        var nameFromAddress = Email is { } previous && DisplayName == LocalPart(previous);
         Email = Emails.Normalize(email);
         LegacyEmail = Email;
+        if (nameFromAddress)
+        {
+            DisplayName = Clamp(LocalPart(Email), DisplayNameMaxLength);
+        }
     }
+
+    /// <summary>The part of a normalized address before its <c>@</c>.</summary>
+    private static string LocalPart(string email) => email[..email.IndexOf('@', StringComparison.Ordinal)];
 
     public void LinkUpt(string entraObjectId)
     {

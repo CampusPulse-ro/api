@@ -38,6 +38,23 @@ public sealed class UserTests
         Assert.Equal(("ana@student.upt.ro", "ana@student.upt.ro"), (user.Email, user.LegacyEmail));
     }
 
+    /// <summary>A name made from the old address follows the new one (#81); a real name stays.</summary>
+    [Fact]
+    public void A_change_renames_only_a_name_made_from_the_old_address()
+    {
+        var byEmail = User.FromEmail("ana.pop+old@example.com", T0);
+        var byUpt = User.FromUpt("oid-1", "ana@student.upt.ro", "Ana Pop", T0);
+        var renamed = User.FromEmail("ana@example.com", T0);
+        renamed.Seen("Ana Pop", T0.AddMinutes(1)); // the Microsoft name, after linking UPT
+
+        foreach (var user in new[] { byEmail, byUpt, renamed })
+        {
+            user.ChangeEmail("Ana.Pop@Gmail.com");
+        }
+
+        Assert.Equal(("ana.pop", "Ana Pop", "Ana Pop"), (byEmail.DisplayName, byUpt.DisplayName, renamed.DisplayName));
+    }
+
     /// <summary>Only a change replaces it (#75), normalized, with the previous release's column in step.</summary>
     [Fact]
     public void Changing_replaces_the_email_and_the_legacy_column()
