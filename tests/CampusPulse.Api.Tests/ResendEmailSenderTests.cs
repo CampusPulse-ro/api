@@ -222,6 +222,27 @@ public sealed class SignInEmailTests
         Assert.Contains($"Codul expiră în {SignInEmail.RoMinutes(minutes)}.", SignInEmail.Compose("a@b.example", "482913", SignInLanguage.Ro).Text);
     }
 
+    /// <summary>The notice to the old address after a change (#75): the same rules as the code emails, the new address
+    /// masked (escaped in the HTML), and no code.</summary>
+    [Theory]
+    [InlineData(SignInLanguage.En, "Your CampusPulse email was changed", "a student-made campus app")]
+    [InlineData(SignInLanguage.Ro, "Adresa de email a contului tău CampusPulse a fost schimbată", "o aplicație de campus făcută de studenți")]
+    public void The_email_changed_notice_names_the_new_address_masked(SignInLanguage language, string subject, string who)
+    {
+        var message = SignInEmail.EmailChanged("ana@student.upt.ro", "&nna.pop@gmail.com", language);
+
+        Assert.Equal(("ana@student.upt.ro", subject), (message.To, message.Subject));
+        Assert.Contains(who, message.Text);
+        Assert.Contains("&***@gmail.com", message.Text);
+        Assert.Contains("&amp;***@gmail.com", message.Html);
+        Assert.DoesNotContain("nna.pop", message.Text + message.Html);
+        Assert.DoesNotContain("UPT", message.Subject + message.Text + message.Html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch(@"\d{6}", message.Text);
+        Assert.Equal(["https://campuspulse.thorsp.net"], System.Text.RegularExpressions.Regex.Matches(message.Text, @"https?://\S+").Select(m => m.Value));
+        Assert.Equal(["https://campuspulse.thorsp.net"],
+            System.Text.RegularExpressions.Regex.Matches(message.Html, "href=\"([^\"]+)\"").Select(m => m.Groups[1].Value));
+    }
+
     [Theory]
     [InlineData(1, "1 minute", "1 minut")]
     [InlineData(10, "10 minutes", "10 minute")]

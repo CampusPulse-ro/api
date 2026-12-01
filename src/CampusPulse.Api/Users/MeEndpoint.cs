@@ -16,15 +16,18 @@ public sealed record IdentityResponse(string Provider, string? Email, DateTimeOf
 
 /// <summary>Body of <c>GET /me</c> and <c>POST /me</c>, and <c>user</c> in every sign-in: the account.
 /// <see cref="Email"/> is its verified email (null for an account made with UPT whose address another account has);
-/// <see cref="UptLinked"/>: a UPT Microsoft account is linked.</summary>
-public sealed record MeResponse(Guid Id, string? Email, string DisplayName, IReadOnlyList<IdentityResponse> Identities, bool UptLinked)
+/// <see cref="UptLinked"/>: a UPT Microsoft account is linked. <see cref="EmailIsUpt"/>: the email is a UPT address
+/// (<c>upt.ro</c> or a subdomain), whose codes Outlook tends to file as Junk: the app offers to change it to a personal
+/// one (<c>/me/email/change/*</c>, #75).</summary>
+public sealed record MeResponse(Guid Id, string? Email, string DisplayName, IReadOnlyList<IdentityResponse> Identities, bool UptLinked,
+    bool EmailIsUpt)
 {
     internal static async Task<MeResponse> OfAsync(CampusPulseDbContext db, User user, CancellationToken cancellationToken)
     {
         var identities = await db.UserIdentities.AsNoTracking().Where(i => i.UserId == user.Id).OrderBy(i => i.LinkedAt)
             .Select(i => new IdentityResponse(i.Provider, i.Email, i.LinkedAt)).ToListAsync(cancellationToken);
         return new MeResponse(user.Id, user.Email, user.DisplayName, identities,
-            identities.Any(i => i.Provider == UserIdentity.UptMicrosoft));
+            identities.Any(i => i.Provider == UserIdentity.UptMicrosoft), user.Email is { } email && Emails.IsUpt(email));
     }
 }
 

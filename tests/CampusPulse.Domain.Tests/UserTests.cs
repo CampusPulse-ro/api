@@ -28,7 +28,7 @@ public sealed class UserTests
     }
 
     [Fact]
-    public void An_email_is_set_once_and_never_changed()
+    public void Verifying_sets_an_email_once_and_never_replaces_it()
     {
         var user = User.FromUpt("oid-1", null, "Ana", T0);
 
@@ -36,6 +36,17 @@ public sealed class UserTests
         user.VerifyEmail("other@example.com");
 
         Assert.Equal(("ana@student.upt.ro", "ana@student.upt.ro"), (user.Email, user.LegacyEmail));
+    }
+
+    /// <summary>Only a change replaces it (#75), normalized, with the previous release's column in step.</summary>
+    [Fact]
+    public void Changing_replaces_the_email_and_the_legacy_column()
+    {
+        var user = User.FromUpt("oid-1", "ana@student.upt.ro", "Ana", T0);
+
+        user.ChangeEmail(" Ana.Pop@Gmail.com ");
+
+        Assert.Equal(("ana.pop@gmail.com", "ana.pop@gmail.com", "oid-1"), (user.Email, user.LegacyEmail, user.EntraObjectId));
     }
 
     [Theory]

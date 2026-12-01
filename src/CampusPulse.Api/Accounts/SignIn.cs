@@ -18,6 +18,11 @@ public sealed record TokenResponse(
     bool IsNew,
     MeResponse User);
 
+/// <summary>How an email sign-in came out: the account (and whether it was made now), or, when the address is only the
+/// UPT address of an account whose email is another one, that account (<see cref="UsesAnotherEmail"/>; no account is
+/// chosen).</summary>
+public sealed record EmailSignIn(User? User, bool Created, User? UsesAnotherEmail);
+
 /// <summary>How a UPT sign-in came out: the account (and whether it was made now), or, when the UPT account was unlinked
 /// from an account and isn't linked now, that account (<see cref="PreviouslyLinkedTo"/>; no account is chosen).</summary>
 public sealed record UptSignIn(User? User, bool Created, User? PreviouslyLinkedTo);
@@ -125,6 +130,14 @@ public static class SignIn
          orderby unlinked.UnlinkedAt descending
          select user).FirstOrDefaultAsync(cancellationToken);
 
+    /// <summary>409 <c>account-uses-another-email</c>: the address is the linked UPT address of <paramref name="account"/>,
+    /// whose email is another one. <c>emailHint</c> is that email, masked (the code proved the caller holds the UPT
+    /// address); the client offers to sign in with it or with UPT.</summary>
+    public static ProblemHttpResult UsesAnotherEmail(User account) => Problems.Of(StatusCodes.Status409Conflict, "account-uses-another-email",
+        "This account signs in with another email",
+        "This UPT address belongs to a CampusPulse account whose email is another one. Sign in with that email, or with UPT.",
+        new Dictionary<string, object?> { ["emailHint"] = Emails.Mask(account.Email ?? "") });
+
     /// <summary>409 <c>upt-previously-linked</c>: the UPT account was unlinked from <paramref name="previous"/>, so it isn't
     /// linked by itself. <c>emailHint</c> is that account's email, masked; the client offers to reconnect it
     /// (<c>/auth/microsoft/reconnect/*</c>) or to make a new account (<c>createNew</c>).</summary>
@@ -135,10 +148,13 @@ public static class SignIn
 
     /// <summary>
     /// The account of an email sign-in (the code was right), and whether it was created now: the account with that
-    /// verified email, else one whose linked UPT account has it (a UPT address only; it becomes the account's email if it
-    /// has none), else a new account.
+    /// verified email; else one without an email whose linked UPT account has it (a UPT address only; it becomes the
+    /// account's email); else a new account. An address that is only the linked UPT address of an account with another
+    /// email (one changed to a personal address, #75, or made with one) opens nothing by email: its account is answered
+    /// (<see cref="EmailSignIn.UsesAnotherEmail"/>), as it signs in with its own email or with UPT. That keeps every code
+    /// on the address the student chose, and an address UPT gives to someone else later can't open the account.
     /// </summary>
-    public static async Task<(User User, bool Created)> EmailAsync(CampusPulseDbContext db, string email, DateTimeOffset now,
+    public static async Task<EmailSignIn> EmailAsync(CampusPulseDbContext db, string email, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
@@ -148,8 +164,13 @@ public static class SignIn
                 var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, cancellationToken);
                 if (user is null && Emails.IsUpt(email))
                 {
-                    user = await db.Users.Where(u => db.UserIdentities.Any(i => i.UserId == u.Id && i.Email == email))
-                        .OrderBy(u => u.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+                    var owners = db.Users.Where(u => db.UserIdentities.Any(i => i.UserId == u.Id && i.Email == email))
+                        .OrderBy(u => u.CreatedAt);
+                    user = await owners.Where(u => u.Email == null).FirstOrDefaultAsync(cancellationToken);
+                    if (user is null && await owners.FirstOrDefaultAsync(cancellationToken) is { } other)
+                    {
+                        return new EmailSignIn(null, false, other);
+                    }
                 }
 
                 if (user is not null)
@@ -157,13 +178,13 @@ public static class SignIn
                     user.VerifyEmail(email);
                     user.Seen(null, now);
                     await db.SaveChangesAsync(cancellationToken);
-                    return (user, false);
+                    return new EmailSignIn(user, false, null);
                 }
 
                 user = User.FromEmail(email, now);
                 db.Users.Add(user);
                 await db.SaveChangesAsync(cancellationToken);
-                return (user, true);
+                return new EmailSignIn(user, true, null);
             }
             catch (DbUpdateException e) when (attempt < 3 && IsUniqueViolation(e))
             {

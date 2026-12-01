@@ -273,4 +273,66 @@ public sealed class LinkRaceTests(PostgresAppFactory factory) : IClassFixture<Po
         Assert.Equal(HttpStatusCode.OK, winner.StatusCode);
         Assert.True(late.StatusCode == HttpStatusCode.OK, $"{(int)late.StatusCode} {lateBody}");
     }
+
+    /// <summary>A double tap on changing the email (#75): the second request waits on the code the first one holds, then
+    /// finds the change made: 200 for both, and one notice to the old address.</summary>
+    [PostgresFact]
+    public async Task Changing_the_email_while_the_first_request_holds_the_code_is_a_200_for_both()
+    {
+        var hold = new HoldAfterCodeUse();
+        using var app = new AccountsApp(factory, services: s => s.ConfigureDbContext<CampusPulseDbContext>(o => o.AddInterceptors(hold)));
+        var upt = AccountsApp.NewUptEmail();
+        var account = await app.SignInWithUpt("oid-" + Guid.NewGuid().ToString("N"), upt);
+        var email = AccountsApp.NewEmail();
+        await app.Post("/me/email/change/start", new { email }, account.AccessToken);
+        var code = app.Email.CodeFor(email);
+        hold.Arm();
+
+        var first = app.Post("/me/email/change/verify", new { email, code }, account.AccessToken);
+        await hold.Held.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = app.Post("/me/email/change/verify", new { email, code }, account.AccessToken);
+        await hold.SecondReader.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var waited = await SomeoneWaitsOnALockAsync();
+        hold.Release.SetResult();
+        var answers = await Task.WhenAll(first, second);
+
+        Assert.True(waited, "the second request should wait for the code the first one holds");
+        foreach (var answer in answers)
+        {
+            var body = await answer.Content.ReadAsStringAsync();
+            Assert.True(answer.StatusCode == HttpStatusCode.OK, $"{(int)answer.StatusCode} {body}");
+            Assert.Equal(email, JsonDocument.Parse(body).RootElement.GetProperty("email").GetString());
+        }
+
+        Assert.Single(app.Email.Sent, m => m.To == upt);
+    }
+
+    /// <summary>Two changes to different addresses at once run one after the other on the account's row: the one held
+    /// before locking it finds the other's address as the account's, replaces it, and tells that address, not the one
+    /// it read before (#75).</summary>
+    [PostgresFact]
+    public async Task Two_changes_at_once_run_one_after_the_other()
+    {
+        var hold = new HoldOneRead(sql => Reads(sql, "users") && sql.Contains("FOR UPDATE", StringComparison.Ordinal));
+        using var app = new AccountsApp(factory, services: s => s.ConfigureDbContext<CampusPulseDbContext>(o => o.AddInterceptors(hold)));
+        var upt = AccountsApp.NewUptEmail();
+        var account = await app.SignInWithUpt("oid-" + Guid.NewGuid().ToString("N"), upt);
+        var (x, y) = (AccountsApp.NewEmail(), AccountsApp.NewEmail());
+        await app.Post("/me/email/change/start", new { email = x }, account.AccessToken);
+        await app.Post("/me/email/change/start", new { email = y }, account.AccessToken);
+        hold.Arm();
+
+        var held = app.Post("/me/email/change/verify", new { email = x, code = app.Email.CodeFor(x) }, account.AccessToken);
+        await hold.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var other = await app.Post("/me/email/change/verify", new { email = y, code = app.Email.CodeFor(y) }, account.AccessToken);
+        hold.Release.SetResult();
+        var late = await held;
+
+        Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+        var lateBody = await late.Content.ReadAsStringAsync();
+        Assert.True(late.StatusCode == HttpStatusCode.OK, $"{(int)late.StatusCode} {lateBody}");
+        Assert.Equal(x, JsonDocument.Parse(lateBody).RootElement.GetProperty("email").GetString());
+        Assert.Single(app.Email.Sent, m => m.To == upt); // y's change
+        Assert.Single(app.Email.Sent, m => m.To == y && m.Subject == "Your CampusPulse email was changed"); // then x's
+    }
 }

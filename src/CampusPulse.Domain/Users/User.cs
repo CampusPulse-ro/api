@@ -93,7 +93,7 @@ public sealed class User
     }
 
     /// <summary>Gives an account without one a verified email (a code was confirmed, or a linked UPT account has
-    /// it). An account's email never changes once set.</summary>
+    /// it); an account that has one keeps it (only <see cref="ChangeEmail"/> replaces it).</summary>
     public void VerifyEmail(string email)
     {
         if (Email is null)
@@ -101,6 +101,14 @@ public sealed class User
             Email = Emails.Normalize(email);
             LegacyEmail = Email;
         }
+    }
+
+    /// <summary>Replaces the account's verified email with <paramref name="email"/>, confirmed with a code sent to it
+    /// (#75: a student moves their codes from a UPT mailbox to a personal one). The legacy column follows.</summary>
+    public void ChangeEmail(string email)
+    {
+        Email = Emails.Normalize(email);
+        LegacyEmail = Email;
     }
 
     public void LinkUpt(string entraObjectId)

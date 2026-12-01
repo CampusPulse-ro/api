@@ -9,8 +9,8 @@ namespace CampusPulse.Api.Accounts;
 
 /// <summary>
 /// One-time codes that prove an email address, for every flow that needs one: signing in by email
-/// (<c>/auth/email/*</c>), reconnecting UPT to the account it was unlinked from (<c>/auth/microsoft/reconnect/*</c>) and
-/// adding an email to an account (<c>/me/email/*</c>). A code proves the address whatever it is asked for, so the flows
+/// (<c>/auth/email/*</c>), reconnecting UPT to the account it was unlinked from (<c>/auth/microsoft/reconnect/*</c>),
+/// adding an email to an account (<c>/me/email/*</c>) and changing it (<c>/me/email/change/*</c>). A code proves the address whatever it is asked for, so the flows
 /// share one live code per address and its limits (<see cref="EmailSignInCode"/>): 10 minutes, 5 attempts, 3 codes per
 /// 15 minutes and 10 a day. Logs outcomes only: never a code or an address.
 /// </summary>

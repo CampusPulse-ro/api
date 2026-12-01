@@ -1,0 +1,278 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CampusPulse.Api.Accounts;
+using CampusPulse.Domain.Users;
+using Microsoft.EntityFrameworkCore;
+
+namespace CampusPulse.Api.Tests;
+
+/// <summary>
+/// Changing an account's email (<c>/me/email/change/*</c>, #75): codes to UPT's Outlook land in Junk, so a student
+/// replaces their UPT address with a personal one, and every code goes there from then on.
+/// </summary>
+public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture<PostgresAppFactory>
+{
+    private static string NewOid() => "oid-" + Guid.NewGuid().ToString("N");
+
+    private static async Task<JsonElement> Body(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {text}");
+        return JsonDocument.Parse(text).RootElement;
+    }
+
+    /// <summary>Starts a change to <paramref name="email"/> and confirms it with the code sent there.</summary>
+    private static async Task<HttpResponseMessage> Change(AccountsApp app, string bearer, string email, string language = "en")
+    {
+        Assert.Equal(HttpStatusCode.Accepted, (await app.Post("/me/email/change/start", new { email, language }, bearer)).StatusCode);
+        return await app.Post("/me/email/change/verify", new { email, code = app.Email.CodeFor(email), language }, bearer);
+    }
+
+    [PostgresFact]
+    public async Task A_UPT_account_moves_to_a_personal_email_and_every_code_goes_there()
+    {
+        using var app = new AccountsApp(factory);
+        var oid = NewOid();
+        var upt = AccountsApp.NewUptEmail();
+        var personal = AccountsApp.NewEmail();
+        var account = await app.SignInWithUpt(oid, upt);
+        Assert.Equal((upt, true), (account.User.Email, account.User.EmailIsUpt));
+
+        var changed = await Body(await Change(app, account.AccessToken, personal.ToUpperInvariant()));
+
+        Assert.Equal(personal, changed.GetProperty("email").GetString());
+        Assert.False(changed.GetProperty("emailIsUpt").GetBoolean());
+        Assert.Equal("Confirm your new email for CampusPulse", app.Email.Sent.Single(m => m.To == personal).Subject);
+        await using (var db = factory.CreateDbContext())
+        {
+            var row = await db.Users.AsNoTracking().SingleAsync(u => u.Id == account.User.Id);
+            Assert.Equal((personal, personal), (row.Email, row.LegacyEmail)); // the previous release's column follows
+        }
+
+        // Email sign-in uses the new address; UPT still signs in, and doesn't bring the UPT address back.
+        Assert.Equal(account.User.Id, (await app.SignInByEmail(personal)).User.Id);
+        var byUpt = await app.SignInWithUpt(oid, upt);
+        Assert.Equal((account.User.Id, personal, false), (byUpt.User.Id, byUpt.User.Email, byUpt.User.EmailIsUpt));
+        var me = await Body(await app.Send(HttpMethod.Get, "/me", bearer: byUpt.AccessToken));
+        Assert.Equal(personal, me.GetProperty("email").GetString());
+    }
+
+    /// <summary>The old address hears about it: a change needs only a session and the new address, so this is how the owner
+    /// learns of one they didn't make. It carries the new address masked, and no code.</summary>
+    [PostgresTheory]
+    [InlineData("en", "Your CampusPulse email was changed")]
+    [InlineData("ro", "Adresa de email a contului tău CampusPulse a fost schimbată")]
+    public async Task The_old_address_gets_a_notice_in_the_language_asked(string language, string subject)
+    {
+        using var app = new AccountsApp(factory);
+        var upt = AccountsApp.NewUptEmail();
+        var personal = AccountsApp.NewEmail();
+        var account = await app.SignInWithUpt(NewOid(), upt);
+        var before = app.Email.Sent.Count(m => m.To == upt);
+
+        await Body(await Change(app, account.AccessToken, personal, language));
+
+        var notice = app.Email.Sent.Where(m => m.To == upt).Skip(before).Single();
+        Assert.Equal(subject, notice.Subject);
+        Assert.Contains(Emails.Mask(personal), notice.Text);
+        Assert.DoesNotContain(personal, notice.Text + notice.Html);
+        Assert.Equal("", CapturingEmailSender.Code(notice));
+    }
+
+    /// <summary>Codes after the change: reconnecting UPT (after an unlink) sends its code to the new address.</summary>
+    [PostgresFact]
+    public async Task Reconnecting_UPT_sends_the_code_to_the_new_address()
+    {
+        using var app = new AccountsApp(factory);
+        var oid = NewOid();
+        var personal = AccountsApp.NewEmail();
+        var account = await app.SignInWithUpt(oid, AccountsApp.NewUptEmail());
+        await Body(await Change(app, account.AccessToken, personal));
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken)).StatusCode);
+
+        var signIn = await app.Post("/auth/microsoft", new { accessToken = TestAuth.Token(oid: oid) });
+        var started = await app.Post("/auth/microsoft/reconnect/start", new { accessToken = TestAuth.Token(oid: oid) });
+        var reconnected = await AccountsApp.Tokens(await app.Post("/auth/microsoft/reconnect/verify",
+            new { accessToken = TestAuth.Token(oid: oid), code = app.Email.CodeFor(personal) }));
+
+        Assert.Equal((HttpStatusCode.Conflict, "upt-previously-linked"), await AccountsApp.Problem(signIn));
+        Assert.Equal(Emails.Mask(personal), (await Body(started)).GetProperty("emailHint").GetString());
+        Assert.Equal(account.User.Id, reconnected.User.Id);
+    }
+
+    /// <summary>The old UPT address opens the account only through UPT: an email code to it gets the account's (masked)
+    /// email back, not a session and not a second account.</summary>
+    [PostgresFact]
+    public async Task An_email_code_to_the_old_UPT_address_answers_where_the_account_signs_in_now()
+    {
+        using var app = new AccountsApp(factory);
+        var upt = AccountsApp.NewUptEmail();
+        var personal = AccountsApp.NewEmail();
+        var account = await app.SignInWithUpt(NewOid(), upt);
+        await Body(await Change(app, account.AccessToken, personal));
+
+        Assert.Equal(HttpStatusCode.Accepted, (await app.StartEmail(upt)).StatusCode);
+        var response = await app.VerifyEmail(upt, app.Email.CodeFor(upt));
+
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(); // read once: the stream can't be read again
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email", Emails.Mask(personal)),
+            (response.StatusCode, problem.GetProperty("type").GetString(), problem.GetProperty("emailHint").GetString()));
+        await using var db = factory.CreateDbContext();
+        Assert.False(await db.Users.AnyAsync(u => u.Email == upt));
+    }
+
+    /// <summary>The same holds for an account made with a personal email that linked UPT later: its UPT address signs in
+    /// through UPT, and email codes go to its own email.</summary>
+    [PostgresFact]
+    public async Task An_email_account_that_linked_UPT_signs_in_by_its_own_email_only()
+    {
+        using var app = new AccountsApp(factory);
+        var oid = NewOid();
+        var upt = AccountsApp.NewUptEmail();
+        var account = await app.SignInByEmail(AccountsApp.NewEmail());
+        Assert.False(account.User.EmailIsUpt);
+        await Body(await app.Post("/me/identities/upt-microsoft", new { accessToken = TestAuth.Token(oid: oid, email: upt) }, account.AccessToken));
+
+        await app.StartEmail(upt);
+        var byUptAddress = await app.VerifyEmail(upt, app.Email.CodeFor(upt));
+
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email"), await AccountsApp.Problem(byUptAddress));
+        Assert.Equal(account.User.Id, (await app.SignInWithUpt(oid, upt)).User.Id);
+    }
+
+    /// <summary>A UPT account without an email (its address was another account's) still gets that address by an email
+    /// code once the other account has moved off it.</summary>
+    [PostgresFact]
+    public async Task A_UPT_address_freed_by_a_change_goes_to_the_UPT_account_that_has_it()
+    {
+        using var app = new AccountsApp(factory);
+        var upt = AccountsApp.NewUptEmail();
+        var owner = await app.SignInByEmail(upt);
+        await Body(await app.Post("/me/identities/upt-microsoft", new { accessToken = TestAuth.Token(oid: NewOid(), email: upt) }, owner.AccessToken));
+        var uptAccount = await app.SignInWithUpt(NewOid(), upt);
+        Assert.Null(uptAccount.User.Email);
+        await Body(await Change(app, owner.AccessToken, AccountsApp.NewEmail()));
+
+        var byCode = await app.SignInByEmail(upt);
+
+        Assert.Equal((uptAccount.User.Id, upt, true), (byCode.User.Id, byCode.User.Email, byCode.User.EmailIsUpt));
+    }
+
+    [PostgresFact]
+    public async Task An_address_another_account_has_is_refused()
+    {
+        using var app = new AccountsApp(factory);
+        var taken = AccountsApp.NewEmail();
+        await app.SignInByEmail(taken);
+        var account = await app.SignInWithUpt(NewOid(), AccountsApp.NewUptEmail());
+
+        var start = await app.Post("/me/email/change/start", new { email = taken }, account.AccessToken);
+        var verify = await app.Post("/me/email/change/verify", new { email = taken, code = "123456" }, account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.Conflict, "email-in-use"), await AccountsApp.Problem(start));
+        Assert.Equal((HttpStatusCode.Conflict, "email-in-use"), await AccountsApp.Problem(verify));
+    }
+
+    /// <summary>The account's own address: a clear 409 at start (no code sent), and a 200 at verify, so a retry after a
+    /// lost answer is safe.</summary>
+    [PostgresFact]
+    public async Task The_accounts_own_address_is_a_409_to_start_and_a_200_to_verify()
+    {
+        using var app = new AccountsApp(factory);
+        var email = AccountsApp.NewEmail();
+        var account = await app.SignInByEmail(email);
+        var sent = app.Email.Sent.Count;
+
+        var start = await app.Post("/me/email/change/start", new { email = email.ToUpperInvariant() }, account.AccessToken);
+        var verify = await app.Post("/me/email/change/verify", new { email, code = "000000" }, account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.Conflict, "email-unchanged"), await AccountsApp.Problem(start));
+        Assert.Equal(email, (await Body(verify)).GetProperty("email").GetString());
+        Assert.Equal(sent, app.Email.Sent.Count);
+    }
+
+    /// <summary>Changing needs an email to change (else it is adding one), and adding needs none (else it is
+    /// changing).</summary>
+    [PostgresFact]
+    public async Task Changing_needs_an_email_and_adding_needs_none()
+    {
+        using var app = new AccountsApp(factory);
+        var none = await app.SignInWithUpt(NewOid(), email: null);
+        var some = await app.SignInByEmail(AccountsApp.NewEmail());
+
+        var change = await app.Post("/me/email/change/start", new { email = AccountsApp.NewEmail() }, none.AccessToken);
+        var add = await app.Post("/me/email/start", new { email = AccountsApp.NewEmail() }, some.AccessToken);
+
+        Assert.Equal((HttpStatusCode.Conflict, "no-email"), await AccountsApp.Problem(change));
+        Assert.Equal((HttpStatusCode.Conflict, "email-already-verified"), await AccountsApp.Problem(add));
+        Assert.False(none.User.EmailIsUpt);
+    }
+
+    [PostgresFact]
+    public async Task A_wrong_code_changes_nothing()
+    {
+        using var app = new AccountsApp(factory);
+        var upt = AccountsApp.NewUptEmail();
+        var account = await app.SignInWithUpt(NewOid(), upt);
+        var email = AccountsApp.NewEmail();
+        await app.Post("/me/email/change/start", new { email }, account.AccessToken);
+        var right = app.Email.CodeFor(email);
+        var sent = app.Email.Sent.Count;
+
+        var wrong = await app.Post("/me/email/change/verify", new { email, code = right == "000000" ? "111111" : "000000" }, account.AccessToken);
+        var otherAddress = await app.Post("/me/email/change/verify", new { email = AccountsApp.NewEmail(), code = right }, account.AccessToken);
+        var invalid = await app.Post("/me/email/change/start", new { email = "not an address" }, account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid-code"), await AccountsApp.Problem(wrong));
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid-code"), await AccountsApp.Problem(otherAddress));
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid-email"), await AccountsApp.Problem(invalid));
+        Assert.Equal(upt, (await Body(await app.Send(HttpMethod.Get, "/me", bearer: account.AccessToken))).GetProperty("email").GetString());
+        Assert.Equal(sent, app.Email.Sent.Count); // no notice
+    }
+
+    /// <summary>The notice is best effort: when it can't be sent, the change stands.</summary>
+    [PostgresTheory]
+    [InlineData("refused")]
+    [InlineData("thrown")]
+    public async Task The_change_stands_when_the_notice_cant_be_sent(string failure)
+    {
+        using var app = new AccountsApp(factory);
+        var account = await app.SignInWithUpt(NewOid(), AccountsApp.NewUptEmail());
+        var email = AccountsApp.NewEmail();
+        await app.Post("/me/email/change/start", new { email }, account.AccessToken);
+        var code = app.Email.CodeFor(email);
+        app.Email.Refuse = failure == "refused";
+        app.Email.Throw = failure == "thrown";
+
+        var verified = await app.Post("/me/email/change/verify", new { email, code }, account.AccessToken);
+
+        Assert.Equal(email, (await Body(verified)).GetProperty("email").GetString());
+    }
+
+    [PostgresFact]
+    public async Task Changing_an_email_needs_an_account()
+    {
+        using var app = new AccountsApp(factory);
+
+        var response = await app.Post("/me/email/change/start", new { email = AccountsApp.NewEmail() }, TestAuth.OwnToken(Guid.NewGuid()));
+
+        Assert.Equal((HttpStatusCode.NotFound, "account-gone"), await AccountsApp.Problem(response));
+    }
+
+    /// <summary>The app offers the change after any sign-in whose account has a UPT email: <c>user.emailIsUpt</c>.</summary>
+    [PostgresFact]
+    public async Task Every_sign_in_says_whether_the_email_is_a_UPT_address()
+    {
+        using var app = new AccountsApp(factory);
+        var oid = NewOid();
+
+        var first = await app.SignInWithUpt(oid, AccountsApp.NewUptEmail());
+        var refreshed = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = first.RefreshToken }));
+        var byEmail = await app.SignInByEmail(AccountsApp.NewEmail());
+
+        Assert.Equal((true, true), (first.IsNew, first.User.EmailIsUpt));
+        Assert.True(refreshed.User.EmailIsUpt);
+        Assert.False(byEmail.User.EmailIsUpt);
+    }
+}
