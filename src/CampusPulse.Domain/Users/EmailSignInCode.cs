@@ -110,8 +110,11 @@ public sealed class EmailSignInCode
 
     /// <summary>True when <paramref name="code"/> is the live code, unexpired; changes nothing (no attempt counted, the code
     /// not used). For a change that needs several codes: each is used only when all of them are right.</summary>
-    public bool Matches(string code, DateTimeOffset now) =>
-        CodeHash is not null && Salt is not null && now < ExpiresAt && CryptographicOperations.FixedTimeEquals(CodeHash, Hash(Salt, code));
+    public bool Matches(string code, DateTimeOffset now) => IsLive(now) && CryptographicOperations.FixedTimeEquals(CodeHash!, Hash(Salt!, code));
+
+    /// <summary>True while a code can still be accepted: one was sent, isn't used up or burned, and hasn't expired. When
+    /// false, only a new code helps.</summary>
+    public bool IsLive(DateTimeOffset now) => CodeHash is not null && Salt is not null && now < ExpiresAt;
 
     /// <summary>Checks <paramref name="code"/>: accepted once (the code is used up), counted when wrong, burned at the
     /// last attempt.</summary>

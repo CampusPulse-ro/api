@@ -45,12 +45,25 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
 
     private static string Wrong(string code) => code == "000000" ? "111111" : "000000";
 
-    /// <summary>The status, type and <c>wrongCodes</c> (comma-joined) of a refused verify.</summary>
+    /// <summary>The status, type and <c>wrongCodes</c> of a refused verify, the latter as <c>field</c>,
+    /// <c>field(burned)</c> or <c>field(expired)</c>, comma-joined.</summary>
     private static async Task<(HttpStatusCode Status, string? Type, string WrongCodes)> Refusal(HttpResponseMessage response)
     {
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         return (response.StatusCode, body.GetProperty("type").GetString(),
-            body.TryGetProperty("wrongCodes", out var wrong) ? string.Join(",", wrong.EnumerateArray().Select(w => w.GetString())) : "");
+            body.TryGetProperty("wrongCodes", out var wrong)
+                ? string.Join(",", wrong.EnumerateArray().Select(w =>
+                    w.GetProperty("field").GetString()
+                    + (w.GetProperty("burned").GetBoolean() ? "(burned)" : "") + (w.GetProperty("expired").GetBoolean() ? "(expired)" : "")))
+                : "");
+    }
+
+    /// <summary>The status, type, <c>emailHint</c> and <c>uptLinked</c> of an email sign-in's 409.</summary>
+    private static async Task<(HttpStatusCode Status, string? Type, string? EmailHint, bool UptLinked)> UsesAnother(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return (response.StatusCode, body.GetProperty("type").GetString(), body.GetProperty("emailHint").GetString(),
+            body.GetProperty("uptLinked").GetBoolean());
     }
 
     /// <summary>Without UPT linked, a session someone took could move the account for good, so the current address must
@@ -133,7 +146,41 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         Assert.Equal(current, (await Body(await app.Send(HttpMethod.Get, "/me", bearer: account.AccessToken))).GetProperty("email").GetString());
     }
 
-    /// <summary>The current address's code burns like any code: the 5th wrong try says so, and only new codes help.</summary>
+    /// <summary>A burned code from the new address is named as such, next to a right or a mistyped current code.</summary>
+    [PostgresFact]
+    public async Task Five_wrong_new_codes_burn_it()
+    {
+        using var app = new AccountsApp(factory);
+        var (account, _, next, code, currentCode) = await StartedWithoutUpt(app);
+        for (var i = 0; i < EmailSignInCode.MaxAttempts; i++)
+        {
+            await app.Post("/me/email/change/verify", new { email = next, code = Wrong(code), currentCode }, account.AccessToken);
+        }
+
+        var withTheRightCurrentCode = await app.Post("/me/email/change/verify", new { email = next, code, currentCode }, account.AccessToken);
+        var withAWrongCurrentCode = await app.Post("/me/email/change/verify", new { email = next, code, currentCode = Wrong(currentCode) },
+            account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "code-burned", "code(burned)"), await Refusal(withTheRightCurrentCode));
+        Assert.Equal((HttpStatusCode.BadRequest, "code-burned", "code(burned),currentCode"), await Refusal(withAWrongCurrentCode));
+    }
+
+    /// <summary>Codes typed right after they expired: neither can work any more, so <c>wrongCodes</c> says expired (send
+    /// new codes), not just wrong (#77).</summary>
+    [PostgresFact]
+    public async Task Expired_codes_say_so()
+    {
+        using var app = new AccountsApp(factory);
+        var (account, _, next, code, currentCode) = await StartedWithoutUpt(app);
+        app.Clock.Advance(EmailSignInCode.Lifetime + TimeSpan.FromSeconds(1)); // the access token lives 15 minutes, the codes 10
+
+        var late = await app.Post("/me/email/change/verify", new { email = next, code, currentCode }, account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid-code", "code(expired),currentCode(expired)"), await Refusal(late));
+    }
+
+    /// <summary>The current address's code burns like any code: the 5th wrong try says so, and only new codes help.
+    /// <c>wrongCodes</c> says which code is burned, whatever the type names.</summary>
     [PostgresFact]
     public async Task Five_wrong_current_codes_burn_it()
     {
@@ -148,10 +195,14 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         }
 
         var afterwards = await app.Post("/me/email/change/verify", new { email = next, code, currentCode }, account.AccessToken);
+        var withAWrongNewCode = await app.Post("/me/email/change/verify", new { email = next, code = Wrong(code), currentCode },
+            account.AccessToken);
 
         string?[] expected = [.. Enumerable.Repeat("invalid-current-code", EmailSignInCode.MaxAttempts - 1), "current-code-burned"];
         Assert.Equal(expected, answers);
-        Assert.Equal((HttpStatusCode.BadRequest, "current-code-burned", "currentCode"), await Refusal(afterwards));
+        Assert.Equal((HttpStatusCode.BadRequest, "current-code-burned", "currentCode(burned)"), await Refusal(afterwards));
+        // The type names the first wrong code (the new one, mistyped); wrongCodes says the other is burned (#77).
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid-code", "code,currentCode(burned)"), await Refusal(withAWrongNewCode));
     }
 
     [PostgresFact]
@@ -232,14 +283,16 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
     {
         using var app = new AccountsApp(factory);
         var upt = AccountsApp.NewUptEmail();
+        var personal = AccountsApp.NewEmail();
         var account = await app.SignInWithUpt(NewOid(), upt);
-        await Body(await Change(app, account.AccessToken, AccountsApp.NewEmail()));
+        await Body(await Change(app, account.AccessToken, personal));
         await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
 
         await app.StartEmail(upt);
         var byCode = await app.VerifyEmail(upt, app.Email.CodeFor(upt));
 
-        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email"), await AccountsApp.Problem(byCode));
+        // UPT is unlinked, so the app offers only the email (#77).
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email", Emails.Mask(personal), false), await UsesAnother(byCode));
     }
 
     /// <summary>The old UPT address opens the account only through UPT: an email code to it gets the account's (masked)
@@ -256,9 +309,8 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         Assert.Equal(HttpStatusCode.Accepted, (await app.StartEmail(upt)).StatusCode);
         var response = await app.VerifyEmail(upt, app.Email.CodeFor(upt));
 
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(); // read once: the stream can't be read again
-        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email", Emails.Mask(personal)),
-            (response.StatusCode, problem.GetProperty("type").GetString(), problem.GetProperty("emailHint").GetString()));
+        // UPT is linked: the app offers "or Continue with UPT" too (#77).
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email", Emails.Mask(personal), true), await UsesAnother(response));
         await using var db = factory.CreateDbContext();
         Assert.False(await db.Users.AnyAsync(u => u.Email == upt));
         Assert.True(await db.PreviousEmails.AnyAsync(p => p.UserId == account.User.Id && p.Email == upt));
@@ -298,7 +350,7 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         var byCode = await app.VerifyEmail(upt, app.Email.CodeFor(upt));
         var byUpt = await app.SignInWithUpt(oid, upt);
 
-        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email"), await AccountsApp.Problem(byCode));
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email", Emails.Mask(personal), false), await UsesAnother(byCode));
         Assert.Equal((account.User.Id, false, personal, true), (byUpt.User.Id, byUpt.IsNew, byUpt.User.Email, byUpt.User.UptLinked));
     }
 
@@ -314,7 +366,7 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         await app.StartEmail(first);
         var byOld = await app.VerifyEmail(first, app.Email.CodeFor(first));
 
-        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email"), await AccountsApp.Problem(byOld));
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email", Emails.Mask(second), false), await UsesAnother(byOld));
         await using var db = factory.CreateDbContext();
         Assert.Equal(1, await db.Users.CountAsync(u => u.Email == first || u.Email == second));
     }

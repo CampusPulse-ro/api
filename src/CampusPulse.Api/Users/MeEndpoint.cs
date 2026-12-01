@@ -26,8 +26,10 @@ public sealed record MeResponse(Guid Id, string? Email, string DisplayName, IRea
     {
         var identities = await db.UserIdentities.AsNoTracking().Where(i => i.UserId == user.Id).OrderBy(i => i.LinkedAt)
             .Select(i => new IdentityResponse(i.Provider, i.Email, i.LinkedAt)).ToListAsync(cancellationToken);
+        // UPT linked as SignIn.HasUptAsync says, from the identities already read.
         return new MeResponse(user.Id, user.Email, user.DisplayName, identities,
-            identities.Any(i => i.Provider == UserIdentity.UptMicrosoft), user.Email is { } email && Emails.IsUpt(email));
+            user.EntraObjectId is not null || identities.Any(i => i.Provider == UserIdentity.UptMicrosoft),
+            user.Email is { } email && Emails.IsUpt(email));
     }
 }
 
