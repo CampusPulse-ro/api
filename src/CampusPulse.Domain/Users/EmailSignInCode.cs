@@ -94,15 +94,20 @@ public sealed class EmailSignInCode
         return replaced;
     }
 
-    /// <summary>Takes back the code issued at <paramref name="sentAt"/> and its send, since it couldn't be delivered,
-    /// and puts back the code it <paramref name="replaced"/>: a failed resend leaves the earlier email's code
-    /// working.</summary>
-    public void Withdraw(DateTimeOffset sentAt, Replaced replaced)
+    /// <summary>Takes back the code issued at <paramref name="sentAt"/> and puts back the code it
+    /// <paramref name="replaced"/>: a failed resend leaves the earlier email's code working. Its send is taken back too,
+    /// since the email couldn't be delivered, unless <paramref name="delivered"/>: an email that went out (one of a pair
+    /// whose other failed, #81) still counts against the address's limits, or failures elsewhere would let it be sent
+    /// without end.</summary>
+    public void Withdraw(DateTimeOffset sentAt, Replaced replaced, bool delivered = false)
     {
         sentAt = Instants.Stored(sentAt);
         (CodeHash, Salt, ExpiresAt, Attempts, CreatedAt) =
             (replaced.CodeHash, replaced.Salt, replaced.ExpiresAt, replaced.Attempts, replaced.CreatedAt);
-        Sends = [.. Sends.Where(s => s != sentAt)];
+        if (!delivered)
+        {
+            Sends = [.. Sends.Where(s => s != sentAt)];
+        }
     }
 
     /// <summary>True when the live code is the one issued at <paramref name="sentAt"/>.</summary>

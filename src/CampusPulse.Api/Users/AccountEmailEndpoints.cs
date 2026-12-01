@@ -177,7 +177,7 @@ public static partial class AccountEmailEndpoints
 
     /// <summary>
     /// Emails a code to the address to change the account's email to, and, when the account has no UPT account linked,
-    /// one to its current address (sent first, naming the new address masked): 202 with
+    /// one to its current address (naming the new address masked), both at once and all or nothing: 202 with
     /// <see cref="ChangeEmailStartResponse.CurrentCodeRequired"/>. 400 <c>invalid-email</c>; 409 <c>no-email</c> when the
     /// account has none (add one with <see cref="Start"/>); 409 <c>email-unchanged</c> when it is the account's address
     /// already; 409 <c>email-in-use</c> when another account has it; 429 <c>too-many-codes</c> / 503
@@ -206,14 +206,14 @@ public static partial class AccountEmailEndpoints
         var email = Emails.Normalize(request.Email);
         var logger = loggers.CreateLogger(AuthEndpoints.LogCategory);
         var currentRequired = !await SignIn.HasUptAsync(db, user, cancellationToken);
-        if (currentRequired && await EmailCodes.SendAsync(db, sender, user.Email!, request.Language, CodePurpose.ConfirmEmailChange, email,
-                time, context, logger, cancellationToken) is { } currentNotSent)
+        List<EmailCodes.CodeEmail> codes = [new(email, request.Language, CodePurpose.ChangeEmail)];
+        if (currentRequired)
         {
-            return currentNotSent;
+            codes.Add(new(user.Email!, request.Language, CodePurpose.ConfirmEmailChange, ChangeTo: email));
         }
 
-        return await EmailCodes.SendAsync(db, sender, email, request.Language, CodePurpose.ChangeEmail, time, context, logger,
-            cancellationToken) is { } notSent
+        // Both at once, all or nothing (#81): a 429 at either address issues neither; a failed send withdraws both.
+        return await EmailCodes.SendAllAsync(db, sender, codes, time, context, logger, cancellationToken) is { } notSent
             ? notSent
             : TypedResults.Accepted((string?)null,
                 new ChangeEmailStartResponse(EmailCodes.Started.ExpiresInSeconds, EmailCodes.Started.ResendAfterSeconds, currentRequired));
