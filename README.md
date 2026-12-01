@@ -35,6 +35,7 @@ Environment variables only:
 | `Auth__SigningKey` | the key our own tokens are signed with (HS256): base64 of at least 32 random bytes (`openssl rand -base64 32`), one per environment, a secret. Unset: no sessions are issued (`/auth/*` answers 503; see [Sign-in](#sign-in)), except in Development, where each start makes one up. Not base64 or too short: the start fails. Changing it signs every access token out (refresh tokens keep working) |
 | `Email__ResendApiKey` | the [Resend](https://resend.com) API key sign-in codes are sent with (see [Email sender](#email-sender)), a secret. Unset: email sign-in answers 503, except in Development (codes go to the log) |
 | `Email__From` | the sender, default `CampusPulse <no-reply@campuspulse.thorsp.net>`; its domain must be verified at Resend |
+| `Email__ReplyTo` | the Reply-To of every email, default `campuspulse@thorsp.net` (a real address, forwarded by Cloudflare Email Routing); empty: none |
 | `HTTPS_PROXY`, `NO_PROXY` | on the Pi, the egress proxy the API reaches Microsoft, Expo and Resend through (see Sign-in, Push notifications, Email sender) |
 | `Push__Expo__AccessToken` | optional: an Expo access token, sent as `Authorization: Bearer` to Expo's push API. Needed only once "enhanced security for push notifications" is turned on for the Expo project |
 | `Reminders__Enabled` | `false` stops sending class reminders (see [Class reminders](#class-reminders)); default `true`. The tests turn it off |
@@ -76,7 +77,7 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
 
 | Method + path | Auth | Request → answer |
 |---|---|---|
-| `POST /auth/email/start` | none | `{ "email": "ana@example.com", "language": "en" }` (`"en"` or `"ro"`, the email's language) → **202** `{ "expiresInSeconds": 600, "resendAfterSeconds": 60 }`, **always**, whether or not an account has the address (signing in creates one, so nothing is revealed). Sends "Your CampusPulse code: 123456". **400** `invalid-email`; **429** `too-many-codes` (with `Retry-After`) or the per-IP limit; **503** `email-unavailable` |
+| `POST /auth/email/start` | none | `{ "email": "ana@example.com", "language": "en" }` (`"en"` or `"ro"`, the email's language) → **202** `{ "expiresInSeconds": 600, "resendAfterSeconds": 60 }`, **always**, whether or not an account has the address (signing in creates one, so nothing is revealed). Sends "Your CampusPulse sign-in code" (the code is in the body, not the subject). **400** `invalid-email`; **429** `too-many-codes` (with `Retry-After`) or the per-IP limit; **503** `email-unavailable` |
 | `POST /auth/email/verify` | none | `{ "email": "ana@example.com", "code": "123456" }` → **200** `TokenResponse`, `isNew: true` when the account was made now. **400** `invalid-code` (wrong, expired or used; the attempt counts), **400** `code-burned` after 5 wrong attempts: ask for a new code |
 | `POST /auth/microsoft` | none | `{ "accessToken": "<Entra token for api://<client>/access_as_user>", "createNew": false }` (`createNew` optional) → **200** `TokenResponse`. **409** `upt-previously-linked` with `"emailHint": "s***@gmail.com"` when the student unlinked this UPT account from that account (see [UPT unlinked](#upt-unlinked-from-an-account)); send again with `"createNew": true` to make a new account instead (`createNew` means nothing without that 409: a UPT account that wasn't unlinked signs in or links as usual). **422** `microsoft-token-invalid`, **503** `microsoft-unavailable` |
 | `POST /auth/microsoft/reconnect/start` | none | `{ "accessToken": "<Entra token>", "language": "en" }` (`language` optional) → **202** `{ "expiresInSeconds": 600, "resendAfterSeconds": 60, "emailHint": "s***@gmail.com" }`: a code goes to the account it was unlinked from. **409** `nothing-to-reconnect` (it is linked, or was never unlinked), **422** `microsoft-token-invalid`, **429** `too-many-codes`, **503** `email-unavailable` |
@@ -474,18 +475,28 @@ Reminders reach only registered devices (`POST /me/devices`).
 Sign-in codes are the only email the API sends (`IEmailSender`, chosen at startup by `AddCampusPulseEmail`):
 
 - **Resend** when `Email__ResendApiKey` is set: `POST https://api.resend.com/emails` with the key as the bearer, from
-  `Email__From`, a 15 s timeout. Like Entra and Expo it goes out through the Pi's egress proxy, so `api.resend.com` is
-  on [`deploy/pi/egress-allow`](deploy/pi/egress-allow) (installing that line on the Pi is a manual step: see
-  [deploy/pi/README.md](deploy/pi/README.md#egress-proxy)). The sender's domain (`campuspulse.thorsp.net` by default)
+  `Email__From`, Reply-To `Email__ReplyTo`, a 15 s timeout. Like Entra and Expo it goes out through the Pi's egress
+  proxy, so `api.resend.com` is on [`deploy/pi/egress-allow`](deploy/pi/egress-allow) (installing that line on the Pi
+  is a manual step: see [deploy/pi/README.md](deploy/pi/README.md#egress-proxy)). The sender's domain (`campuspulse.thorsp.net` by default)
   must be verified at Resend (its SPF and DKIM records in the DNS), or Resend refuses every email.
 - **The log**, in Development without a key: the email's text, code included, is logged at Warning, so a local run
   can sign in without an email account. Never anywhere else.
 - **None** otherwise: `POST /auth/email/start` answers 503 `email-unavailable` (the start logs a warning), and UPT
   sign-in still works.
 
-The email is plain text with a minimal HTML copy, in English or Romanian (`language` in the request): the subject
-carries the code ("Your CampusPulse code: 123456", "Codul tău CampusPulse: 123456") so it shows in a notification, and
-there are **no links** in it, so a phished copy has nothing to click. When Resend refuses or can't be reached, or the
+The email is plain text with a minimal HTML copy, in English or Romanian (`language` in the request). It is written not
+to look like phishing (#73: Outlook at UPT filed the first version as Junk, `CAT:PHISH`, although SPF, DKIM and DMARC
+passed):
+- **no code in the subject**: "Your CampusPulse sign-in code" / "Codul tău de conectare CampusPulse" (reconnect and
+  add-email have their own code-free subjects);
+- **one plain line on who sends it and why**: "You (or someone using your address) asked to sign in to CampusPulse, a
+  student-made campus app.", then the code, that it expires in 10 minutes, and to ignore it if it wasn't you;
+- **never the recipient's organisation**: no "your UPT account" (mail from outside UPT naming UPT reads as
+  impersonation); the reconnect email speaks of "the account you use with CampusPulse";
+- **one link**, to https://campuspulse.thorsp.net, on the sender's own domain;
+- a **Reply-To** that someone reads (`Email__ReplyTo`).
+
+When Resend refuses or can't be reached, or the
 sender fails in any other way, the request answers 503 `email-unavailable` and the new code is withdrawn: it doesn't
 count against the address's limit and can't be used, and the code it replaced (an earlier email's, still within its 10
 minutes) works again. The send isn't tied to the request, so a client that disconnects can't leave a code issued and

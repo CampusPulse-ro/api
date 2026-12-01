@@ -22,11 +22,11 @@ public sealed class ResendEmailSenderTests
         }
     }
 
-    private static ResendEmailSender Sender(HttpMessageHandler handler)
+    private static ResendEmailSender Sender(HttpMessageHandler handler, EmailOptions? options = null)
     {
         var client = new HttpClient(handler) { BaseAddress = ResendEmailSender.BaseAddress };
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "re_test");
-        return new ResendEmailSender(client, Options.Create(new EmailOptions()), NullLogger<ResendEmailSender>.Instance);
+        return new ResendEmailSender(client, Options.Create(options ?? new EmailOptions()), NullLogger<ResendEmailSender>.Instance);
     }
 
     [Fact]
@@ -42,9 +42,20 @@ public sealed class ResendEmailSenderTests
         Assert.Equal("Bearer re_test", request.Headers.Authorization!.ToString());
         Assert.Equal("CampusPulse <no-reply@campuspulse.thorsp.net>", body.GetProperty("from").GetString());
         Assert.Equal(["ana@example.com"], body.GetProperty("to").EnumerateArray().Select(t => t.GetString()));
-        Assert.Equal("Your CampusPulse code: 123456", body.GetProperty("subject").GetString());
+        Assert.Equal("campuspulse@thorsp.net", body.GetProperty("reply_to").GetString());
+        Assert.Equal("Your CampusPulse sign-in code", body.GetProperty("subject").GetString());
         Assert.Contains("123456", body.GetProperty("text").GetString());
         Assert.Contains("123456", body.GetProperty("html").GetString());
+    }
+
+    [Fact]
+    public async Task An_empty_reply_to_sends_none()
+    {
+        var resend = new StubResend(HttpStatusCode.OK);
+
+        await Sender(resend, new EmailOptions { ReplyTo = " " }).SendAsync(SignInEmail.Compose("ana@example.com", "123456", SignInLanguage.En), default);
+
+        Assert.False(Assert.Single(resend.Calls).Body.TryGetProperty("reply_to", out _));
     }
 
     [Theory]
@@ -111,5 +122,52 @@ public sealed class EmailSetupTests
 
         Assert.IsType(expected, sender);
         Assert.Equal(expected == typeof(LoggingEmailSender), sender.IsConfigured);
+    }
+}
+
+/// <summary>What every code email says and doesn't (#73: Outlook at UPT filed them as phishing).</summary>
+public sealed class SignInEmailTests
+{
+    public static TheoryData<SignInLanguage, CodePurpose> Kinds()
+    {
+        var kinds = new TheoryData<SignInLanguage, CodePurpose>();
+        foreach (var language in Enum.GetValues<SignInLanguage>())
+        {
+            foreach (var purpose in Enum.GetValues<CodePurpose>())
+            {
+                kinds.Add(language, purpose);
+            }
+        }
+
+        return kinds;
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void No_code_in_the_subject_no_organisation_named_and_one_link_to_the_site(SignInLanguage language, CodePurpose purpose)
+    {
+        var message = SignInEmail.Compose("ana@student.example", "482913", language, purpose);
+
+        Assert.DoesNotContain("482913", message.Subject);
+        Assert.DoesNotMatch(@"\d", message.Subject);
+        Assert.Contains("CampusPulse", message.Subject);
+        Assert.Contains("482913", message.Text);
+        Assert.Contains("482913", message.Html);
+        Assert.DoesNotContain("UPT", message.Subject + message.Text + message.Html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(language == SignInLanguage.Ro ? "o aplicație de campus făcută de studenți" : "a student-made campus app", message.Text);
+        Assert.Contains(language == SignInLanguage.Ro ? "ignoră acest email" : "ignore this email", message.Text);
+        Assert.Equal(["https://campuspulse.thorsp.net"], System.Text.RegularExpressions.Regex.Matches(message.Text, @"https?://\S+").Select(m => m.Value));
+        Assert.Equal(["https://campuspulse.thorsp.net"],
+            System.Text.RegularExpressions.Regex.Matches(message.Html, "href=\"([^\"]+)\"").Select(m => m.Groups[1].Value));
+    }
+
+    [Fact]
+    public void Each_purpose_has_its_own_subject_in_each_language()
+    {
+        var subjects = Kinds().Select(k => SignInEmail.Compose("ana@student.example", "482913", (SignInLanguage)k[0], (CodePurpose)k[1]).Subject).ToList();
+
+        Assert.Equal(subjects.Count, subjects.Distinct().Count());
+        Assert.Contains("Your CampusPulse sign-in code", subjects);
+        Assert.Contains("Codul tău de conectare CampusPulse", subjects);
     }
 }
