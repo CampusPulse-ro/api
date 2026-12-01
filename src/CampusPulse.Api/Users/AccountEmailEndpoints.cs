@@ -18,6 +18,11 @@ public sealed record AddEmailStartRequest(string Email, SignInLanguage Language 
 /// <c>currentCodeRequired</c>), and the language of the notice sent to the old address (default English).</summary>
 public sealed record ChangeEmailVerifyRequest(string Email, string Code, string? CurrentCode = null, SignInLanguage Language = SignInLanguage.En);
 
+/// <summary>One wrong code in a refused <c>POST /me/email/change/verify</c> (<c>wrongCodes</c>): its request field
+/// (<c>code</c> or <c>currentCode</c>), and whether it is <see cref="Burned"/> (5 wrong tries: only new codes help, so the
+/// app offers to send them) rather than just wrong (type it again).</summary>
+public sealed record WrongCode(string Field, bool Burned);
+
 /// <summary>Body of <c>POST /me/email/change/start</c>'s 202: the codes' lifetime, when another may be asked for, and
 /// <see cref="CurrentCodeRequired"/>: a code went to the account's current address too, and verify needs it
 /// (<c>currentCode</c>), because the account has no UPT account linked to recover through.</summary>
@@ -228,7 +233,8 @@ public static partial class AccountEmailEndpoints
     /// (<see cref="SignInEmail.EmailChanged"/>): when it can't be sent, the change stands.
     /// <para>400 <c>current-code-required</c> without <c>currentCode</c> when it is needed. A wrong code is a 400 naming
     /// the first wrong one, <c>invalid-code</c> / <c>code-burned</c> (the new address's) or <c>invalid-current-code</c> /
-    /// <c>current-code-burned</c>, with <c>wrongCodes</c> listing every wrong one (<c>code</c>, <c>currentCode</c>); a
+    /// <c>current-code-burned</c>, with <c>wrongCodes</c> giving every wrong one's field and whether it is burned
+    /// (<see cref="WrongCode"/>); a
     /// right one stays usable. 409 <c>email-changed</c> when the account's email changed since the current code was
     /// sent. And the refusals of <see cref="StartChange"/>.</para>
     /// </summary>
@@ -395,14 +401,18 @@ public static partial class AccountEmailEndpoints
         "The account's email changed meanwhile", "The account's email changed since the codes were sent. Start again.");
 
     /// <summary>The 400 of a wrong code at <see cref="VerifyChange"/>: the type names the first wrong one (the new
-    /// address's, then the current one's); <c>wrongCodes</c> lists every wrong one by its field.</summary>
+    /// address's, then the current one's); <c>wrongCodes</c> gives every wrong one's field and whether it is burned, so the
+    /// app can say which to retype and when to send new codes (#77).</summary>
     private static ProblemHttpResult WrongCodes(IReadOnlyList<CodeCheck> checks)
     {
         string[] fields = ["code", "currentCode"];
         var wrong = checks.Select((check, i) => (check, field: fields[i])).Where(c => c.check != CodeCheck.Accepted).ToList();
         var (first, field) = wrong[0];
         var current = field == "currentCode";
-        var extensions = new Dictionary<string, object?> { ["wrongCodes"] = wrong.Select(w => w.field).ToArray() };
+        var extensions = new Dictionary<string, object?>
+        {
+            ["wrongCodes"] = wrong.Select(w => new WrongCode(w.field, w.check == CodeCheck.Burned)).ToArray(),
+        };
         return first == CodeCheck.Burned
             ? Problems.Of(StatusCodes.Status400BadRequest, current ? "current-code-burned" : "code-burned", "Too many wrong codes",
                 current

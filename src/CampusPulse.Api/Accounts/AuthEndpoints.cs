@@ -131,8 +131,8 @@ public static partial class AuthEndpoints
     /// Signs in with the code sent to the address: the account with that verified email, else one whose linked UPT
     /// account has it, else a new one (<c>isNew</c>); see <see cref="SignIn.EmailAsync"/>. 400 <c>invalid-code</c> when it
     /// is wrong or expired (the attempt is counted); after 5 wrong attempts the code is burned: 400 <c>code-burned</c>, ask
-    /// for a new one. 409 <c>account-uses-another-email</c> (with <c>emailHint</c>) when an account's email was changed
-    /// away from the address: no session, no new account.
+    /// for a new one. 409 <c>account-uses-another-email</c> (with <c>emailHint</c> and <c>uptLinked</c>) when an account's
+    /// email was changed away from the address: no session, no new account.
     /// </summary>
     internal static async Task<Results<Ok<TokenResponse>, ProblemHttpResult>> VerifyEmail(EmailVerifyRequest request,
         CampusPulseDbContext db, CampusPulseTokens tokens, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
@@ -159,7 +159,7 @@ public static partial class AuthEndpoints
         if (result.UsesAnotherEmail is { } account)
         {
             LogEmailSignInRefused(logger);
-            return SignIn.UsesAnotherEmail(account);
+            return await SignIn.UsesAnotherEmailAsync(db, account, cancellationToken);
         }
 
         LogEmailSignedIn(logger, result.Created);

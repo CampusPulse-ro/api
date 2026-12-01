@@ -134,12 +134,18 @@ public static class SignIn
          select user).FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>409 <c>account-uses-another-email</c>: <paramref name="account"/>'s email was changed away from the address.
-    /// <c>emailHint</c> is its email now, masked (the code proved the caller holds the old address); the client offers to
-    /// sign in with it (or with UPT, when linked).</summary>
-    public static ProblemHttpResult UsesAnotherEmail(User account) => Problems.Of(StatusCodes.Status409Conflict, "account-uses-another-email",
-        "This account signs in with another email",
-        "The CampusPulse account of this address now signs in with another email. Sign in with that one.",
-        new Dictionary<string, object?> { ["emailHint"] = Emails.Mask(account.Email ?? "") });
+    /// <c>emailHint</c> is its email now, masked (the code proved the caller holds the old address); <c>uptLinked</c>: it
+    /// has a UPT account linked, so the client offers "or Continue with UPT" too (#77), else only the email.</summary>
+    public static async Task<ProblemHttpResult> UsesAnotherEmailAsync(CampusPulseDbContext db, User account, CancellationToken cancellationToken)
+    {
+        var uptLinked = account.EntraObjectId is not null
+            || await db.UserIdentities.AnyAsync(i => i.UserId == account.Id && i.Provider == UserIdentity.UptMicrosoft, cancellationToken);
+        return Problems.Of(StatusCodes.Status409Conflict, "account-uses-another-email", "This account signs in with another email",
+            uptLinked
+                ? "The CampusPulse account of this address now signs in with another email, or with UPT."
+                : "The CampusPulse account of this address now signs in with another email. Sign in with that one.",
+            new Dictionary<string, object?> { ["emailHint"] = Emails.Mask(account.Email ?? ""), ["uptLinked"] = uptLinked });
+    }
 
     /// <summary>409 <c>upt-previously-linked</c>: the UPT account was unlinked from <paramref name="previous"/>, so it isn't
     /// linked by itself. <c>emailHint</c> is that account's email, masked; the client offers to reconnect it
