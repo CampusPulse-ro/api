@@ -9,8 +9,8 @@ namespace CampusPulse.Api.Accounts;
 
 /// <summary>
 /// One-time codes that prove an email address, for every flow that needs one: signing in by email
-/// (<c>/auth/email/*</c>), reconnecting UPT to the account it was unlinked from (<c>/auth/microsoft/reconnect/*</c>) and
-/// adding an email to an account (<c>/me/email/*</c>). A code proves the address whatever it is asked for, so the flows
+/// (<c>/auth/email/*</c>), reconnecting UPT to the account it was unlinked from (<c>/auth/microsoft/reconnect/*</c>),
+/// adding an email to an account (<c>/me/email/*</c>) and changing it (<c>/me/email/change/*</c>). A code proves the address whatever it is asked for, so the flows
 /// share one live code per address and its limits (<see cref="EmailSignInCode"/>): 10 minutes, 5 attempts, 3 codes per
 /// 15 minutes and 10 a day. Logs outcomes only: never a code or an address.
 /// </summary>
@@ -24,8 +24,15 @@ internal static partial class EmailCodes
     /// <c>too-many-codes</c> (with Retry-After) past the address's limits; 503 <c>email-unavailable</c> without a sender,
     /// or when sending fails: then the code is withdrawn (not counted) and the one it replaced works again.
     /// </summary>
-    internal static async Task<ProblemHttpResult?> SendAsync(CampusPulseDbContext db, IEmailSender sender, string email,
+    internal static Task<ProblemHttpResult?> SendAsync(CampusPulseDbContext db, IEmailSender sender, string email,
         SignInLanguage language, CodePurpose purpose, TimeProvider time, HttpContext context, ILogger logger,
+        CancellationToken cancellationToken) =>
+        SendAsync(db, sender, email, language, purpose, changeTo: null, time, context, logger, cancellationToken);
+
+    /// <summary>The same, for the code that confirms a change of the account's email to <paramref name="changeTo"/>
+    /// (its email names that address, masked).</summary>
+    internal static async Task<ProblemHttpResult?> SendAsync(CampusPulseDbContext db, IEmailSender sender, string email,
+        SignInLanguage language, CodePurpose purpose, string? changeTo, TimeProvider time, HttpContext context, ILogger logger,
         CancellationToken cancellationToken)
     {
         if (!sender.IsConfigured)
@@ -55,7 +62,7 @@ internal static partial class EmailCodes
 
         // Sent and, when that fails, withdrawn whether or not the client is still waiting: a code issued and counted
         // must not be left behind by a dropped connection. The sender's own timeout bounds it.
-        var message = SignInEmail.Compose(email, code, language, purpose);
+        var message = SignInEmail.Compose(email, code, language, purpose, changeTo);
         bool sent;
         try
         {
@@ -129,6 +136,41 @@ internal static partial class EmailCodes
                 "This code can't be used any more: ask for a new one.")
             : Problems.Of(StatusCodes.Status400BadRequest, "invalid-code", "Wrong or expired code",
                 "Check the code in the latest email, or ask for a new one.");
+    }
+
+    /// <summary>
+    /// Checks several codes at once, each against its own address's live code (spaces ignored), inside the caller's
+    /// transaction: the rows are locked in address order, so two requests sharing addresses can't deadlock, and stay
+    /// locked until the caller commits (as <see cref="CheckAsync"/> inside a transaction, #71). <b>All or nothing:</b>
+    /// when every code is right, all are used up (each <see cref="CodeCheck.Accepted"/>); otherwise only the wrong ones
+    /// are checked (their attempts count, the 5th burns them), and the right ones are left unused, reported
+    /// <see cref="CodeCheck.Accepted"/>, so a typo in one doesn't cost the other. The caller commits either way.
+    /// </summary>
+    internal static async Task<IReadOnlyList<CodeCheck>> CheckAllAsync(CampusPulseDbContext db,
+        IReadOnlyList<(string Email, string? Code, CodePurpose Purpose)> codes, DateTimeOffset now, ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var rows = new Dictionary<string, EmailSignInCode?>(StringComparer.Ordinal);
+        foreach (var email in codes.Select(c => c.Email).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            rows[email] = await LockAsync(db, email, create: false, cancellationToken);
+        }
+
+        var typed = codes.Select(c => (c.Email, Code: EmailSignInCode.Clean(c.Code), c.Purpose)).ToList();
+        var right = typed.Select(c => rows[c.Email]?.Matches(c.Code, now) == true).ToList();
+        var allRight = right.All(r => r);
+        var checks = typed.Select((c, i) => allRight || !right[i] ? rows[c.Email]?.Check(c.Code, now) ?? CodeCheck.Invalid : CodeCheck.Accepted)
+            .ToList();
+        await db.SaveChangesAsync(cancellationToken);
+        for (var i = 0; i < checks.Count; i++)
+        {
+            if (checks[i] != CodeCheck.Accepted)
+            {
+                LogCodeRefused(logger, typed[i].Purpose, checks[i].ToString());
+            }
+        }
+
+        return checks;
     }
 
     internal static ProblemHttpResult InvalidEmail() => Problems.Of(StatusCodes.Status400BadRequest, "invalid-email",

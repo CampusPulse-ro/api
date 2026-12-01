@@ -108,6 +108,11 @@ public sealed class EmailSignInCode
     /// <summary>True when the live code is the one issued at <paramref name="sentAt"/>.</summary>
     public bool IssuedAt(DateTimeOffset sentAt) => CodeHash is not null && CreatedAt == Instants.Stored(sentAt);
 
+    /// <summary>True when <paramref name="code"/> is the live code, unexpired; changes nothing (no attempt counted, the code
+    /// not used). For a change that needs several codes: each is used only when all of them are right.</summary>
+    public bool Matches(string code, DateTimeOffset now) =>
+        CodeHash is not null && Salt is not null && now < ExpiresAt && CryptographicOperations.FixedTimeEquals(CodeHash, Hash(Salt, code));
+
     /// <summary>Checks <paramref name="code"/>: accepted once (the code is used up), counted when wrong, burned at the
     /// last attempt.</summary>
     public CodeCheck Check(string code, DateTimeOffset now)
@@ -122,7 +127,7 @@ public sealed class EmailSignInCode
             return CodeCheck.Invalid;
         }
 
-        if (CryptographicOperations.FixedTimeEquals(CodeHash, Hash(Salt, code)))
+        if (Matches(code, now))
         {
             CodeHash = null;
             Salt = null;

@@ -1,3 +1,4 @@
+using System.Net;
 using CampusPulse.Domain.Users;
 
 namespace CampusPulse.Api.Accounts.Email;
@@ -9,13 +10,16 @@ public enum SignInLanguage
     Ro,
 }
 
-/// <summary>What a code is for: signing in by email, reconnecting UPT to the account, or adding this address to an
-/// account. The email says which, so nobody gets a "sign-in code" they didn't ask to sign in with.</summary>
+/// <summary>What a code is for: signing in by email, reconnecting UPT to the account, adding this address to an account,
+/// making it the account's email in place of another, or (sent to the account's current address) confirming that change.
+/// The email says which, so nobody gets a "sign-in code" they didn't ask to sign in with.</summary>
 public enum CodePurpose
 {
     SignIn,
     ReconnectUpt,
     AddEmail,
+    ChangeEmail,
+    ConfirmEmailChange,
 }
 
 /// <summary>
@@ -31,14 +35,25 @@ public static class SignInEmail
     /// <c>Email__From</c> stays on campuspulse.thorsp.net (the default).</summary>
     public const string SiteUrl = "https://campuspulse.thorsp.net";
 
-    public static EmailMessage Compose(string to, string code, SignInLanguage language, CodePurpose purpose = CodePurpose.SignIn) =>
+    /// <param name="changeTo">For <see cref="CodePurpose.ConfirmEmailChange"/>: the address the account's email would
+    /// change to, shown masked.</param>
+    public static EmailMessage Compose(string to, string code, SignInLanguage language, CodePurpose purpose = CodePurpose.SignIn,
+        string? changeTo = null) =>
         language == SignInLanguage.Ro
             ? purpose switch
             {
+                CodePurpose.ConfirmEmailChange => Message(to, "Confirmă noua adresă de email a contului tău CampusPulse",
+                    "Cineva conectat la contul tău în CampusPulse, o aplicație de campus făcută de studenți, a cerut să-i schimbe adresa de "
+                    + $"email în {(changeTo is null ? "o altă adresă" : Emails.Mask(changeTo))}. Dacă ai fost tu, confirmă cu acest cod.",
+                    "Codul de confirmare:", code, RoFooter, "ro"),
                 CodePurpose.ReconnectUpt => Message(to, "Codul tău de reconectare CampusPulse",
                     "Tu (sau cineva care îți folosește adresa) ai cerut să reconectezi o metodă de conectare la contul pe care îl folosești în "
                     + "CampusPulse, o aplicație de campus făcută de studenți.",
                     "Codul tău:", code, RoFooter, "ro"),
+                CodePurpose.ChangeEmail => Message(to, "Confirmă noua ta adresă pentru CampusPulse",
+                    "Tu (sau cineva care îți folosește adresa) ai cerut ca această adresă să devină adresa de email a unui cont CampusPulse, o "
+                    + "aplicație de campus făcută de studenți.",
+                    "Codul de confirmare:", code, RoFooter, "ro"),
                 CodePurpose.AddEmail => Message(to, "Confirmă adresa ta pentru CampusPulse",
                     "Tu (sau cineva care îți folosește adresa) ai cerut să adaugi această adresă la un cont CampusPulse, o aplicație de "
                     + "campus făcută de studenți.",
@@ -49,10 +64,18 @@ public static class SignInEmail
             }
             : purpose switch
             {
+                CodePurpose.ConfirmEmailChange => Message(to, "Confirm the new email of your CampusPulse account",
+                    "Someone signed in to your account on CampusPulse, a student-made campus app, asked to change its email to "
+                    + $"{(changeTo is null ? "another address" : Emails.Mask(changeTo))}. If it was you, confirm it with this code.",
+                    "Your confirmation code:", code, EnFooter, "en"),
                 CodePurpose.ReconnectUpt => Message(to, "Your CampusPulse reconnection code",
                     "You (or someone using your address) asked to reconnect a sign-in method to the account you use with CampusPulse, a "
                     + "student-made campus app.",
                     "Your code:", code, EnFooter, "en"),
+                CodePurpose.ChangeEmail => Message(to, "Confirm your new email for CampusPulse",
+                    "You (or someone using your address) asked to make this address the email of an account on CampusPulse, a student-made "
+                    + "campus app.",
+                    "Your confirmation code:", code, EnFooter, "en"),
                 CodePurpose.AddEmail => Message(to, "Confirm your address for CampusPulse",
                     "You (or someone using your address) asked to add this address to an account on CampusPulse, a student-made campus app.",
                     "Your confirmation code:", code, EnFooter, "en"),
@@ -76,6 +99,37 @@ public static class SignInEmail
     /// 120 de minute).</summary>
     public static string RoMinutes(int n) => n == 1 ? "1 minut" : n % 100 is 0 or >= 20 ? $"{n} de minute" : $"{n} minute";
 
+    /// <summary>
+    /// The notice to an account's previous address after its email was changed (#75): where codes go now
+    /// (<paramref name="newEmail"/>, masked), and whom to tell when it wasn't the owner. A change needs only a session
+    /// and the new address, so this is how an owner learns that someone else holding their session moved the account.
+    /// No code and the same one link as the code emails.
+    /// </summary>
+    public static EmailMessage EmailChanged(string to, string newEmail, SignInLanguage language)
+    {
+        var masked = Emails.Mask(newEmail);
+        Func<string, string> what = language == SignInLanguage.Ro
+            ? address => $"Adresa de email a contului tău în CampusPulse, o aplicație de campus făcută de studenți, a fost schimbată în {address}. "
+                + "Codurile de conectare merg acum la acea adresă."
+            : address => $"The email of your account on CampusPulse, a student-made campus app, was changed to {address}. Sign-in codes now go "
+                + "to that address.";
+        var ifNotYou = language == SignInLanguage.Ro
+            ? "Dacă nu ai schimbat-o tu, răspunde la acest email și te ajutăm să-ți recuperezi contul."
+            : "If you didn't change it, reply to this email and we'll help you get your account back.";
+        return new EmailMessage(
+            to,
+            language == SignInLanguage.Ro ? "Adresa de email a contului tău CampusPulse a fost schimbată" : "Your CampusPulse email was changed",
+            $"{what(masked)}\n\n{ifNotYou}\n\nCampusPulse · {SiteUrl}\n",
+            $"""
+            <!DOCTYPE html>
+            <html lang="{(language == SignInLanguage.Ro ? "ro" : "en")}"><head><meta charset="utf-8"><title>CampusPulse</title></head><body style="font-family:sans-serif">
+            <p>{what(WebUtility.HtmlEncode(masked))}</p>
+            <p>{ifNotYou}</p>
+            <p>CampusPulse · <a href="{SiteUrl}">campuspulse.thorsp.net</a></p>
+            </body></html>
+            """);
+    }
+
     private static EmailMessage Message(string to, string subject, string why, string label, string code, string footer, string lang) => new(
         to,
         subject,
@@ -83,11 +137,16 @@ public static class SignInEmail
         $"""
         <!DOCTYPE html>
         <html lang="{lang}"><head><meta charset="utf-8"><title>CampusPulse</title></head><body style="font-family:sans-serif">
-        <p>{why}</p>
+        <p>{Escape(why)}</p>
         <p>{label}</p>
         <p style="font-size:32px;font-weight:bold;letter-spacing:6px">{code}</p>
         <p>{footer}</p>
         <p>CampusPulse · <a href="{SiteUrl}">campuspulse.thorsp.net</a></p>
         </body></html>
         """);
+
+    /// <summary>The markup characters of a text that may hold an address (an address can contain <c>&amp;</c>); the
+    /// letters stay as they are.</summary>
+    private static string Escape(string text) => text.Replace("&", "&amp;", StringComparison.Ordinal)
+        .Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
 }

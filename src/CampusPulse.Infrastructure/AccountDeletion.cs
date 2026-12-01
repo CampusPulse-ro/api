@@ -8,8 +8,9 @@ public static class AccountDeletion
     /// Deletes the account <paramref name="userId"/> and adds one to <paramref name="day"/>'s deletion count, in one
     /// transaction. Everything else the student owns goes with the row: every table that refers to <c>users</c> does
     /// so with ON DELETE CASCADE (a test fails otherwise). The email sign-in codes are per address, not per account,
-    /// so the code rows of the account's addresses (its own and its identities') are deleted here, unless another
-    /// account signs in with that address too (a UPT account whose address another account has).
+    /// so the code rows of the account's addresses (its own, its identities' and the ones it changed away from) are
+    /// deleted here, unless another account signs in with that address too (a UPT account whose address another account
+    /// has).
     /// Returns false, counting nothing, when there was no such account.
     /// Concurrent calls for the same student count once: the second DELETE waits on the first's row
     /// lock, then finds no row. The count is an atomic upsert, so deletions of different students on
@@ -22,6 +23,7 @@ public static class AccountDeletion
 
         var emails = await db.Users.Where(u => u.Id == userId && u.Email != null).Select(u => u.Email!)
             .Concat(db.UserIdentities.Where(i => i.UserId == userId && i.Email != null).Select(i => i.Email!))
+            .Concat(db.PreviousEmails.Where(p => p.UserId == userId).Select(p => p.Email))
             .ToListAsync(cancellationToken);
         var deleted = await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(cancellationToken);
         if (deleted == 0)

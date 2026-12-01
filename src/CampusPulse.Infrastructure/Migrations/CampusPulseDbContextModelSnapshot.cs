@@ -868,6 +868,30 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.ToTable("email_sign_in_codes", (string)null);
                 });
 
+            modelBuilder.Entity("CampusPulse.Domain.Users.PreviousEmail", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("email");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.HasKey("UserId", "Email")
+                        .HasName("pk_previous_emails");
+
+                    b.HasIndex("Email")
+                        .HasDatabaseName("ix_previous_emails_email");
+
+                    b.ToTable("previous_emails", (string)null);
+                });
+
             modelBuilder.Entity("CampusPulse.Domain.Users.RefreshToken", b =>
                 {
                     b.Property<string>("TokenHash")
@@ -1274,6 +1298,16 @@ namespace CampusPulse.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_timetable_slot_groups_study_groups_study_group_id");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.Users.PreviousEmail", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_previous_emails_users_user_id");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.Users.RefreshToken", b =>

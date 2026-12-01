@@ -17,6 +17,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<UnlinkedIdentity> UnlinkedIdentities => Set<UnlinkedIdentity>();
 
+    public DbSet<PreviousEmail> PreviousEmails => Set<PreviousEmail>();
+
     public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
 
     public DbSet<EmailSignInCode> EmailSignInCodes => Set<EmailSignInCode>();
@@ -140,6 +142,16 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             unlinked.Property(u => u.Subject).HasMaxLength(UserIdentity.SubjectMaxLength);
             unlinked.HasOne<User>().WithMany().HasForeignKey(u => u.UserId).OnDelete(DeleteBehavior.Cascade);
             unlinked.HasIndex(u => u.UserId);
+        });
+
+        modelBuilder.Entity<PreviousEmail>(previous =>
+        {
+            previous.ToTable("previous_emails");
+            // One row per account and address it moved away from; a sign-in looks them up by the address.
+            previous.HasKey(p => new { p.UserId, p.Email });
+            previous.Property(p => p.Email).HasMaxLength(User.EmailMaxLength);
+            previous.HasOne<User>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
+            previous.HasIndex(p => p.Email);
         });
 
         modelBuilder.Entity<EmailSignInCode>(code =>

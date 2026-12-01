@@ -4,8 +4,8 @@ namespace CampusPulse.Api.Accounts.Email;
 public sealed record EmailMessage(string To, string Subject, string Text, string Html);
 
 /// <summary>
-/// Sends the API's emails (today only sign-in codes). <see cref="ResendEmailSender"/> in production, a logging sender in
-/// Development, a capturing one in tests. Without one (<see cref="IsConfigured"/> false), sign-in by email answers 503.
+/// Sends the API's emails: the codes, and the notice to an account's old address after its email changed.
+/// <see cref="ResendEmailSender"/> in production, a logging sender in Development, a capturing one in tests. Without one (<see cref="IsConfigured"/> false), sign-in by email answers 503.
 /// </summary>
 public interface IEmailSender
 {

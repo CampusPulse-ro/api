@@ -18,6 +18,10 @@ public sealed record TokenResponse(
     bool IsNew,
     MeResponse User);
 
+/// <summary>How an email sign-in came out: the account (and whether it was made now), or, when that account's email was
+/// changed away from the address, the account (<see cref="UsesAnotherEmail"/>; no account is chosen).</summary>
+public sealed record EmailSignIn(User? User, bool Created, User? UsesAnotherEmail);
+
 /// <summary>How a UPT sign-in came out: the account (and whether it was made now), or, when the UPT account was unlinked
 /// from an account and isn't linked now, that account (<see cref="PreviouslyLinkedTo"/>; no account is chosen).</summary>
 public sealed record UptSignIn(User? User, bool Created, User? PreviouslyLinkedTo);
@@ -41,8 +45,9 @@ public static class SignIn
     /// ("if a user chose to cut it off then I see no point in trying to link it again until they decide"):
     /// <see cref="UptSignIn.PreviouslyLinkedTo"/> names that account, and the client offers to reconnect it or to make a
     /// new account;</item>
-    /// <item>an account whose verified email is the UPT account's, without a UPT account of its own (linked
-    /// automatically: both addresses are verified; only a UPT address counts, <see cref="UptClaims.VerifiedEmail"/>);</item>
+    /// <item>an account whose verified email is the UPT account's, or was until the student changed it (#75), without a
+    /// UPT account of its own (linked automatically: both addresses are verified; only a UPT address counts,
+    /// <see cref="UptClaims.VerifiedEmail"/>);</item>
     /// <item>else a new account, with the UPT address unless another account has it.</item>
     /// </list>
     /// <paramref name="createNew"/> (the student chose a new account after step 2's answer) skips steps 2 and 3; it means
@@ -82,7 +87,10 @@ public static class SignIn
                     if (previous is null && verified is { } email)
                     {
                         existing = await db.Users.FirstOrDefaultAsync(u => u.Email == email
-                            && !db.UserIdentities.Any(i => i.UserId == u.Id && i.Provider == UserIdentity.UptMicrosoft), cancellationToken);
+                                && !db.UserIdentities.Any(i => i.UserId == u.Id && i.Provider == UserIdentity.UptMicrosoft), cancellationToken)
+                            ?? await MovedFrom(db, email)
+                                .Where(u => !db.UserIdentities.Any(i => i.UserId == u.Id && i.Provider == UserIdentity.UptMicrosoft))
+                                .FirstOrDefaultAsync(cancellationToken);
                     }
                 }
 
@@ -125,6 +133,14 @@ public static class SignIn
          orderby unlinked.UnlinkedAt descending
          select user).FirstOrDefaultAsync(cancellationToken);
 
+    /// <summary>409 <c>account-uses-another-email</c>: <paramref name="account"/>'s email was changed away from the address.
+    /// <c>emailHint</c> is its email now, masked (the code proved the caller holds the old address); the client offers to
+    /// sign in with it (or with UPT, when linked).</summary>
+    public static ProblemHttpResult UsesAnotherEmail(User account) => Problems.Of(StatusCodes.Status409Conflict, "account-uses-another-email",
+        "This account signs in with another email",
+        "The CampusPulse account of this address now signs in with another email. Sign in with that one.",
+        new Dictionary<string, object?> { ["emailHint"] = Emails.Mask(account.Email ?? "") });
+
     /// <summary>409 <c>upt-previously-linked</c>: the UPT account was unlinked from <paramref name="previous"/>, so it isn't
     /// linked by itself. <c>emailHint</c> is that account's email, masked; the client offers to reconnect it
     /// (<c>/auth/microsoft/reconnect/*</c>) or to make a new account (<c>createNew</c>).</summary>
@@ -134,22 +150,42 @@ public static class SignIn
         new Dictionary<string, object?> { ["emailHint"] = Emails.Mask(previous.Email ?? "") });
 
     /// <summary>
-    /// The account of an email sign-in (the code was right), and whether it was created now: the account with that
-    /// verified email, else one whose linked UPT account has it (a UPT address only; it becomes the account's email if it
-    /// has none), else a new account.
+    /// The account of an email sign-in (the code was right), and whether it was created now. In order:
+    /// <list type="number">
+    /// <item>the account with that verified email;</item>
+    /// <item>one without an email whose linked UPT account has it (a UPT address only): it becomes the account's
+    /// email;</item>
+    /// <item>an account whose email was changed away from it (<see cref="PreviousEmail"/>, #75): nothing is signed in
+    /// or made, <see cref="EmailSignIn.UsesAnotherEmail"/> names it, as it signs in with its new email (or with UPT). So
+    /// a code to an old address never makes a second, empty account, and every code goes to the address the student
+    /// chose;</item>
+    /// <item>an account with another email whose linked UPT account has it (made with a personal email, UPT linked
+    /// later);</item>
+    /// <item>else a new account.</item>
+    /// </list>
     /// </summary>
-    public static async Task<(User User, bool Created)> EmailAsync(CampusPulseDbContext db, string email, DateTimeOffset now,
+    public static async Task<EmailSignIn> EmailAsync(CampusPulseDbContext db, string email, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
+                var uptOwners = db.Users.Where(u => db.UserIdentities.Any(i => i.UserId == u.Id && i.Email == email)).OrderBy(u => u.CreatedAt);
                 var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, cancellationToken);
                 if (user is null && Emails.IsUpt(email))
                 {
-                    user = await db.Users.Where(u => db.UserIdentities.Any(i => i.UserId == u.Id && i.Email == email))
-                        .OrderBy(u => u.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+                    user = await uptOwners.Where(u => u.Email == null).FirstOrDefaultAsync(cancellationToken);
+                }
+
+                if (user is null && await MovedFrom(db, email).FirstOrDefaultAsync(cancellationToken) is { } moved)
+                {
+                    return new EmailSignIn(null, false, moved);
+                }
+
+                if (user is null && Emails.IsUpt(email))
+                {
+                    user = await uptOwners.FirstOrDefaultAsync(cancellationToken);
                 }
 
                 if (user is not null)
@@ -157,13 +193,13 @@ public static class SignIn
                     user.VerifyEmail(email);
                     user.Seen(null, now);
                     await db.SaveChangesAsync(cancellationToken);
-                    return (user, false);
+                    return new EmailSignIn(user, false, null);
                 }
 
                 user = User.FromEmail(email, now);
                 db.Users.Add(user);
                 await db.SaveChangesAsync(cancellationToken);
-                return (user, true);
+                return new EmailSignIn(user, true, null);
             }
             catch (DbUpdateException e) when (attempt < 3 && IsUniqueViolation(e))
             {
@@ -171,6 +207,14 @@ public static class SignIn
             }
         }
     }
+
+    /// <summary>The accounts whose email was changed away from <paramref name="email"/>, the latest first.</summary>
+    private static IQueryable<User> MovedFrom(CampusPulseDbContext db, string email) =>
+        from previous in db.PreviousEmails
+        join user in db.Users on previous.UserId equals user.Id
+        where previous.Email == email
+        orderby previous.ChangedAt descending
+        select user;
 
     /// <summary>A new session for <paramref name="user"/>: a refresh token family started by <paramref name="method"/>,
     /// and its first access token.</summary>
