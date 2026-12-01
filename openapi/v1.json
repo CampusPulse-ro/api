@@ -1281,7 +1281,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EmailStartResponse"
+                  "$ref": "#/components/schemas/ChangeEmailStartResponse"
                 }
               }
             }
@@ -2564,6 +2564,27 @@
           }
         }
       },
+      "ChangeEmailStartResponse": {
+        "required": [
+          "expiresInSeconds",
+          "resendAfterSeconds",
+          "currentCodeRequired"
+        ],
+        "type": "object",
+        "properties": {
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "resendAfterSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currentCodeRequired": {
+            "type": "boolean"
+          }
+        }
+      },
       "ChangeEmailVerifyRequest": {
         "required": [
           "email",
@@ -2576,6 +2597,12 @@
           },
           "code": {
             "type": "string"
+          },
+          "currentCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "language": {
             "$ref": "#/components/schemas/SignInLanguage"

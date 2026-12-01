@@ -307,6 +307,41 @@ public sealed class LinkRaceTests(PostgresAppFactory factory) : IClassFixture<Po
         Assert.Single(app.Email.Sent, m => m.To == upt);
     }
 
+    /// <summary>The double tap on an account without UPT, whose change needs a code from each address: the first request
+    /// holds both code rows until it has made the change; the second waits, then finds it made: 200 for both, one
+    /// notice.</summary>
+    [PostgresFact]
+    public async Task Changing_the_email_with_two_codes_twice_at_once_is_a_200_for_both()
+    {
+        var hold = new HoldAfterCodeUse();
+        using var app = new AccountsApp(factory, services: s => s.ConfigureDbContext<CampusPulseDbContext>(o => o.AddInterceptors(hold)));
+        var current = AccountsApp.NewEmail();
+        var account = await app.SignInByEmail(current);
+        var email = AccountsApp.NewEmail();
+        var started = await app.Post("/me/email/change/start", new { email }, account.AccessToken);
+        Assert.True(JsonDocument.Parse(await started.Content.ReadAsStringAsync()).RootElement.GetProperty("currentCodeRequired").GetBoolean());
+        var (code, currentCode) = (app.Email.CodeFor(email), app.Email.CodeFor(current));
+        hold.Arm();
+
+        var first = app.Post("/me/email/change/verify", new { email, code, currentCode }, account.AccessToken);
+        await hold.Held.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = app.Post("/me/email/change/verify", new { email, code, currentCode }, account.AccessToken);
+        await hold.SecondReader.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var waited = await SomeoneWaitsOnALockAsync();
+        hold.Release.SetResult();
+        var answers = await Task.WhenAll(first, second);
+
+        Assert.True(waited, "the second request should wait for the codes the first one holds");
+        foreach (var answer in answers)
+        {
+            var body = await answer.Content.ReadAsStringAsync();
+            Assert.True(answer.StatusCode == HttpStatusCode.OK, $"{(int)answer.StatusCode} {body}");
+            Assert.Equal(email, JsonDocument.Parse(body).RootElement.GetProperty("email").GetString());
+        }
+
+        Assert.Single(app.Email.Sent, m => m.To == current && m.Subject == "Your CampusPulse email was changed");
+    }
+
     /// <summary>Two changes to different addresses at once run one after the other on the account's row: the one held
     /// before locking it finds the other's address as the account's, replaces it, and tells that address, not the one
     /// it read before (#75).</summary>

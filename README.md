@@ -91,8 +91,8 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
 | `DELETE /me/identities/upt-microsoft` | bearer | → **204**, also when none is linked. **409** `last-sign-in-method` when the account has no verified email (add one first, below). The unlink is remembered: see [UPT unlinked](#upt-unlinked-from-an-account) |
 | `POST /me/email/start` | bearer | `{ "email": "ana@example.com", "language": "en" }` (`language` optional): an account without a verified email adds one → **202** like `/auth/email/start` (and its per-network limit). **400** `invalid-email`, **409** `email-already-verified` (it has one: change it below), **409** `email-in-use` (another account has it), **429** `too-many-codes`, **503** `email-unavailable` |
 | `POST /me/email/verify` | bearer | `{ "email": "ana@example.com", "code": "123456" }` → **200** `Me` with the email (also when it was added already: a retry). **400** `invalid-code` / `code-burned`, and the refusals of the start |
-| `POST /me/email/change/start` | bearer | `{ "email": "ana.pop@gmail.com", "language": "en" }` (`language` optional): an account with a verified email replaces it (see [Changing the email](#changing-the-email)); the code goes **to the new address** → **202** like `/auth/email/start` (and its per-network limit). **400** `invalid-email`, **409** `no-email` (add one above), **409** `email-unchanged` (it is the account's address already; nothing sent), **409** `email-in-use`, **429** `too-many-codes`, **503** `email-unavailable` |
-| `POST /me/email/change/verify` | bearer | `{ "email": "ana.pop@gmail.com", "code": "123456", "language": "en" }` (`language` optional: the notice's) → **200** `Me` with the new email (also when it is the account's address already: a retry). A notice goes to the old address. **400** `invalid-code` / `code-burned`, and the refusals of the start except `email-unchanged` |
+| `POST /me/email/change/start` | bearer | `{ "email": "ana.pop@gmail.com", "language": "en" }` (`language` optional): an account with a verified email replaces it (see [Changing the email](#changing-the-email)). A code goes **to the new address**, and, when the account has **no UPT linked**, one to its **current** address too → **202** `{ "expiresInSeconds": 600, "resendAfterSeconds": 60, "currentCodeRequired": true }` (and the per-network limit of `/auth/email/start`). **400** `invalid-email`, **409** `no-email` (add one above), **409** `email-unchanged` (it is the account's address already; nothing sent), **409** `email-in-use`, **429** `too-many-codes`, **503** `email-unavailable` (for either address) |
+| `POST /me/email/change/verify` | bearer | `{ "email": "ana.pop@gmail.com", "code": "123456", "currentCode": "654321", "language": "en" }` (`currentCode` only when the start said `currentCodeRequired`; `language` optional: the notice's) → **200** `Me` with the new email (also when it is the account's address already: a retry). A notice goes to the old address. **400** `current-code-required`; a wrong code: **400** `invalid-code` / `code-burned` (the new address's) or `invalid-current-code` / `current-code-burned`, the type naming the first wrong one and `"wrongCodes": ["code", "currentCode"]` listing every wrong one (a right one stays usable); **409** `email-changed` (the account's email changed since the codes were sent: start again); and the refusals of the start except `email-unchanged` |
 | `GET /me/deadlines?from=&to=` | bearer | → **200** `[Deadline]` by `dueAt`; `from`/`to` optional instants, both included |
 | `POST /me/deadlines` | bearer | `{ "title": "Lab 3 report", "course": "MSA", "dueAt": "2026-11-30T21:59:00Z", "notes": "PDF" }` (`course`, `notes` optional; `title`, `dueAt` required) → **201** `Deadline`. **400** `invalid-deadline` (title 1-200, course ≤ 200, notes ≤ 2000, `dueAt` from 2000 to before 2100), **400** `invalid-request` without `dueAt`, **409** `deadline-limit` (500 per student) |
 | `PATCH /me/deadlines/{id}` | bearer | any of `{ "title", "course", "dueAt", "notes", "done" }`; a missing field is unchanged; `title`, `dueAt` and `done` can't be null (**400** `invalid-deadline` / `invalid-request`); a null `course`/`notes` is unchanged and `""` clears it → **200** `Deadline`; **404** for an id that isn't the student's |
@@ -145,7 +145,7 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
   with a new access token. So a family never has two live tokens, and every answer a client may keep holds the live one.
   Clients still refresh one request at a time: a retry after that minute, or after the new token was used, signs the
   device out.
-- Logged as counts only (`Email code sent (SignIn)`, with `ReconnectUpt`, `AddEmail` or `ChangeEmail` for the other flows, `Signed in with UPT (new account: True)`, `A refresh token was used
+- Logged as counts only (`Email code sent (SignIn)`, with `ReconnectUpt`, `AddEmail`, `ChangeEmail` or `ConfirmEmailChange` for the other flows, `Signed in with UPT (new account: True)`, `A refresh token was used
   again: its session was revoked`): never a code, a token or an address. An hourly job deletes expired refresh tokens
   and an address's code row a day after its last code.
 - **Unconfigured:** without `Auth__SigningKey` (outside Development, where a key per process is made up) no session is
@@ -164,6 +164,15 @@ there from then on.
    settings any time.
 2. `POST /me/email/change/start { email, language }` sends a code **to the new address**;
    `POST /me/email/change/verify { email, code, language }` makes it the account's email and answers `Me`.
+   - **Without UPT linked, the current address confirms too** (`currentCodeRequired: true` in the 202): it gets a code
+     ("Someone signed in to your account … asked to change its email to n***@gmail.com"), and verify needs it as
+     `currentCode`. Without UPT there is no way back into an account whose email someone else moved: email sign-in to
+     the old address answers `account-uses-another-email`. With UPT linked the owner gets back in through UPT, so the
+     new address's code is enough. That is the case this feature exists for: a UPT current address, whose codes land in
+     Junk. An account made by email with its UPT address and no UPT link gets that code in Junk too; linking UPT first
+     avoids it.
+   - The codes are used only when all of them are right. A wrong one counts its own attempt (5 burn it) and leaves the
+     right one usable, so a typo in one field costs nothing in the other.
 3. Then email sign-in, reconnecting UPT and every other code use the new address. UPT stays linked: "Continue with
    UPT" still signs in, and never brings the UPT address back.
 4. **The old address is remembered** (`previous_emails`) so it never leads to a second, empty account. An email code to
@@ -177,9 +186,10 @@ there from then on.
    It is best effort: when it can't be sent, the change stands (`The email-changed notice to the old address wasn't
    sent`).
 
-Race-safe like adding one: the code's use and the change commit in one transaction with the account's row locked, so a
-double tap's second request finds the change made (200), and two changes at once run one after the other (the second
-replaces the first's address and notifies it).
+Race-safe like adding one: the codes' use and the change commit in one transaction with the code rows (locked in
+address order) and the account's row locked, so a double tap's second request finds the change made (200), and two
+changes at once run one after the other (the second replaces the first's address and notifies it). Other sessions stay
+signed in.
 
 ### UPT unlinked from an account
 
@@ -233,7 +243,8 @@ clients don't send the student back to sign in) and `/auth/microsoft` answers 50
   `DELETE`, after a confirmation; the server refuses unlinking the last sign-in method (`last-sign-in-method`): offer
   "add an email" (`/me/email/start` → code → `/me/email/verify`) first.
 - **Offer a personal email** when `user.emailIsUpt` (see [Changing the email](#changing-the-email)):
-  `/me/email/change/start` → code from the new address → `/me/email/change/verify`. Say that the old address won't
+  `/me/email/change/start` → code from the new address (and, when `currentCodeRequired`, a second field for the code
+  sent to the current address) → `/me/email/change/verify`; mark the field(s) in `wrongCodes` on a 400. Say that the old address won't
   get codes any more. On `account-uses-another-email` at email sign-in, say the account signs in with `emailHint` now
   (or with UPT).
 - **`upt-previously-linked`** from "Continue with UPT": show the two choices below with `emailHint`.
