@@ -17,7 +17,8 @@ public sealed record ProblemSchemaMetadata(int Status, string Schema);
 /// one);</item>
 /// <item>a schema per set of extension fields, on the responses that carry them (<see cref="ProducesProblemWith"/>);</item>
 /// <item>the 400 <c>invalid-request</c> and 413 <c>body-too-large</c> that any operation with a body (or, for the 400, a
-/// query parameter) can get, and <c>Retry-After</c> on every 429.</item>
+/// query parameter) can get; the 500 (an unexpected error) and 504 (the request timeout, every endpoint's) any can get;
+/// and <c>Retry-After</c> on every 429.</item>
 /// </list>
 /// Documentation only: no response changes.
 /// </summary>
@@ -51,6 +52,9 @@ public static class OpenApiProblems
             {
                 responses.TryAdd("400", ProblemResponse(400, context.Document));
             }
+
+            responses.TryAdd("500", ProblemResponse(500, context.Document));
+            responses.TryAdd("504", ProblemResponse(504, context.Document));
 
             foreach (var documented in context.Description.ActionDescriptor.EndpointMetadata.OfType<ProblemSchemaMetadata>())
             {
@@ -106,10 +110,13 @@ public static class OpenApiProblems
                     ["status"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32", Description = "The HTTP status." },
                     ["detail"] = Text("More about it, for people, when there is more to say."),
                     ["instance"] = Text("Not used."),
-                    ["requestId"] = Text("The request's X-Request-Id: every log line of the request carries it. Put it in an error report."),
-                    ["traceId"] = Text("The W3C trace id, for tracing tools."),
+                    ["requestId"] = Text("The request's X-Request-Id: every log line of the request carries it. Put it in an error report. "
+                        + "There whenever the request accepts JSON (any app does: fetch sends Accept: */*)."),
+                    ["traceId"] = Text("The W3C trace id, for tracing tools. There when requestId is."),
                 },
-                Required = new HashSet<string> { "type", "title", "status", "requestId", "traceId" },
+                // requestId and traceId are added by the problem writer, which steps aside for a request that doesn't
+                // accept JSON: then ASP.NET writes the body without them.
+                Required = new HashSet<string> { "type", "title", "status" },
             };
             schemas[EmailHintProblem] = Extended(document, "upt-previously-linked: the account the UPT account was unlinked from.",
                 new Dictionary<string, IOpenApiSchema> { ["emailHint"] = EmailHint() }, ["emailHint"]);

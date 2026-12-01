@@ -349,15 +349,17 @@ clients follow `main`.
 - **`ProblemType`**: an enum of every `type` the API sends, each described: our stable slugs (`invalid-code`,
   `upt-previously-linked`, …), and the RFC 9110 links ASP.NET writes for a problem without a type of its own (a 404
   "No such deadline", a 500). Switch on `type`; the title and detail are for people. The list is `ProblemTypes.cs`.
-- **`ProblemDetails`**: what every error body has: `type`, `title`, `status`, `requestId` (put it in error reports: every
-  log line of the request has it), `traceId`; and `detail` when there is more to say.
+- **`ProblemDetails`**: what every error body has: `type`, `title`, `status`; `detail` when there is more to say; and
+  `requestId` (put it in error reports: every log line of the request has it) and `traceId` whenever the request accepts
+  JSON (any app does).
 - **Extension fields** have their own schemas, built on `ProblemDetails` and referenced by exactly the responses that send
   them:
   - `EmailHintProblem` (`emailHint`): the 409 of `POST /auth/microsoft` and `POST /me`;
   - `AccountUsesAnotherEmailProblem` (`emailHint`, `uptLinked`): the 409 of `POST /auth/email/verify`;
   - `WrongCodesProblem` (`wrongCodes`, items `WrongCode`): the 400 of `POST /me/email/change/verify`.
 - Every 429 documents its **`Retry-After`** header (seconds). Every operation with a body lists the **400**
-  `invalid-request` and **413** `body-too-large`, and one with query parameters the 400.
+  `invalid-request` and **413** `body-too-large`, one with query parameters the 400, and every one the **500** (an
+  unexpected error) and **504** (the request timeout).
 
 When you write a problem:
 - Give it a type with `Problems.Of(status, "slug", …)` and add the slug to `ProblemTypes.cs`. `ProblemTypesTests` reads
