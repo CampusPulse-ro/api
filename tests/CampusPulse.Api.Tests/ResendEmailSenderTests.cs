@@ -123,6 +123,48 @@ public sealed class EmailSetupTests
         Assert.IsType(expected, sender);
         Assert.Equal(expected == typeof(LoggingEmailSender), sender.IsConfigured);
     }
+    [Theory]
+    [InlineData("campuspulse@thorsp.net", true)]
+    [InlineData(" campuspulse@thorsp.net ", true)]
+    [InlineData("campuspulse@thorsp", false)]
+    [InlineData("campuspulse@thorsp.", false)]
+    [InlineData("campuspulse.thorsp.net", false)]
+    [InlineData("CampusPulse <campuspulse@thorsp.net>", false)]
+    [InlineData("a@thorsp.net, b@thorsp.net", false)]
+    public void A_reply_to_must_be_one_plain_address(string value, bool valid) =>
+        Assert.Equal(valid, EmailSetup.IsOneAddress(value));
+
+    /// <summary>Resend refuses an email with a Reply-To it can't parse, so a typo would make every code email fail while
+    /// the API looked healthy: it stops the start instead.</summary>
+    [Fact]
+    public void A_bad_reply_to_stops_the_start()
+    {
+        using var factory = new CampusPulseAppFactory();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseSetting("Email:ReplyTo", "campuspulse@thorsp"));
+
+        var e = Record.Exception(() => app.Services);
+
+        Assert.NotNull(e);
+        var chain = new List<Exception>();
+        for (var x = e; x is not null; x = x.InnerException)
+        {
+            chain.Add(x);
+        }
+
+        Assert.Contains(chain, x => x is OptionsValidationException && x.Message.Contains("Email:ReplyTo", StringComparison.Ordinal));
+    }
+
+    /// <summary>The README's "empty: none" holds: an empty setting replaces the default rather than being skipped.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("replies@campuspulse.example")]
+    public void An_empty_or_plain_reply_to_starts_and_is_used(string value)
+    {
+        using var factory = new CampusPulseAppFactory();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseSetting("Email:ReplyTo", value));
+
+        Assert.Equal(value, app.Services.GetRequiredService<IOptions<EmailOptions>>().Value.ReplyTo ?? "");
+    }
 }
 
 /// <summary>What every code email says and doesn't (#73: Outlook at UPT filed them as phishing).</summary>
@@ -169,5 +211,28 @@ public sealed class SignInEmailTests
         Assert.Equal(subjects.Count, subjects.Distinct().Count());
         Assert.Contains("Your CampusPulse sign-in code", subjects);
         Assert.Contains("Codul tău de conectare CampusPulse", subjects);
+    }
+    /// <summary>The email states the code's real lifetime, the one the API answers as <c>expiresInSeconds</c>.</summary>
+    [Fact]
+    public void The_expiry_comes_from_the_code_lifetime()
+    {
+        var minutes = (int)CampusPulse.Domain.Users.EmailSignInCode.Lifetime.TotalMinutes;
+
+        Assert.Contains($"It expires in {SignInEmail.EnMinutes(minutes)}.", SignInEmail.Compose("a@b.example", "482913", SignInLanguage.En).Text);
+        Assert.Contains($"Codul expiră în {SignInEmail.RoMinutes(minutes)}.", SignInEmail.Compose("a@b.example", "482913", SignInLanguage.Ro).Text);
+    }
+
+    [Theory]
+    [InlineData(1, "1 minute", "1 minut")]
+    [InlineData(10, "10 minutes", "10 minute")]
+    [InlineData(19, "19 minutes", "19 minute")]
+    [InlineData(20, "20 minutes", "20 de minute")]
+    [InlineData(100, "100 minutes", "100 de minute")]
+    [InlineData(101, "101 minutes", "101 minute")]
+    [InlineData(120, "120 minutes", "120 de minute")]
+    public void Minutes_read_right_in_both_languages(int n, string en, string ro)
+    {
+        Assert.Equal(en, SignInEmail.EnMinutes(n));
+        Assert.Equal(ro, SignInEmail.RoMinutes(n));
     }
 }

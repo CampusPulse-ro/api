@@ -1,3 +1,5 @@
+using CampusPulse.Domain.Users;
+
 namespace CampusPulse.Api.Accounts.Email;
 
 /// <summary>The language of the sign-in email: the app's.</summary>
@@ -19,13 +21,14 @@ public enum CodePurpose
 /// <summary>
 /// The code email, written not to look like phishing (#73: Outlook at UPT filed it as Junk, <c>CAT:PHISH</c>, though SPF,
 /// DKIM and DMARC passed): no code in the subject, one plain line on who sends it and why, never the recipient's
-/// organisation named ("your UPT account" from outside UPT reads as impersonation), the code large, that it expires in 10
-/// minutes, to ignore it when it wasn't asked for, and one link, to the app's own site on the sender's domain. Plain text
-/// and the same in simple HTML.
+/// organisation named ("your UPT account" from outside UPT reads as impersonation), the code large, when it expires
+/// (<see cref="EmailSignInCode.Lifetime"/>), to ignore it when it wasn't asked for, and one link, to the app's own site
+/// on the sender's domain. Plain text and the same in simple HTML.
 /// </summary>
 public static class SignInEmail
 {
-    /// <summary>The app's site: the only link in the email, on the sender's own domain.</summary>
+    /// <summary>The app's site: the only link in the email. Fixed, so it is on the sender's domain only while
+    /// <c>Email__From</c> stays on campuspulse.thorsp.net (the default).</summary>
     public const string SiteUrl = "https://campuspulse.thorsp.net";
 
     public static EmailMessage Compose(string to, string code, SignInLanguage language, CodePurpose purpose = CodePurpose.SignIn) =>
@@ -58,9 +61,20 @@ public static class SignInEmail
                     "Your sign-in code:", code, EnFooter, "en"),
             };
 
-    private const string EnFooter = "It expires in 10 minutes. If it wasn't you, ignore this email: nothing happens without the code.";
+    private static readonly string EnFooter =
+        $"It expires in {EnMinutes(Minutes)}. If it wasn't you, ignore this email: nothing happens without the code.";
 
-    private const string RoFooter = "Codul expiră în 10 minute. Dacă nu ai fost tu, ignoră acest email: fără cod nu se întâmplă nimic.";
+    private static readonly string RoFooter =
+        $"Codul expiră în {RoMinutes(Minutes)}. Dacă nu ai fost tu, ignoră acest email: fără cod nu se întâmplă nimic.";
+
+    /// <summary>The code's lifetime in whole minutes, from the code itself, so the email can't promise another one.</summary>
+    private static int Minutes => (int)EmailSignInCode.Lifetime.TotalMinutes;
+
+    public static string EnMinutes(int n) => n == 1 ? "1 minute" : $"{n} minutes";
+
+    /// <summary>Romanian puts "de" before the noun when the last two digits are 00 or 20–99 (20 de minute, 101 minute,
+    /// 120 de minute).</summary>
+    public static string RoMinutes(int n) => n == 1 ? "1 minut" : n % 100 is 0 or >= 20 ? $"{n} de minute" : $"{n} minute";
 
     private static EmailMessage Message(string to, string subject, string why, string label, string code, string footer, string lang) => new(
         to,

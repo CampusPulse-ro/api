@@ -34,8 +34,8 @@ Environment variables only:
 | `Auth__ClientId` | the app registration's client id (one registration for web, mobile and the API) |
 | `Auth__SigningKey` | the key our own tokens are signed with (HS256): base64 of at least 32 random bytes (`openssl rand -base64 32`), one per environment, a secret. Unset: no sessions are issued (`/auth/*` answers 503; see [Sign-in](#sign-in)), except in Development, where each start makes one up. Not base64 or too short: the start fails. Changing it signs every access token out (refresh tokens keep working) |
 | `Email__ResendApiKey` | the [Resend](https://resend.com) API key sign-in codes are sent with (see [Email sender](#email-sender)), a secret. Unset: email sign-in answers 503, except in Development (codes go to the log) |
-| `Email__From` | the sender, default `CampusPulse <no-reply@campuspulse.thorsp.net>`; its domain must be verified at Resend |
-| `Email__ReplyTo` | the Reply-To of every email, default `campuspulse@thorsp.net` (a real address, forwarded by Cloudflare Email Routing); empty: none |
+| `Email__From` | the sender, default `CampusPulse <no-reply@campuspulse.thorsp.net>`; its domain must be verified at Resend. Keep it on campuspulse.thorsp.net: the email's one link goes there, and a link off the sender's domain is a phishing signal (#73) |
+| `Email__ReplyTo` | the Reply-To of every email, default `campuspulse@thorsp.net` (a real address, forwarded by Cloudflare Email Routing); empty: none. Must be one plain address: anything else stops the API at startup, since Resend would refuse every email |
 | `HTTPS_PROXY`, `NO_PROXY` | on the Pi, the egress proxy the API reaches Microsoft, Expo and Resend through (see Sign-in, Push notifications, Email sender) |
 | `Push__Expo__AccessToken` | optional: an Expo access token, sent as `Authorization: Bearer` to Expo's push API. Needed only once "enhanced security for push notifications" is turned on for the Expo project |
 | `Reminders__Enabled` | `false` stops sending class reminders (see [Class reminders](#class-reminders)); default `true`. The tests turn it off |
@@ -490,7 +490,7 @@ passed):
 - **no code in the subject**: "Your CampusPulse sign-in code" / "Codul tău de conectare CampusPulse" (reconnect and
   add-email have their own code-free subjects);
 - **one plain line on who sends it and why**: "You (or someone using your address) asked to sign in to CampusPulse, a
-  student-made campus app.", then the code, that it expires in 10 minutes, and to ignore it if it wasn't you;
+  student-made campus app.", then the code, when it expires (from the code's lifetime), and to ignore it if it wasn't you;
 - **never the recipient's organisation**: no "your UPT account" (mail from outside UPT naming UPT reads as
   impersonation); the reconnect email speaks of "the account you use with CampusPulse";
 - **one link**, to https://campuspulse.thorsp.net, on the sender's own domain;
