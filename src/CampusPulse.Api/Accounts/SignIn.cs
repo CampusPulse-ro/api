@@ -138,14 +138,21 @@ public static class SignIn
     /// has a UPT account linked, so the client offers "or Continue with UPT" too (#77), else only the email.</summary>
     public static async Task<ProblemHttpResult> UsesAnotherEmailAsync(CampusPulseDbContext db, User account, CancellationToken cancellationToken)
     {
-        var uptLinked = account.EntraObjectId is not null
-            || await db.UserIdentities.AnyAsync(i => i.UserId == account.Id && i.Provider == UserIdentity.UptMicrosoft, cancellationToken);
+        var uptLinked = await HasUptAsync(db, account, cancellationToken);
         return Problems.Of(StatusCodes.Status409Conflict, "account-uses-another-email", "This account signs in with another email",
             uptLinked
                 ? "The CampusPulse account of this address now signs in with another email, or with UPT."
                 : "The CampusPulse account of this address now signs in with another email. Sign in with that one.",
             new Dictionary<string, object?> { ["emailHint"] = Emails.Mask(account.Email ?? ""), ["uptLinked"] = uptLinked });
     }
+
+    /// <summary>True when <paramref name="user"/> has a UPT account linked: an identity, or the previous release's
+    /// <c>entra_object_id</c> (a UPT sign-in reaches the account either way). The one definition of "UPT linked", as
+    /// <c>uptLinked</c> in <c>Me</c> and in the 409 above, and for whether an email change needs the current address's
+    /// code.</summary>
+    public static async Task<bool> HasUptAsync(CampusPulseDbContext db, User user, CancellationToken cancellationToken) =>
+        user.EntraObjectId is not null
+        || await db.UserIdentities.AnyAsync(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft, cancellationToken);
 
     /// <summary>409 <c>upt-previously-linked</c>: the UPT account was unlinked from <paramref name="previous"/>, so it isn't
     /// linked by itself. <c>emailHint</c> is that account's email, masked; the client offers to reconnect it

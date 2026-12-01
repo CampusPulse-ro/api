@@ -145,8 +145,10 @@ internal static partial class EmailCodes
     /// when every code is right, all are used up (each <see cref="CodeCheck.Accepted"/>); otherwise only the wrong ones
     /// are checked (their attempts count, the 5th burns them), and the right ones are left unused, reported
     /// <see cref="CodeCheck.Accepted"/>, so a typo in one doesn't cost the other. The caller commits either way.
+    /// <c>Expired</c>: a refused code that had no live code to match (expired, used up, or none sent), so only a new one
+    /// helps, as for a burned one (#77).
     /// </summary>
-    internal static async Task<IReadOnlyList<CodeCheck>> CheckAllAsync(CampusPulseDbContext db,
+    internal static async Task<IReadOnlyList<(CodeCheck Check, bool Expired)>> CheckAllAsync(CampusPulseDbContext db,
         IReadOnlyList<(string Email, string? Code, CodePurpose Purpose)> codes, DateTimeOffset now, ILogger logger,
         CancellationToken cancellationToken)
     {
@@ -158,6 +160,7 @@ internal static partial class EmailCodes
 
         var typed = codes.Select(c => (c.Email, Code: EmailSignInCode.Clean(c.Code), c.Purpose)).ToList();
         var right = typed.Select(c => rows[c.Email]?.Matches(c.Code, now) == true).ToList();
+        var live = typed.Select(c => rows[c.Email]?.IsLive(now) == true).ToList();
         var allRight = right.All(r => r);
         var checks = typed.Select((c, i) => allRight || !right[i] ? rows[c.Email]?.Check(c.Code, now) ?? CodeCheck.Invalid : CodeCheck.Accepted)
             .ToList();
@@ -170,7 +173,7 @@ internal static partial class EmailCodes
             }
         }
 
-        return checks;
+        return [.. checks.Select((check, i) => (check, check == CodeCheck.Invalid && !live[i]))];
     }
 
     internal static ProblemHttpResult InvalidEmail() => Problems.Of(StatusCodes.Status400BadRequest, "invalid-email",

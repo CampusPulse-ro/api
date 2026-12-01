@@ -45,15 +45,16 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
 
     private static string Wrong(string code) => code == "000000" ? "111111" : "000000";
 
-    /// <summary>The status, type and <c>wrongCodes</c> of a refused verify, the latter as <c>field</c> or
-    /// <c>field(burned)</c>, comma-joined.</summary>
+    /// <summary>The status, type and <c>wrongCodes</c> of a refused verify, the latter as <c>field</c>,
+    /// <c>field(burned)</c> or <c>field(expired)</c>, comma-joined.</summary>
     private static async Task<(HttpStatusCode Status, string? Type, string WrongCodes)> Refusal(HttpResponseMessage response)
     {
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         return (response.StatusCode, body.GetProperty("type").GetString(),
             body.TryGetProperty("wrongCodes", out var wrong)
                 ? string.Join(",", wrong.EnumerateArray().Select(w =>
-                    w.GetProperty("field").GetString() + (w.GetProperty("burned").GetBoolean() ? "(burned)" : "")))
+                    w.GetProperty("field").GetString()
+                    + (w.GetProperty("burned").GetBoolean() ? "(burned)" : "") + (w.GetProperty("expired").GetBoolean() ? "(expired)" : "")))
                 : "");
     }
 
@@ -143,6 +144,39 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
 
         Assert.Equal((HttpStatusCode.BadRequest, "invalid-code", "code,currentCode"), await Refusal(wrong));
         Assert.Equal(current, (await Body(await app.Send(HttpMethod.Get, "/me", bearer: account.AccessToken))).GetProperty("email").GetString());
+    }
+
+    /// <summary>A burned code from the new address is named as such, next to a right or a mistyped current code.</summary>
+    [PostgresFact]
+    public async Task Five_wrong_new_codes_burn_it()
+    {
+        using var app = new AccountsApp(factory);
+        var (account, _, next, code, currentCode) = await StartedWithoutUpt(app);
+        for (var i = 0; i < EmailSignInCode.MaxAttempts; i++)
+        {
+            await app.Post("/me/email/change/verify", new { email = next, code = Wrong(code), currentCode }, account.AccessToken);
+        }
+
+        var withTheRightCurrentCode = await app.Post("/me/email/change/verify", new { email = next, code, currentCode }, account.AccessToken);
+        var withAWrongCurrentCode = await app.Post("/me/email/change/verify", new { email = next, code, currentCode = Wrong(currentCode) },
+            account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "code-burned", "code(burned)"), await Refusal(withTheRightCurrentCode));
+        Assert.Equal((HttpStatusCode.BadRequest, "code-burned", "code(burned),currentCode"), await Refusal(withAWrongCurrentCode));
+    }
+
+    /// <summary>Codes typed right after they expired: neither can work any more, so <c>wrongCodes</c> says expired (send
+    /// new codes), not just wrong (#77).</summary>
+    [PostgresFact]
+    public async Task Expired_codes_say_so()
+    {
+        using var app = new AccountsApp(factory);
+        var (account, _, next, code, currentCode) = await StartedWithoutUpt(app);
+        app.Clock.Advance(EmailSignInCode.Lifetime + TimeSpan.FromSeconds(1)); // the access token lives 15 minutes, the codes 10
+
+        var late = await app.Post("/me/email/change/verify", new { email = next, code, currentCode }, account.AccessToken);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid-code", "code(expired),currentCode(expired)"), await Refusal(late));
     }
 
     /// <summary>The current address's code burns like any code: the 5th wrong try says so, and only new codes help.

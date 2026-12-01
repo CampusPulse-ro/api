@@ -19,9 +19,10 @@ public sealed record AddEmailStartRequest(string Email, SignInLanguage Language 
 public sealed record ChangeEmailVerifyRequest(string Email, string Code, string? CurrentCode = null, SignInLanguage Language = SignInLanguage.En);
 
 /// <summary>One wrong code in a refused <c>POST /me/email/change/verify</c> (<c>wrongCodes</c>): its request field
-/// (<c>code</c> or <c>currentCode</c>), and whether it is <see cref="Burned"/> (5 wrong tries: only new codes help, so the
-/// app offers to send them) rather than just wrong (type it again).</summary>
-public sealed record WrongCode(string Field, bool Burned);
+/// (<c>code</c> or <c>currentCode</c>), whether it is <see cref="Burned"/> (5 wrong tries) or <see cref="Expired"/> (no
+/// code to match any more: it expired, was used, or none was sent). Either way only new codes help, so the app offers to
+/// send them; when both are false it was mistyped: type it again.</summary>
+public sealed record WrongCode(string Field, bool Burned, bool Expired);
 
 /// <summary>Body of <c>POST /me/email/change/start</c>'s 202: the codes' lifetime, when another may be asked for, and
 /// <see cref="CurrentCodeRequired"/>: a code went to the account's current address too, and verify needs it
@@ -204,7 +205,7 @@ public static partial class AccountEmailEndpoints
 
         var email = Emails.Normalize(request.Email);
         var logger = loggers.CreateLogger(AuthEndpoints.LogCategory);
-        var currentRequired = !await HasUptAsync(db, user, cancellationToken);
+        var currentRequired = !await SignIn.HasUptAsync(db, user, cancellationToken);
         if (currentRequired && await EmailCodes.SendAsync(db, sender, user.Email!, request.Language, CodePurpose.ConfirmEmailChange, email,
                 time, context, logger, cancellationToken) is { } currentNotSent)
         {
@@ -218,12 +219,6 @@ public static partial class AccountEmailEndpoints
                 new ChangeEmailStartResponse(EmailCodes.Started.ExpiresInSeconds, EmailCodes.Started.ResendAfterSeconds, currentRequired));
     }
 
-    /// <summary>True when a UPT account is linked: an identity, or the previous release's <c>entra_object_id</c> (a UPT
-    /// sign-in reaches the account either way).</summary>
-    private static async Task<bool> HasUptAsync(CampusPulseDbContext db, User user, CancellationToken cancellationToken) =>
-        user.EntraObjectId is not null
-        || await db.UserIdentities.AnyAsync(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft, cancellationToken);
-
     /// <summary>
     /// Makes the address the account's email with the code emailed to it (and, without UPT linked, the one emailed to the
     /// current address), and answers the account (200 <see cref="MeResponse"/>; also when it is the account's address
@@ -233,8 +228,8 @@ public static partial class AccountEmailEndpoints
     /// (<see cref="SignInEmail.EmailChanged"/>): when it can't be sent, the change stands.
     /// <para>400 <c>current-code-required</c> without <c>currentCode</c> when it is needed. A wrong code is a 400 naming
     /// the first wrong one, <c>invalid-code</c> / <c>code-burned</c> (the new address's) or <c>invalid-current-code</c> /
-    /// <c>current-code-burned</c>, with <c>wrongCodes</c> giving every wrong one's field and whether it is burned
-    /// (<see cref="WrongCode"/>); a
+    /// <c>current-code-burned</c>, with <c>wrongCodes</c> giving every wrong one's field and whether it is burned or
+    /// expired (<see cref="WrongCode"/>); a
     /// right one stays usable. 409 <c>email-changed</c> when the account's email changed since the current code was
     /// sent. And the refusals of <see cref="StartChange"/>.</para>
     /// </summary>
@@ -260,7 +255,7 @@ public static partial class AccountEmailEndpoints
 
         var email = Emails.Normalize(request.Email);
         var current = user.Email!; // ChangeRefusalAsync: the account has one
-        var currentRequired = !await HasUptAsync(db, user, cancellationToken);
+        var currentRequired = !await SignIn.HasUptAsync(db, user, cancellationToken);
         if (currentRequired && string.IsNullOrWhiteSpace(request.CurrentCode))
         {
             return CurrentCodeRequired();
@@ -278,7 +273,7 @@ public static partial class AccountEmailEndpoints
             }
 
             var checks = await EmailCodes.CheckAllAsync(db, codes, time.GetUtcNow(), logger, cancellationToken);
-            if (checks.Any(c => c != CodeCheck.Accepted))
+            if (checks.Any(c => c.Check != CodeCheck.Accepted))
             {
                 await transaction.CommitAsync(cancellationToken); // the attempts count
                 db.ChangeTracker.Clear();
@@ -401,17 +396,17 @@ public static partial class AccountEmailEndpoints
         "The account's email changed meanwhile", "The account's email changed since the codes were sent. Start again.");
 
     /// <summary>The 400 of a wrong code at <see cref="VerifyChange"/>: the type names the first wrong one (the new
-    /// address's, then the current one's); <c>wrongCodes</c> gives every wrong one's field and whether it is burned, so the
-    /// app can say which to retype and when to send new codes (#77).</summary>
-    private static ProblemHttpResult WrongCodes(IReadOnlyList<CodeCheck> checks)
+    /// address's, then the current one's); <c>wrongCodes</c> gives every wrong one's field and whether it is burned or
+    /// expired, so the app can say which to retype and when to send new codes (#77).</summary>
+    private static ProblemHttpResult WrongCodes(IReadOnlyList<(CodeCheck Check, bool Expired)> checks)
     {
         string[] fields = ["code", "currentCode"];
-        var wrong = checks.Select((check, i) => (check, field: fields[i])).Where(c => c.check != CodeCheck.Accepted).ToList();
-        var (first, field) = wrong[0];
+        var wrong = checks.Select((c, i) => (c.Check, c.Expired, field: fields[i])).Where(c => c.Check != CodeCheck.Accepted).ToList();
+        var (first, _, field) = wrong[0];
         var current = field == "currentCode";
         var extensions = new Dictionary<string, object?>
         {
-            ["wrongCodes"] = wrong.Select(w => new WrongCode(w.field, w.check == CodeCheck.Burned)).ToArray(),
+            ["wrongCodes"] = wrong.Select(w => new WrongCode(w.field, w.Check == CodeCheck.Burned, w.Expired)).ToArray(),
         };
         return first == CodeCheck.Burned
             ? Problems.Of(StatusCodes.Status400BadRequest, current ? "current-code-burned" : "code-burned", "Too many wrong codes",
