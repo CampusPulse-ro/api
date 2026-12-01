@@ -101,8 +101,24 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         Assert.Equal(account.User.Id, reconnected.User.Id);
     }
 
+    /// <summary>With UPT unlinked after the change, the UPT address still makes no second account by an email code.</summary>
+    [PostgresFact]
+    public async Task After_unlinking_UPT_the_old_UPT_address_still_makes_no_second_account()
+    {
+        using var app = new AccountsApp(factory);
+        var upt = AccountsApp.NewUptEmail();
+        var account = await app.SignInWithUpt(NewOid(), upt);
+        await Body(await Change(app, account.AccessToken, AccountsApp.NewEmail()));
+        await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
+
+        await app.StartEmail(upt);
+        var byCode = await app.VerifyEmail(upt, app.Email.CodeFor(upt));
+
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email"), await AccountsApp.Problem(byCode));
+    }
+
     /// <summary>The old UPT address opens the account only through UPT: an email code to it gets the account's (masked)
-    /// email back, not a session and not a second account.</summary>
+    /// email back, not a session and not a second account. The account remembers it.</summary>
     [PostgresFact]
     public async Task An_email_code_to_the_old_UPT_address_answers_where_the_account_signs_in_now()
     {
@@ -120,25 +136,99 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
             (response.StatusCode, problem.GetProperty("type").GetString(), problem.GetProperty("emailHint").GetString()));
         await using var db = factory.CreateDbContext();
         Assert.False(await db.Users.AnyAsync(u => u.Email == upt));
+        Assert.True(await db.PreviousEmails.AnyAsync(p => p.UserId == account.User.Id && p.Email == upt));
     }
 
-    /// <summary>The same holds for an account made with a personal email that linked UPT later: its UPT address signs in
-    /// through UPT, and email codes go to its own email.</summary>
+    /// <summary>Only a change makes an address "the account's old one": an account made with a personal email that linked
+    /// UPT later still signs in by an email code to its UPT address, as before #75.</summary>
     [PostgresFact]
-    public async Task An_email_account_that_linked_UPT_signs_in_by_its_own_email_only()
+    public async Task An_email_account_that_linked_UPT_still_signs_in_by_its_UPT_address()
+    {
+        using var app = new AccountsApp(factory);
+        var upt = AccountsApp.NewUptEmail();
+        var account = await app.SignInByEmail(AccountsApp.NewEmail());
+        Assert.False(account.User.EmailIsUpt);
+        await Body(await app.Post("/me/identities/upt-microsoft", new { accessToken = TestAuth.Token(oid: NewOid(), email: upt) }, account.AccessToken));
+
+        var byUptAddress = await app.SignInByEmail(upt);
+
+        Assert.Equal((account.User.Id, false), (byUptAddress.User.Id, byUptAddress.IsNew));
+    }
+
+    /// <summary>An account made by an email code to a UPT address, UPT never linked: after a change its old address still
+    /// leads to it, never to a second account. An email code answers where it signs in now; "Continue with UPT" with that
+    /// address links to it, as it would have before the change.</summary>
+    [PostgresFact]
+    public async Task An_email_made_account_keeps_its_old_UPT_address_through_UPT()
     {
         using var app = new AccountsApp(factory);
         var oid = NewOid();
         var upt = AccountsApp.NewUptEmail();
-        var account = await app.SignInByEmail(AccountsApp.NewEmail());
-        Assert.False(account.User.EmailIsUpt);
-        await Body(await app.Post("/me/identities/upt-microsoft", new { accessToken = TestAuth.Token(oid: oid, email: upt) }, account.AccessToken));
+        var personal = AccountsApp.NewEmail();
+        var account = await app.SignInByEmail(upt);
+        Assert.Equal((false, true), (account.User.UptLinked, account.User.EmailIsUpt));
+        await Body(await Change(app, account.AccessToken, personal));
 
         await app.StartEmail(upt);
-        var byUptAddress = await app.VerifyEmail(upt, app.Email.CodeFor(upt));
+        var byCode = await app.VerifyEmail(upt, app.Email.CodeFor(upt));
+        var byUpt = await app.SignInWithUpt(oid, upt);
 
-        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email"), await AccountsApp.Problem(byUptAddress));
-        Assert.Equal(account.User.Id, (await app.SignInWithUpt(oid, upt)).User.Id);
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email"), await AccountsApp.Problem(byCode));
+        Assert.Equal((account.User.Id, false, personal, true), (byUpt.User.Id, byUpt.IsNew, byUpt.User.Email, byUpt.User.UptLinked));
+    }
+
+    /// <summary>From a personal address to another: a code to the old one makes no second, empty account either.</summary>
+    [PostgresFact]
+    public async Task A_code_to_an_old_personal_address_makes_no_second_account()
+    {
+        using var app = new AccountsApp(factory);
+        var (first, second) = (AccountsApp.NewEmail(), AccountsApp.NewEmail());
+        var account = await app.SignInByEmail(first);
+        await Body(await Change(app, account.AccessToken, second));
+
+        await app.StartEmail(first);
+        var byOld = await app.VerifyEmail(first, app.Email.CodeFor(first));
+
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email"), await AccountsApp.Problem(byOld));
+        await using var db = factory.CreateDbContext();
+        Assert.Equal(1, await db.Users.CountAsync(u => u.Email == first || u.Email == second));
+    }
+
+    /// <summary>Changing back to an old address makes it the account's again, and the one it left becomes the old
+    /// one.</summary>
+    [PostgresFact]
+    public async Task Changing_back_makes_the_old_address_current_again()
+    {
+        using var app = new AccountsApp(factory);
+        var (first, second) = (AccountsApp.NewEmail(), AccountsApp.NewEmail());
+        var account = await app.SignInByEmail(first);
+        await Body(await Change(app, account.AccessToken, second));
+
+        await Body(await Change(app, account.AccessToken, first));
+        var byFirst = await app.SignInByEmail(first);
+        await app.StartEmail(second);
+        var bySecond = await app.VerifyEmail(second, app.Email.CodeFor(second));
+
+        Assert.Equal(account.User.Id, byFirst.User.Id);
+        Assert.Equal((HttpStatusCode.Conflict, "account-uses-another-email"), await AccountsApp.Problem(bySecond));
+        await using var db = factory.CreateDbContext();
+        Assert.Equal([second], await db.PreviousEmails.Where(p => p.UserId == account.User.Id).Select(p => p.Email).ToListAsync());
+    }
+
+    /// <summary>Deleting the account deletes the addresses it moved away from, and their code rows.</summary>
+    [PostgresFact]
+    public async Task Deleting_the_account_deletes_its_old_addresses()
+    {
+        using var app = new AccountsApp(factory);
+        var (first, second) = (AccountsApp.NewEmail(), AccountsApp.NewEmail());
+        var account = await app.SignInByEmail(first);
+        await Body(await Change(app, account.AccessToken, second));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Send(HttpMethod.Delete, "/me", bearer: account.AccessToken)).StatusCode);
+
+        await using var db = factory.CreateDbContext();
+        Assert.False(await db.PreviousEmails.AnyAsync(p => p.UserId == account.User.Id));
+        Assert.False(await db.EmailSignInCodes.AnyAsync(c => c.Email == first || c.Email == second));
     }
 
     /// <summary>A UPT account without an email (its address was another account's) still gets that address by an email

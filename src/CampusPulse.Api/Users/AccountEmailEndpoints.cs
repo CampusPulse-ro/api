@@ -25,8 +25,8 @@ public sealed record ChangeEmailVerifyRequest(string Email, string Code, SignInL
 /// account had, or one that isn't a UPT address (#65). Without one such an account can only sign in with UPT, so it
 /// can never unlink it.</item>
 /// <item><b>Changing</b> it (<c>/me/email/change/*</c>, #75): codes to UPT's Outlook land in Junk, so a student may
-/// replace their UPT address with a personal one; every code goes there from then on, and the old address gets a
-/// notice.</item>
+/// replace their UPT address with a personal one; every code goes there from then on, the old address is remembered
+/// (<see cref="PreviousEmail"/>) and gets a notice.</item>
 /// </list>
 /// </summary>
 public static partial class AccountEmailEndpoints
@@ -255,6 +255,18 @@ public static partial class AccountEmailEndpoints
             }
 
             locked.ChangeEmail(email);
+            // The old address stays the account's in one way (PreviousEmail): back to an old one, it is current again.
+            var now = time.GetUtcNow();
+            await db.PreviousEmails.Where(p => p.UserId == locked.Id && p.Email == email).ExecuteDeleteAsync(cancellationToken);
+            if (await db.PreviousEmails.FindAsync([locked.Id, previous], cancellationToken) is { } before)
+            {
+                before.Again(now);
+            }
+            else
+            {
+                db.PreviousEmails.Add(new PreviousEmail(locked.Id, previous, now));
+            }
+
             try
             {
                 await db.SaveChangesAsync(cancellationToken);

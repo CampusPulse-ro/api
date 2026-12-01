@@ -334,5 +334,7 @@ public sealed class LinkRaceTests(PostgresAppFactory factory) : IClassFixture<Po
         Assert.Equal(x, JsonDocument.Parse(lateBody).RootElement.GetProperty("email").GetString());
         Assert.Single(app.Email.Sent, m => m.To == upt); // y's change
         Assert.Single(app.Email.Sent, m => m.To == y && m.Subject == "Your CampusPulse email was changed"); // then x's
+        await using var db = factory.CreateDbContext();
+        Assert.Equal(new[] { upt, y }.Order(), (await db.PreviousEmails.Where(p => p.UserId == account.User.Id).Select(p => p.Email).ToListAsync()).Order());
     }
 }

@@ -78,7 +78,7 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
 | Method + path | Auth | Request → answer |
 |---|---|---|
 | `POST /auth/email/start` | none | `{ "email": "ana@example.com", "language": "en" }` (`"en"` or `"ro"`, the email's language) → **202** `{ "expiresInSeconds": 600, "resendAfterSeconds": 60 }`, **always**, whether or not an account has the address (signing in creates one, so nothing is revealed). Sends "Your CampusPulse sign-in code" (the code is in the body, not the subject). **400** `invalid-email`; **429** `too-many-codes` (with `Retry-After`) or the per-IP limit; **503** `email-unavailable` |
-| `POST /auth/email/verify` | none | `{ "email": "ana@example.com", "code": "123456" }` → **200** `TokenResponse`, `isNew: true` when the account was made now. **400** `invalid-code` (wrong, expired or used; the attempt counts), **400** `code-burned` after 5 wrong attempts: ask for a new code. **409** `account-uses-another-email` with `"emailHint": "s***@gmail.com"`: the address is the linked UPT address of an account whose email is another one (e.g. changed to a personal one): sign in with that email or with UPT |
+| `POST /auth/email/verify` | none | `{ "email": "ana@example.com", "code": "123456" }` → **200** `TokenResponse`, `isNew: true` when the account was made now. **400** `invalid-code` (wrong, expired or used; the attempt counts), **400** `code-burned` after 5 wrong attempts: ask for a new code. **409** `account-uses-another-email` with `"emailHint": "s***@gmail.com"`: an account's email was changed away from this address (see [Changing the email](#changing-the-email)): sign in with that email (or with UPT) |
 | `POST /auth/microsoft` | none | `{ "accessToken": "<Entra token for api://<client>/access_as_user>", "createNew": false }` (`createNew` optional) → **200** `TokenResponse`. **409** `upt-previously-linked` with `"emailHint": "s***@gmail.com"` when the student unlinked this UPT account from that account (see [UPT unlinked](#upt-unlinked-from-an-account)); send again with `"createNew": true` to make a new account instead (`createNew` means nothing without that 409: a UPT account that wasn't unlinked signs in or links as usual). **422** `microsoft-token-invalid`, **503** `microsoft-unavailable` |
 | `POST /auth/microsoft/reconnect/start` | none | `{ "accessToken": "<Entra token>", "language": "en" }` (`language` optional) → **202** `{ "expiresInSeconds": 600, "resendAfterSeconds": 60, "emailHint": "s***@gmail.com" }`: a code goes to the account it was unlinked from. **409** `nothing-to-reconnect` (it is linked, or was never unlinked), **422** `microsoft-token-invalid`, **429** `too-many-codes`, **503** `email-unavailable` |
 | `POST /auth/microsoft/reconnect/verify` | none | `{ "accessToken": "<Entra token>", "code": "123456" }` → **200** `TokenResponse` as that account, UPT linked again (also when the UPT account is linked already, e.g. a double tap: it signs in as `POST /auth/microsoft` would). **400** `invalid-code` / `code-burned`, **409** `nothing-to-reconnect` (never unlinked) / `already-linked` (that account has linked another UPT account since), **422** `microsoft-token-invalid` |
@@ -124,14 +124,14 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
 - **Codes:** 6 digits, valid **10 minutes**, **5 wrong attempts** then burned; a new code replaces the last; only a
   salted SHA-256 is stored. An address gets **3 codes per 15 minutes and 10 a day**; `/auth/email/start` is also
   limited per client IP (20 an hour), and every `/auth/*` call (60 a minute per IP): see [Rate limits](#rate-limits).
-- **Email sign-in finds** the account with that verified email, else one **without an email** whose linked UPT account
-  has it (a UPT address; it becomes the account's email), else makes a new one. A UPT address that is only the linked
-  UPT address of an account **with another email** opens nothing by email: **409 `account-uses-another-email`** with
-  that email masked (`emailHint`). Such an account signs in with its own email or with UPT, so its codes all go to the
-  address the student chose, and a UPT address handed to someone else later can't open it.
+- **Email sign-in finds** the account with that verified email; else one without an email whose linked UPT account has
+  it (a UPT address; it becomes the account's email); else, when an account's email was **changed away** from it,
+  **409 `account-uses-another-email`** with that account's email masked (`emailHint`): no session and no new account;
+  else an account with another email whose linked UPT account has it; else makes a new one.
 - **UPT sign-in finds** the account of that UPT account; else, when the student unlinked it from an account, **links
-  nothing by itself** (below); else **links automatically** to an account whose verified email is the UPT account's
-  (both addresses are verified, so it is the same person) and that has no UPT account yet; else makes a new one, with
+  nothing by itself** (below); else **links automatically** to an account whose verified email is the UPT account's, or
+  was until the student changed it (both addresses are verified, so it is the same person), and that has no UPT
+  account yet; else makes a new one, with
   the UPT address unless another account has it or it isn't a UPT one (then the account has no email, and can only sign
   in with UPT until it adds one with `/me/email/*`). Every UPT sign-in ends in a CampusPulse account: there are no
   UPT-only sessions.
@@ -165,9 +165,13 @@ there from then on.
 2. `POST /me/email/change/start { email, language }` sends a code **to the new address**;
    `POST /me/email/change/verify { email, code, language }` makes it the account's email and answers `Me`.
 3. Then email sign-in, reconnecting UPT and every other code use the new address. UPT stays linked: "Continue with
-   UPT" still signs in, and never brings the UPT address back. The old UPT address opens the account **only through
-   UPT**: an email code to it answers `account-uses-another-email` (above), never a session or a second account.
-4. The **old address gets a notice** ("Your CampusPulse email was changed to n***@gmail.com", in `language`), with no
+   UPT" still signs in, and never brings the UPT address back.
+4. **The old address is remembered** (`previous_emails`) so it never leads to a second, empty account. An email code to
+   it answers `account-uses-another-email` (above): no session and no new account. "Continue with UPT" with it (a UPT
+   address) reaches the account through its linked UPT account. If UPT was never linked, it links to the account as it
+   would have before the change. So the old UPT address opens the account **only through UPT**. Changing back to an old
+   address makes it current again.
+5. The **old address gets a notice** ("Your CampusPulse email was changed to n***@gmail.com", in `language`), with no
    code and the same one link and Reply-To as the code emails. A change needs only a session and the new address, so the
    notice is how the owner learns of a change they didn't make (someone holding their session); they can reply to it.
    It is best effort: when it can't be sent, the change stands (`The email-changed notice to the old address wasn't
@@ -229,8 +233,9 @@ clients don't send the student back to sign in) and `/auth/microsoft` answers 50
   `DELETE`, after a confirmation; the server refuses unlinking the last sign-in method (`last-sign-in-method`): offer
   "add an email" (`/me/email/start` → code → `/me/email/verify`) first.
 - **Offer a personal email** when `user.emailIsUpt` (see [Changing the email](#changing-the-email)):
-  `/me/email/change/start` → code from the new address → `/me/email/change/verify`. On `account-uses-another-email`
-  at email sign-in, say the account signs in with `emailHint` now, or with UPT.
+  `/me/email/change/start` → code from the new address → `/me/email/change/verify`. Say that the old address won't
+  get codes any more. On `account-uses-another-email` at email sign-in, say the account signs in with `emailHint` now
+  (or with UPT).
 - **`upt-previously-linked`** from "Continue with UPT": show the two choices below with `emailHint`.
 - Treat a **404 `account-gone`** as "this account no longer exists" (deleted, maybe from another device): sign out
   locally, drop cached data and show sign-in. A **401** means the session (our token) is the problem: refresh. After a **204 from `DELETE /me`**, sign out locally right away.
@@ -341,10 +346,13 @@ clients follow `main`.
 - `unlinked_identities`: a UPT account the student unlinked from an account (provider, subject, the account, when),
   so it isn't linked again by itself ([UPT unlinked](#upt-unlinked-from-an-account)). In the cascade tree under
   `users`.
+- `previous_emails`: an address an account's email was changed away from (the account, the address, when), so a code
+  to it never makes a second account ([Changing the email](#changing-the-email)). Kept while the account exists; in the
+  cascade tree under `users`.
 - `email_sign_in_codes`: per address (normalized; not a key to `users`, since an address that has no account can ask
   for a code): the live code's salted SHA-256, its expiry and failed attempts, and when the last codes were sent (the
   per-address limit). Deleted by the hourly cleanup a day after the last code, and by `DELETE /me` for the account's
-  addresses.
+  addresses (its email, its UPT account's, and the ones it changed away from).
 - `refresh_tokens`: SHA-256 of each refresh token, its family (one sign-in on one device), the sign-in method,
   expiry, when it was revoked and what replaced it. Expired rows are deleted hourly.
 - `deadlines`: a student's manual deadlines (title, course, due, notes, done). At most 500 per student.
