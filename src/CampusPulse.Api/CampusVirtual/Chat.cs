@@ -47,7 +47,12 @@ public sealed record ChatConversation(ChatChannel Channel, string Id, ChatConver
     bool Muted, bool CanSend);
 
 /// <summary>Unread conversations by kind, and starred ones with unread messages.</summary>
-public sealed record ChatUnreadCounts(int Private, int Group, int Self, int Starred);
+public sealed record ChatUnreadCounts(int Private, int Group, int Self, int Starred)
+{
+    /// <summary>Every unread conversation (the Messages badge): starred ones are counted in their kind already.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Total => Private + Group + Self;
+}
 
 /// <summary>A page of the student's conversations (50, the latest activity first); <see cref="More"/> when there may be
 /// more.</summary>
@@ -91,6 +96,14 @@ public sealed record ChatContactRequest(ChatPerson From, DateTimeOffset? At);
 /// <summary>Reading Moodle's messaging answers (lab fixtures <c>messaging/</c>, <c>contacts/</c>).</summary>
 public static partial class Chats
 {
+    /// <summary><c>core_message_get_unread_conversation_counts</c>' answer: by kind (1 private, 2 group, 3 self) and starred.</summary>
+    public static ChatUnreadCounts UnreadCounts(JsonElement counts)
+    {
+        var types = MoodleJson.Object(counts, "types") ?? default;
+        int Count(string name) => (int)(MoodleJson.Number(types, name) ?? 0);
+        return new ChatUnreadCounts(Count("1"), Count("2"), Count("3"), (int)(MoodleJson.Number(counts, "favourites") ?? 0));
+    }
+
     /// <summary>Moodle's limit: 4096 bytes of UTF-8, not characters (measured on the lab: 2048 × "ă", 1024 emoji).</summary>
     public const int MaxMessageBytes = 4096;
 

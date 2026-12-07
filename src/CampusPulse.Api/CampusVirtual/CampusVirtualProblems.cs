@@ -35,6 +35,9 @@ public static class CampusVirtualProblems
     public static ProblemHttpResult ReviewUnavailable() => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-review-unavailable",
         "The review isn't open", "The quiz's review options don't show this attempt's review now.");
 
+    public static ProblemHttpResult CannotBlockStaff() => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-cannot-block-staff",
+        "Teaching staff can't be blocked", "Campus Virtual lets teaching staff message anyone, so blocking them changes nothing; nothing was sent.");
+
     public static ProblemHttpResult NotAllowed(CampusVirtualNotEditable? reason) => Problems.Of(StatusCodes.Status409Conflict,
         "campus-virtual-not-allowed", "Campus Virtual doesn't allow this now",
         "A fresh read of Campus Virtual says it wouldn't accept this change, so nothing was sent.",

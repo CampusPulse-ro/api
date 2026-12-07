@@ -120,13 +120,24 @@ public sealed class CampusVirtualChatApiTests(PostgresAppFactory factory) : ICla
             foreach (var write in new[]
                      {
                          "core_message_set_favourite_conversations", "core_message_unset_favourite_conversations", "core_message_mute_conversations",
-                         "core_message_unmute_conversations", "core_message_delete_conversations_by_id", "core_message_block_user",
-                         "core_message_unblock_user", "core_message_confirm_contact_request", "core_message_decline_contact_request",
+                         "core_message_unmute_conversations", "core_message_delete_conversations_by_id",
+                         "core_message_confirm_contact_request", "core_message_decline_contact_request",
                      })
             {
                 moodle.Answers[write] = _ => new JsonArray();
             }
 
+            // Blocking as Moodle does it: the next member info says so (teaching staff are never blocked).
+            moodle.Answers["core_message_block_user"] = fields =>
+            {
+                Blocked.Add(long.Parse(fields["blockeduserid"]));
+                return new JsonArray();
+            };
+            moodle.Answers["core_message_unblock_user"] = fields =>
+            {
+                Blocked.Remove(long.Parse(fields["unblockeduserid"]));
+                return new JsonArray();
+            };
             moodle.Answers["core_message_create_contact_request"] = _ => new JsonObject { ["warnings"] = new JsonArray() };
             moodle.Answers["core_message_get_member_info"] = fields =>
             {
@@ -146,6 +157,11 @@ public sealed class CampusVirtualChatApiTests(PostgresAppFactory factory) : ICla
                     ["cancreatecontact"] = true,
                     ["contactrequests"] = new JsonArray(),
                 });
+                foreach (var m in known)
+                {
+                    m!["isblocked"] = Blocked.Contains(long.Parse(m["id"]!.ToString())) && m["canmessageevenifblocked"]?.ToString() != "true";
+                }
+
                 return new JsonArray([.. known.Where(m => wanted.Contains(m!["id"]!.ToString()))]);
             };
             moodle.Answers["core_message_message_search_users"] = _ => LabFixtures.Response("core_message_message_search_users");
@@ -160,6 +176,8 @@ public sealed class CampusVirtualChatApiTests(PostgresAppFactory factory) : ICla
         public CampusVirtualApp App { get; }
 
         public Dictionary<string, JsonNode> Overrides { get; } = [];
+
+        public HashSet<long> Blocked { get; } = [];
 
         public JsonNode Requests { get; set; } = new JsonArray();
 
@@ -400,6 +418,31 @@ public sealed class CampusVirtualChatApiTests(PostgresAppFactory factory) : ICla
         await lab.App.Read<ChatPersonDetail>(await Send(lab.App, student, HttpMethod.Put, "/me/campus-virtual/people/4/block"));
         Assert.Equal(("3", "4"), (lab.App.Moodle.CallsOf("core_message_block_user").Single().Fields["userid"],
             lab.App.Moodle.CallsOf("core_message_block_user").Single().Fields["blockeduserid"]));
+
+        // Teaching staff may message anyone (canmessageevenifblocked): Moodle would answer a block as done and change
+        // nothing, so none is sent.
+        var (status, type, _) = await CampusVirtualApp.ProblemOf(await Send(lab.App, student, HttpMethod.Put, "/me/campus-virtual/people/5/block"));
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-cannot-block-staff"), (status, type));
+        Assert.Single(lab.App.Moodle.CallsOf("core_message_block_user"));
+    }
+
+    [PostgresFact]
+    public async Task Reading_a_conversation_brings_the_messages_badge_to_campus_virtuals_count_at_once()
+    {
+        using var lab = new Lab(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        var counts = new JsonObject { ["favourites"] = 0, ["types"] = new JsonObject { ["1"] = 2, ["2"] = 1, ["3"] = 0 } };
+        lab.App.Moodle.Answers["core_message_get_unread_conversation_counts"] = _ => counts.DeepClone();
+        await using (var scope = lab.App.Accounts.App.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(student.Id, PollChecks.Messages, CancellationToken.None);
+        }
+
+        Assert.Equal(3, (await lab.App.Read<CampusVirtualUnread>(await lab.App.Get(student, "/me/campus-virtual/unread"))).Messages);
+
+        counts["types"]!["1"] = 1; // as Moodle counts right after one of the two is marked read (measured on the lab)
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(lab.App, student, HttpMethod.Post, "/me/campus-virtual/conversations/7/read")).StatusCode);
+        Assert.Equal(2, (await lab.App.Read<CampusVirtualUnread>(await lab.App.Get(student, "/me/campus-virtual/unread"))).Messages);
     }
 
     [PostgresFact]

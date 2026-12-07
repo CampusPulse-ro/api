@@ -746,7 +746,7 @@ beside it later as a channel of its own, never mixed in one thread.
 | `DELETE …/conversations/{id}` | **204**: deletes it for the student only (the others keep theirs) |
 | `GET /me/campus-virtual/people?q=` | people who share a course with the student (Moodle's search; site-wide messaging is off at UPT), teaching staff first, with their messaging state (`canMessage`, `requiresContact`, contact, blocked, requests) |
 | `GET …/people/{userId}` | a card: messaging state, the courses shared (their roles there), the private conversation, and **`email` where one can be found** (`emailSource`): their Campus Virtual profile when its owner shows it to course participants, else their department's staff page (`staffPage`, below), else a shared course's own text naming them (an address on their line); Moodle hides most at UPT. `staffPages`, for teaching staff only: the page the address came from, or with none found, the departments' pages to look them up on |
-| `PUT`/`DELETE …/people/{userId}/block` | block, unblock |
+| `PUT`/`DELETE …/people/{userId}/block` | block, unblock. **409** `campus-virtual-cannot-block-staff` for teaching staff (Moodle lets them message anyone, `canmessageevenifblocked`, and answers a block as done while changing nothing): nothing is sent; a block Moodle didn't make is refused the same way |
 | `GET …/contacts`, `GET …/contact-requests` | contacts; requests the student received |
 | `POST …/contact-requests` `{ userId }`, `POST …/contact-requests/{userId}/accept`, `…/decline` | ask (not a contact, none pending, Moodle lets the student); answer a request the student received |
 
@@ -787,7 +787,7 @@ through the Expo setup above (the devices of `POST /me/devices`):
 | `GET /me/notifications?before=` | `{ items, unread, more }`: 50 a page, newest first (`before` = the last item's `id` for the next page). An item: `id`, `kind` (`message`, `grade`, `announcement`, `campusVirtual`), `courseId`, `title`, `body`, `target` (what it opens: `conversation:<id>`, `grades:<courseId>`, `discussion:<id>`, or a Campus Virtual address for `campusVirtual`), `createdAt`, `read` |
 | `POST /me/notifications/read` | `{ "ids": [ … ] }` (1 to 500 of the student's own; others' are ignored) or `{ "all": true }` → **204**; **400** for neither |
 | `GET`/`PUT /me/notification-settings` | `{ messages, grades, announcements, campusVirtual }`, all `true` until changed: which kinds are **pushed**; the inbox keeps every kind |
-| `GET /me/campus-virtual/unread` | `{ messages, notifications, polledAt }`: conversations with unread messages at the last poll, unread inbox items. No call to Campus Virtual |
+| `GET /me/campus-virtual/unread` | `{ messages, notifications, polledAt }`: Campus Virtual's own count of unread conversations (`core_message_get_unread_conversation_counts`: the conversation list's `unread` counts, private + group + self) at the last poll, and at once after `POST …/conversations/{id}/read`; unread inbox items. No call to Campus Virtual |
 
 What it finds, each once (a unique source key per student):
 - **message**: a conversation whose last message, from someone else, came after the last poll and is unread, not
