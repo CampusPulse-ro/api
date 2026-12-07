@@ -716,6 +716,21 @@ own). Nothing else reads a discussion's posts.
 | `POST …/comments` | `{ text }` (plain, 1 to 10 000 characters), when Moodle says the student may post. Clients send it without a confirmation dialog: the Send button names who reads it (Sebastian's chat decision) |
 | `DELETE …/comments/{commentId}` | deletes one of the student's own, when Moodle marks it deletable |
 
+**Quizzes** (`CampusVirtualQuizzes`, UX spec 06, first version: the panel and the review; reads only, never a `*_view_*`
+function, so no view is logged and no completion changes):
+
+| Endpoint | Answers |
+|---|---|
+| `GET /me/campus-virtual/quizzes/{cmid}` | name, intro, `opensAt`/`closesAt`, `state` (`notOpen`, `open`, `closed`), `maxGrade`; `rules` as codes (`timeLimitSeconds`, `attemptsAllowed` (0 = unlimited), `password`, `secureWindow`, `safeExamBrowser`, `sequential`, `questionsPerPage`, `overdue` (`autoSubmit`, `gracePeriod` + `graceSeconds`, `autoAbandon`), `behaviour`; null where Moodle hides the setting, as it does while a quiz is closed: nothing is guessed); **`attemptMode`** `inApp` or `campusVirtual` with `reason`: `secureWindow`, `safeExamBrowser`, `unsupportedTypes` (+ `unsupportedTypes`: the types the app won't draw, today the two drag-onto-an-image ones) or `notInAppYet` (until the in-app attempt ships, every attempt opens on Campus Virtual); `canStart` and Moodle's `preventReasons` and `accessRules` (its own sentences, in the student's language); `attempts` (number, state `inProgress`/`overdue`/`finished`/`abandoned`, times, `grade` when Moodle shows it, **`reviewAvailable`** now (null: unknown, the quiz's review settings are hidden) and `reviewOpensAt`); `bestGrade` and the teacher's `overallFeedbackHtml` for it; `cvUrl`, the quiz's page on Campus Virtual, where a secure-window attempt is taken |
+| `GET …/quizzes/{cmid}/attempts/{attemptId}/review` | a finished attempt as its review options allow: per question `slot`, `number` ("i" for a description), `type`, `page`, `state` (`correct`, `partial`, `incorrect`, `needsGrading`, `answered`, `notAnswered`, `info`), `mark`/`maxMark`, `questionHtml`, the student's **`response`** as data (`kind`: `oneChoice`/`severalChoices` with `choices` (label, html, selected, correct), `text` (+ `unit`), `essay` (`essayHtml`), `matching` (`matches`: stem, options, chosen, correct), `ordering` (`order`), `none` for a description, or `html`: Moodle's own formulation, sanitised and read-only, for a type the app doesn't draw yet), `feedbackHtml`, `rightAnswerHtml` when shown, `files` (essay attachments, through the file proxy). **409** `campus-virtual-review-unavailable` when the review isn't open; 404 for another quiz's attempt |
+
+Where an attempt is taken follows the teacher's settings (Sebastian's decision): the secure window (every UPT quiz today,
+`quizaccess_securewindow` in the access rules, which Moodle lists even while it hides the settings) and Safe Exam Browser
+keep it on Campus Virtual. Whether a review is open is Moodle's rule: the quiz's `reviewattempt` bits for right after the
+attempt (2 minutes), later while open, and after close. Question HTML is read with AngleSharp: Moodle's scripts, flag
+controls, hidden fields (with the session key) and icons never reach a client; images and links go through the file
+proxy, bare `/pluginfile.php/` ones (quiz HTML has them) through the web service one.
+
 **Messages and people** (`CampusVirtualChat`; Campus Virtual's own messaging, UX spec 08). The shapes name no Moodle
 concept (`ChatConversation`, `ChatMessage`, `ChatPerson`, text ids, `channel: campusVirtual`), so a CampusPulse chat can sit
 beside it later as a channel of its own, never mixed in one thread.
@@ -888,7 +903,10 @@ course module (the token's own user), `mod_choice_get_choices_by_courses`, `mod_
 `mod_choice_get_choice_results`, `mod_choicegroup_get_choicegroup_options` only with the token's own user id, and
 `core_comment_get_comments` only for assignment submission comments, `core_message_get_conversations`, `_get_conversation`,
 `_get_conversation_messages`, `_get_conversation_between_users`, `_get_unread_conversation_counts`, `_message_search_users`,
-`_get_user_contacts`, `_get_contact_requests`, `core_user_get_course_user_profiles`, `message_popup_get_popup_notifications`
+`_get_user_contacts`, `_get_contact_requests`, `core_user_get_course_user_profiles`, `mod_quiz_get_quizzes_by_courses`,
+`_get_quiz_access_information`, `_get_quiz_required_qtypes`, `_get_user_attempts` and `_get_user_best_grade` (both only with
+the token's own user), `_get_quiz_feedback_for_grade`, `_get_attempt_access_information`, `_get_attempt_review`,
+`message_popup_get_popup_notifications`
 only for the token's own user (`useridto`)) and writes
 (`core_completion_update_activity_completion_status_manually`, `mod_assign_save_submission`, `mod_assign_submit_for_grading`,
 the draft upload, `mod_forum_add_discussion`, `mod_forum_add_discussion_post`, `mod_forum_update_discussion_post`,
@@ -900,7 +918,7 @@ only one submission comment at a time, `core_comment_delete_comments`, `core_mes
 `_create_contact_request`, `_confirm_contact_request`, `_decline_contact_request`, `_block_user`, `_unblock_user`). Never
 `tool_mobile_call_external_functions` (it would call anything), `tool_mobile_get_autologin_key`, anything that changes
 the account, or any `*_view_*` function (they record views and completion): those are refused even if added to a list.
-Quizzes and the office-file converter come in later PRs.
+The in-app quiz attempt and the office-file converter come in later PRs.
 
 **Usage log:** every call is one Information line, `Campus Virtual <function> for <account id>: <outcome> in <n> ms`
 (outcomes: `ok`, `token-refused`, `error <moodle code>`, `refused`, `unreachable`, `timeout`, `http-<status>`,

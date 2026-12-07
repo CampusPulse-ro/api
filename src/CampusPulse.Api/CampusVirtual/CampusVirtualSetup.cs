@@ -106,6 +106,7 @@ public static class CampusVirtualSetup
         builder.Services.AddSingleton<CampusVirtualFileLinks>();
         builder.Services.AddScoped<CampusVirtualForums>();
         builder.Services.AddScoped<CampusVirtualChoices>();
+        builder.Services.AddScoped<CampusVirtualQuizzes>();
         builder.Services.AddScoped<CampusVirtualChat>();
         builder.Services.AddScoped<Notifier>();
         builder.Services.AddScoped<CampusVirtualPolling>();

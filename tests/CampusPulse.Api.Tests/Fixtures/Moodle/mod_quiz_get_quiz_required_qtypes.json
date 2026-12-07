@@ -1,0 +1,35 @@
+{
+  "function": "mod_quiz_get_quiz_required_qtypes",
+  "calls": [
+    {
+      "label": null,
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 1
+      },
+      "response": {
+        "questiontypes": [
+          "calculated",
+          "calculatedmulti",
+          "calculatedsimple",
+          "ddimageortext",
+          "ddmarker",
+          "ddwtos",
+          "description",
+          "essay",
+          "gapselect",
+          "match",
+          "multianswer",
+          "multichoice",
+          "numerical",
+          "ordering",
+          "randomsamatch",
+          "shortanswer",
+          "truefalse"
+        ],
+        "warnings": []
+      }
+    }
+  ]
+}

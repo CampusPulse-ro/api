@@ -1,0 +1,223 @@
+{
+  "function": "mod_quiz_get_user_attempts",
+  "calls": [
+    {
+      "label": "alltypes",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 1,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "onepage",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 2,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "sequential",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 3,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "timed",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 4,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "password",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 5,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "interactive",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 6,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "immediate",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 7,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "twoattempts",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 8,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "closed",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 10,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "notopen",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 11,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "essayfiles",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 12,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "securewindow",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 14,
+        "status": "all",
+        "includepreviews": 0
+      },
+      "response": {
+        "attempts": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "twoattempts after",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 8,
+        "status": "all"
+      },
+      "response": {
+        "attempts": [
+          {
+            "id": 105,
+            "quiz": 8,
+            "userid": 3,
+            "attempt": 1,
+            "uniqueid": 105,
+            "layout": "1,0,2,0,3,0,4,0",
+            "currentpage": 0,
+            "preview": 0,
+            "state": "finished",
+            "timestart": 1796657883,
+            "timefinish": 1796657884,
+            "timemodified": 1796657884,
+            "timemodifiedoffline": 1796657884,
+            "timecheckstate": null,
+            "sumgrades": null,
+            "gradednotificationsenttime": 1796657884
+          },
+          {
+            "id": 106,
+            "quiz": 8,
+            "userid": 3,
+            "attempt": 2,
+            "uniqueid": 106,
+            "layout": "1,0,2,0,3,0,4,0",
+            "currentpage": 0,
+            "preview": 0,
+            "state": "finished",
+            "timestart": 1796657884,
+            "timefinish": 1796657884,
+            "timemodified": 1796657884,
+            "timemodifiedoffline": 1796657884,
+            "timecheckstate": null,
+            "sumgrades": null,
+            "gradednotificationsenttime": 1796657884
+          }
+        ],
+        "warnings": []
+      }
+    }
+  ]
+}

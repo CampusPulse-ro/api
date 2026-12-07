@@ -74,6 +74,8 @@ public static class ProblemTypes
             + "why when it is known (not open, closed, submitted or answered, locked)."),
         new("campus-virtual-choice-full", [409], "A choice option filled before the answer arrived (optionId, when one option was asked for): "
             + "choose another."),
+        new("campus-virtual-review-unavailable", [409], "A quiz attempt's review isn't open now (the quiz's review options; the "
+            + "quiz's attempts say whether and when it opens: reviewAvailable, reviewOpensAt)."),
         new("campus-virtual-invalid-input", [400], "What was sent breaks the activity's rules (inputProblems), so nothing was written."),
         new("campus-virtual-write-refused", [422], "Campus Virtual answered the write but didn't make it: its reasons in reasons."),
         new("campus-virtual-no-access", [410], "Campus Virtual no longer gives this student access to the course (UPT unenrols past years); "

@@ -142,6 +142,32 @@ public static partial class MoodleFunctions
     /// first: the poller turns new ones into the inbox. Only the student's own (<see cref="ActingUser"/>: <c>useridto</c>).</summary>
     public const string PopupNotifications = "message_popup_get_popup_notifications";
 
+    /// <summary>A course's quizzes and their settings (Moodle hides most of them while a quiz is closed).</summary>
+    public const string QuizzesByCourses = "mod_quiz_get_quizzes_by_courses";
+
+    /// <summary>A quiz's access rules (the secure window, a password, a time limit), whether the student may attempt it,
+    /// and Moodle's reasons why not.</summary>
+    public const string QuizAccessInformation = "mod_quiz_get_quiz_access_information";
+
+    /// <summary>The question types a quiz uses: whether the app can show every one of them.</summary>
+    public const string QuizRequiredQtypes = "mod_quiz_get_quiz_required_qtypes";
+
+    /// <summary>The student's own attempts at a quiz (<see cref="ActingUser"/>: <c>userid</c>).</summary>
+    public const string QuizUserAttempts = "mod_quiz_get_user_attempts";
+
+    /// <summary>The student's own best grade at a quiz, when released (<see cref="ActingUser"/>: <c>userid</c>).</summary>
+    public const string QuizBestGrade = "mod_quiz_get_user_best_grade";
+
+    /// <summary>The teacher's overall feedback for a grade.</summary>
+    public const string QuizFeedbackForGrade = "mod_quiz_get_quiz_feedback_for_grade";
+
+    /// <summary>Whether a new attempt may start now, and Moodle's reasons why not.</summary>
+    public const string QuizAttemptAccessInformation = "mod_quiz_get_attempt_access_information";
+
+    /// <summary>A finished attempt's review, as the quiz's review options allow (never <c>mod_quiz_view_attempt_review</c>,
+    /// which logs a view).</summary>
+    public const string QuizAttemptReview = "mod_quiz_get_attempt_review";
+
     /// <summary>A person's profile in courses the student shares with them (roles, groups, the email when its owner shows
     /// it to course participants).</summary>
     public const string CourseUserProfiles = "core_user_get_course_user_profiles";
@@ -245,6 +271,8 @@ public static partial class MoodleFunctions
         [UnblockUser] = "userid",
         [MemberInfo] = "referenceuserid",
         [PopupNotifications] = "useridto",
+        [QuizUserAttempts] = "userid",
+        [QuizBestGrade] = "userid",
     };
 
     /// <summary>Not a web service function: Moodle's draft-area upload endpoint (<c>/webservice/upload.php</c>), named
@@ -292,6 +320,14 @@ public static partial class MoodleFunctions
         ContactRequests,
         CourseUserProfiles,
         PopupNotifications,
+        QuizzesByCourses,
+        QuizAccessInformation,
+        QuizRequiredQtypes,
+        QuizUserAttempts,
+        QuizBestGrade,
+        QuizFeedbackForGrade,
+        QuizAttemptAccessInformation,
+        QuizAttemptReview,
     };
 
     public static readonly IReadOnlySet<string> Write = new HashSet<string>(StringComparer.Ordinal)

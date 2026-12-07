@@ -1,0 +1,19 @@
+{
+  "function": "mod_quiz_get_quiz_feedback_for_grade",
+  "calls": [
+    {
+      "label": "twoattempts",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 8,
+        "grade": 8
+      },
+      "response": {
+        "feedbacktext": "",
+        "feedbacktextformat": 0,
+        "warnings": []
+      }
+    }
+  ]
+}
