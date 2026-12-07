@@ -138,6 +138,10 @@ public static partial class MoodleFunctions
     /// <summary>Contact requests the student received.</summary>
     public const string ContactRequests = "core_message_get_contact_requests";
 
+    /// <summary>Campus Virtual's own notifications to the student (submission receipts, forum posts, enrolments…), newest
+    /// first: the poller turns new ones into the inbox. Only the student's own (<see cref="ActingUser"/>: <c>useridto</c>).</summary>
+    public const string PopupNotifications = "message_popup_get_popup_notifications";
+
     /// <summary>A person's profile in courses the student shares with them (roles, groups, the email when its owner shows
     /// it to course participants).</summary>
     public const string CourseUserProfiles = "core_user_get_course_user_profiles";
@@ -240,6 +244,7 @@ public static partial class MoodleFunctions
         [BlockUser] = "userid",
         [UnblockUser] = "userid",
         [MemberInfo] = "referenceuserid",
+        [PopupNotifications] = "useridto",
     };
 
     /// <summary>Not a web service function: Moodle's draft-area upload endpoint (<c>/webservice/upload.php</c>), named
@@ -286,6 +291,7 @@ public static partial class MoodleFunctions
         Contacts,
         ContactRequests,
         CourseUserProfiles,
+        PopupNotifications,
     };
 
     public static readonly IReadOnlySet<string> Write = new HashSet<string>(StringComparer.Ordinal)

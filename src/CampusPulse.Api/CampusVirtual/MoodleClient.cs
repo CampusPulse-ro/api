@@ -418,12 +418,17 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             }
 
             var status = (int)response.StatusCode;
-            if (response.Content.Headers.ContentType?.MediaType is "application/json" && status == 200)
+            // Moodle answers an error as JSON without a Content-Disposition (HTTP 200 for a refused token, 404 for a missing
+            // file); a file always comes with one, a course's own .json too (measured on the lab, 2026-12-07). So only an
+            // answer without it, shaped as Moodle's error ({errorcode, error | exception}), is an error.
+            if (response.Content.Headers.ContentType?.MediaType is "application/json" && response.Content.Headers.ContentDisposition is null
+                && status is 200 or 404)
             {
+                var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
                 JsonElement body;
                 try
                 {
-                    body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken)).RootElement.Clone();
+                    body = JsonDocument.Parse(bytes).RootElement.Clone();
                 }
                 catch (JsonException e)
                 {
@@ -431,9 +436,20 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
                     throw new MoodleUnavailableException("not a Moodle answer", e);
                 }
 
-                var error = ErrorOf(body) ?? new MoodleErrorException("unknown", null);
-                outcome = OutcomeOf(error);
-                throw error;
+                if (ErrorOf(body) is { } error)
+                {
+                    outcome = OutcomeOf(error);
+                    throw error;
+                }
+
+                // Not an error after all: the file, from the bytes already read.
+                var file = new ByteArrayContent(bytes);
+                foreach (var header in response.Content.Headers)
+                {
+                    file.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+
+                response.Content = file;
             }
 
             if (status is not (200 or 206 or 304))

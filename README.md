@@ -640,7 +640,7 @@ in meaning):
 
 | Method + path | Answer |
 |---|---|
-| `GET /me/campus-virtual/courses` | `{ academicYear, semester, studentYear, groups }`: the courses in the order the app shows them. `groups[].kind`: `yourYear` (one group per semester, `semesterState` `current` / `upcoming` / `earlier`), `otherYear` (a year the student is also in, nearest first), `faculty` (news, consultations, practice, thesis: no year), `past` (courses CampusPulse kept, by academic year). A course: ids and names, `code` (from UPT's short name `S1-L-AC-CTIEN4-O-SVV`: year, semester, level, faculty, programme, sub-group, elective, subject code; else the year from the category `L-AC-CTIEN-4`), `access` (`active` or `history`), staff names, Campus Virtual's `progress`, `nextDueAt` and `dueCount` (14 days), `newCount` (changed since the last visit), `cvUrl`. **The student's year** is their profile's cohort code (`institution` `l_ac_ctien_2023` = year 4 in 2026-2027), unless their courses clearly say another (a repeated year); semester 1 runs from September to February. Within a group, the courses of the student's timetable come first, in the order of their next classes |
+| `GET /me/campus-virtual/courses` | `{ academicYear, semester, studentYear, groups }`: the courses in the order the app shows them. `groups[].kind`: `yourYear` (one group per semester, `semesterState` `current` / `upcoming` / `earlier`), `otherYear` (a year the student is also in, nearest first), `faculty` (news, consultations, practice, thesis: no year), `past` (courses CampusPulse kept, by academic year). A course: ids and names, `code` (from UPT's short name `S1-L-AC-CTIEN4-O-SVV`: year, semester, level, faculty, programme, sub-group, elective, subject code; else the year from the category `L-AC-CTIEN-4`), `access` (`active` or `history`), staff names, Campus Virtual's `progress`, `nextDueAt` and `dueCount` (14 days), `newCount` (changed since the last visit), `counts` (null until the poller counted them: `assignments` and `handedIn`, each assignment's own submission status, so a draft isn't handed in; `quizzes` and `attempted`, from the grade report: a submission date or a grade; `countedAt`), `cvUrl`. **The student's year** is their profile's cohort code (`institution` `l_ac_ctien_2023` = year 4 in 2026-2027), unless their courses clearly say another (a repeated year); semester 1 runs from September to February. Within a group, the courses of the student's timetable come first, in the order of their next classes |
 | `GET /me/campus-virtual/courses/{courseId}` | the header (names, code, category, start, summary, image) and `staff[]`: Campus Virtual's course contacts with `roles` from the student's timetable (`lecture`, `lab`, `seminar`, `project`: only when exactly one person matches that class's teacher by surname and initial; never a guess), `canMessage`, `requiresContact`, `online` (only when they show it), `photo` |
 | `GET /me/campus-virtual/courses/{courseId}/contents` | `{ mode, parts, sections }`. **Mode** `parts` when a section names the course part (lecture, course, curs) and another a lab, seminar or project (8 of 12 UPT courses): every item gets a `part` (`info` for section 0, `course`, `lab`, `seminar`, `project`, `exam`, `other`) from the student's re-tag of its section, its own name when that clearly says another part ("Lab 1 assignment" in "Course 1": `movedFrom` names the section), its section's name, or nothing (`other`, never hidden; `parts` counts each). `weeks` (sections named after weeks or dates): the teacher's order and a `kindChip` per item from its name. `plain` otherwise. Moodle 5 **subsections** come nested at their item (`subsection`). Hidden sections and items are left out; restricted ones stay with `available: false` and the `restriction` in plain text. Items carry `files` (file references, below), `link` for URLs (domain, service: `youtube`, `sharepoint`, `onedrive`…, YouTube's embed address), `html` for labels, `done` where completion is tracked, `dates`, `isNew` (added or changed since the last visit), `cvUrl` (the activity itself on Campus Virtual) |
 | `PUT /me/campus-virtual/courses/{courseId}/section-parts` | `{ "parts": { "<sectionId>": "lab" } }`: the student's re-tags, replacing the earlier ones (`{}` resets). Kept on our server only (mobile and web follow), never sent to Campus Virtual. **400** for a section id that isn't a number or the part `info` |
@@ -736,6 +736,53 @@ Every messaging function acts as the token's own user only: the parameter that n
 account at the call (`MoodleFunctions.ActingUser`). Not done, on purpose: teacher emails from UPT's public staff pages
 (the department sites publish them; using them needs Sebastian's decision and a privacy-notice line first).
 
+**Notifications** (CampusPulse's own inbox, UX spec 09; `Notifications.cs`, `CampusVirtualPolling.cs`). A background
+service polls each connected student's Campus Virtual and turns what is new into inbox items, pushed to their phones
+through the Expo setup above (the devices of `POST /me/devices`):
+
+| Endpoint | Answers |
+|---|---|
+| `GET /me/notifications?before=` | `{ items, unread, more }`: 50 a page, newest first (`before` = the last item's `id` for the next page). An item: `id`, `kind` (`message`, `grade`, `announcement`, `campusVirtual`), `courseId`, `title`, `body`, `target` (what it opens: `conversation:<id>`, `grades:<courseId>`, `discussion:<id>`, or a Campus Virtual address for `campusVirtual`), `createdAt`, `read` |
+| `POST /me/notifications/read` | `{ "ids": [ … ] }` (1 to 500 of the student's own; others' are ignored) or `{ "all": true }` → **204**; **400** for neither |
+| `GET`/`PUT /me/notification-settings` | `{ messages, grades, announcements, campusVirtual }`, all `true` until changed: which kinds are **pushed**; the inbox keeps every kind |
+| `GET /me/campus-virtual/unread` | `{ messages, notifications, polledAt }`: conversations with unread messages at the last poll, unread inbox items. No call to Campus Virtual |
+
+What it finds, each once (a unique source key per student):
+- **message**: a conversation whose last message, from someone else, came after the last poll and is unread, not
+  muted. Title: the sender (and the group's name); the push's body is the message's text (≤ 180 characters), which is
+  **never stored**: the item keeps who and where only. Pushed with high priority.
+- **announcement**: a news-forum discussion posted since the last poll (the announcements feed, which never reads the
+  posts, so nothing is marked read). Title: the course; body: the subject; the push adds the author and an excerpt.
+- **grade**: a grade item that got a grade or a new one since the poller last read that course's grade report (the same
+  snapshot as "new since your last visit"). Body: `<item>: 9.25 / 10`.
+- **campusVirtual**: Campus Virtual's own notifications (`message_popup_get_popup_notifications`), newer than the last
+  seen. Left out: the receipt of the student's own hand-in (`submissionreceipt`), a forum notification about a
+  discussion already announced, and grading ones (`feedbackavailable`, quiz graded), which bring the grades check
+  forward instead, so the grade itself is told.
+- Nothing from before the student connected: the first poll of each kind is the baseline.
+- Grades and counts cover the student's current courses (not ended) that the courses list has kept a row for: the
+  poller makes no course rows of its own (and upserts its state row), so it never races the student's own requests. A
+  list that adds courses brings both checks forward to the next tick.
+
+**Rates** (`CampusVirtual__Poller__*`, UX spec 09 §9.5): the student is **active** after any Campus Virtual request,
+the inbox or the badges in the last 15 minutes (`active_at`, the database's clock, written at most once a minute).
+
+| Check | Active | Idle |
+|---|---|---|
+| Messages | 60 s | 10 min |
+| Campus Virtual's notifications | 2 min | 15 min |
+| Announcements | 15 min | 1 h |
+| Grades | 1 h, and right after a grading notification | 3 h, idem |
+| Counts (handed in, attempted) | 6 h, and at the next tick after a save through the API | 6 h |
+
+A tick every 15 s (`TickSeconds`) takes at most 30 students with checks due (`MaxStudentsPerTick`, the most overdue
+first) and polls them one at a time, so their calls share **the global cap** (below) with the students' own requests;
+a counts check costs one call per assignment, hence its slow rate. A refused token marks the connection `reconnect` and
+stops polling it. `CampusVirtual__Poller__Enabled=false` turns it off (the tests do). Items are kept **90 days**.
+Tables: `notifications`, `notification_settings`, `campus_virtual_poll_states`, all deleted with the account. Logs:
+`Notifications for <account id>: <n> new, <n> pushed, <n> refused`; a poll that stops on a Campus Virtual error says
+which (EventId 871).
+
 **The global cap:** every student's calls to Campus Virtual together (web service calls, uploads, file fetches) go at
 most `CampusVirtual__MaxCallsPerSecond` (8) a second; past it they wait their turn, within their own timeout (then
 `campus-virtual-unavailable`). Per process: stage and prod each have theirs.
@@ -745,7 +792,8 @@ when it was listed and when access ended, the last visit, the re-tags, and **sna
 as built, with when each item was first seen and changed) and of the grades. They feed "new since your last visit",
 search and **history**: kept while access lasts, frozen when Campus Virtual stops answering (the last good copy, never
 overwritten by the empty answer), until the student deletes them. And when each forum discussion was last opened
-(`campus_virtual_discussion_reads`). Never file bytes, message texts or post bodies.
+(`campus_virtual_discussion_reads`), the poller's state and the inbox (below). Never file bytes, message texts or post
+bodies.
 
 **Writes are checked before they are sent** (shared `CLAUDE.md` → Campus Virtual): only from an explicit request of the
 student, which the clients put behind a confirmation naming what changes.
@@ -813,7 +861,8 @@ course module (the token's own user), `mod_choice_get_choices_by_courses`, `mod_
 `mod_choice_get_choice_results`, `mod_choicegroup_get_choicegroup_options` only with the token's own user id, and
 `core_comment_get_comments` only for assignment submission comments, `core_message_get_conversations`, `_get_conversation`,
 `_get_conversation_messages`, `_get_conversation_between_users`, `_get_unread_conversation_counts`, `_message_search_users`,
-`_get_user_contacts`, `_get_contact_requests`, `core_user_get_course_user_profiles`) and writes
+`_get_user_contacts`, `_get_contact_requests`, `core_user_get_course_user_profiles`, `message_popup_get_popup_notifications`
+only for the token's own user (`useridto`)) and writes
 (`core_completion_update_activity_completion_status_manually`, `mod_assign_save_submission`, `mod_assign_submit_for_grading`,
 the draft upload, `mod_forum_add_discussion`, `mod_forum_add_discussion_post`, `mod_forum_update_discussion_post`,
 `mod_forum_delete_post`, `mod_choice_submit_choice_response`, `mod_choice_delete_choice_responses`,
@@ -824,7 +873,7 @@ only one submission comment at a time, `core_comment_delete_comments`, `core_mes
 `_create_contact_request`, `_confirm_contact_request`, `_decline_contact_request`, `_block_user`, `_unblock_user`). Never
 `tool_mobile_call_external_functions` (it would call anything), `tool_mobile_get_autologin_key`, anything that changes
 the account, or any `*_view_*` function (they record views and completion): those are refused even if added to a list.
-The notifications inbox, the poller and push, quizzes and the office-file converter come in later PRs.
+Quizzes and the office-file converter come in later PRs.
 
 **Usage log:** every call is one Information line, `Campus Virtual <function> for <account id>: <outcome> in <n> ms`
 (outcomes: `ok`, `token-refused`, `error <moodle code>`, `refused`, `unreachable`, `timeout`, `http-<status>`,

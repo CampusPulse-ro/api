@@ -25,5 +25,7 @@ public static class TestLimits
         builder.UseSetting("TimetableCache:VersionCheckSeconds", "0");
         // The global cap on calls to Campus Virtual is tested on its own (CampusVirtualRateCapTests).
         builder.UseSetting("CampusVirtual:MaxCallsPerSecond", "10000");
+        // The Campus Virtual poller is driven by its own tests (CampusVirtualPolling), never in the background.
+        builder.UseSetting("CampusVirtual:Poller:Enabled", "false");
     }
 }

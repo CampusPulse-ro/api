@@ -79,6 +79,25 @@ public sealed class CampusVirtualCourse
 
     public void Visited(DateTimeOffset now) => LastVisitAt = now;
 
+    /// <summary>The course's assignments, and how many the student handed in (submitted for grading); null until the
+    /// poller counted them.</summary>
+    public int? AssignmentsTotal { get; private set; }
+
+    public int? AssignmentsHandedIn { get; private set; }
+
+    /// <summary>The course's quizzes (graded ones), and how many the student finished an attempt of.</summary>
+    public int? QuizzesTotal { get; private set; }
+
+    public int? QuizzesAttempted { get; private set; }
+
+    /// <summary>When the assignments were last counted; null to count them at the next poll (after a save).</summary>
+    public DateTimeOffset? CountedAt { get; private set; }
+
+    public void AssignmentsCounted(int total, int handedIn, DateTimeOffset now) =>
+        (AssignmentsTotal, AssignmentsHandedIn, CountedAt) = (total, handedIn, now);
+
+    public void QuizzesCounted(int total, int attempted) => (QuizzesTotal, QuizzesAttempted) = (total, attempted);
+
     public void Retag(string? sectionParts) => SectionParts = sectionParts;
 
     public void StructureTaken(string structure, DateTimeOffset now)

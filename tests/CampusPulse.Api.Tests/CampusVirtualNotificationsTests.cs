@@ -1,0 +1,406 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CampusPulse.Api.CampusVirtual;
+using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace CampusPulse.Api.Tests;
+
+/// <summary>The poller's schedule, how Campus Virtual's own notifications are told apart, and the acting-user pin.</summary>
+public sealed class CampusVirtualPollingRulesTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+
+    private static CampusVirtualPollState State(TimeSpan? activeAgo, TimeSpan polledAgo) => new(Guid.NewGuid())
+    {
+        ActiveAt = activeAgo is { } active ? Now - active : null,
+        MessagesAt = Now - polledAgo,
+        PopupsAt = Now - polledAgo,
+        AnnouncementsAt = Now - polledAgo,
+        GradesAt = Now - polledAgo,
+        CountsAt = Now - polledAgo,
+    };
+
+    /// <summary>One of Campus Virtual's notifications, shaped as <c>message_popup_get_popup_notifications</c> answers.</summary>
+    public static JsonObject Popup(long id, string component, string eventType, string? messageType, string subject = "Subject",
+        string url = LabFixtures.Site + "/course/view.php?id=3", string urlName = "Distributed systems and algorithms") => new()
+        {
+            ["id"] = id,
+            ["useridfrom"] = 5,
+            ["useridto"] = 3,
+            ["subject"] = subject,
+            ["shortenedsubject"] = subject,
+            ["text"] = $"<p>{subject}</p>",
+            ["smallmessage"] = subject,
+            ["contexturl"] = url,
+            ["contexturlname"] = urlName,
+            ["timecreated"] = Now.ToUnixTimeSeconds(),
+            ["timeread"] = null,
+            ["read"] = false,
+            ["deleted"] = false,
+            ["component"] = component,
+            ["eventtype"] = eventType,
+            ["customdata"] = messageType is null ? null : JsonSerializer.Serialize(new { messagetype = messageType, courseid = "3" }),
+        };
+
+    [Fact]
+    public void A_student_using_the_app_is_polled_at_the_specs_rates_and_slower_when_idle()
+    {
+        var rates = new CampusVirtualPollerOptions();
+        Assert.Equal(PollChecks.All, rates.Due(null, Now)); // never polled: everything (that first poll is the baseline)
+
+        // Using the app (a request in the last 15 minutes): messages every minute, notifications every 2, announcements every 15.
+        var using1 = TimeSpan.FromMinutes(1);
+        Assert.Equal(PollChecks.None, rates.Due(State(using1, TimeSpan.FromSeconds(30)), Now));
+        Assert.Equal(PollChecks.Messages, rates.Due(State(using1, TimeSpan.FromSeconds(60)), Now));
+        Assert.Equal(PollChecks.Messages | PollChecks.Popups, rates.Due(State(using1, TimeSpan.FromMinutes(2)), Now));
+        Assert.Equal(PollChecks.Messages | PollChecks.Popups | PollChecks.Announcements, rates.Due(State(using1, TimeSpan.FromMinutes(15)), Now));
+        Assert.Equal(PollChecks.All & ~PollChecks.Counts, rates.Due(State(using1, TimeSpan.FromHours(1)), Now));
+
+        // Idle: messages every 10 minutes, notifications every 15, announcements hourly, grades every 3 hours, counts every 6.
+        Assert.Equal(PollChecks.None, rates.Due(State(TimeSpan.FromMinutes(16), TimeSpan.FromMinutes(9)), Now));
+        Assert.Equal(PollChecks.Messages, rates.Due(State(TimeSpan.FromMinutes(16), TimeSpan.FromMinutes(10)), Now));
+        Assert.Equal(PollChecks.Messages | PollChecks.Popups, rates.Due(State(null, TimeSpan.FromMinutes(59)), Now));
+        Assert.Equal(PollChecks.Messages | PollChecks.Popups | PollChecks.Announcements, rates.Due(State(null, TimeSpan.FromHours(1)), Now));
+        Assert.Equal(PollChecks.Messages | PollChecks.Popups | PollChecks.Announcements, rates.Due(State(null, TimeSpan.FromMinutes(179)), Now));
+        Assert.Equal(PollChecks.All & ~PollChecks.Counts, rates.Due(State(null, TimeSpan.FromHours(3)), Now));
+        Assert.Equal(PollChecks.All, rates.Due(State(null, TimeSpan.FromHours(6)), Now));
+
+        // A grading notification brings the grades check forward; a hand-in through CampusPulse, the counts.
+        var graded = State(using1, TimeSpan.FromSeconds(10));
+        (graded.GradesSoon, graded.CountsAt) = (true, null);
+        Assert.Equal(PollChecks.Grades | PollChecks.Counts, rates.Due(graded, Now));
+    }
+
+    [Fact]
+    public void Campus_virtuals_own_notifications_are_told_apart()
+    {
+        var recorded = LabFixtures.Element("message_popup_get_popup_notifications").GetProperty("notifications").EnumerateArray()
+            .ToDictionary(n => n.GetProperty("id").GetInt64());
+        Assert.Equal(PopupKind.OwnReceipt, Popups.KindOf(recorded[632])); // "You submitted your answer to Lab 3", as the lab sends it
+        Assert.Equal(PopupKind.Other, Popups.KindOf(recorded[627])); // a course's welcome
+
+        static JsonElement Of(JsonObject popup) => JsonSerializer.SerializeToElement(popup);
+        Assert.Equal(PopupKind.Grading, Popups.KindOf(Of(Popup(1, "mod_assign", "assign_notification", "feedbackavailable"))));
+        Assert.Equal(PopupKind.Grading, Popups.KindOf(Of(Popup(2, "mod_quiz", "attempt_grading_complete", null))));
+        Assert.Equal(PopupKind.Other, Popups.KindOf(Of(Popup(3, "mod_forum", "posts", null))));
+        var broken = Popup(4, "mod_assign", "assign_notification", null);
+        broken["customdata"] = "{not json";
+        Assert.Equal(PopupKind.Other, Popups.KindOf(Of(broken)));
+    }
+
+    [Fact]
+    public async Task Campus_virtuals_notifications_are_read_only_as_the_tokens_own_user()
+    {
+        const string token = "0123456789abcdef0123456789abcdef";
+        var moodle = new FakeMoodle();
+        moodle.Tokens[token] = (3301, "ana.pop", "Pop Ana");
+        moodle.Answers["message_popup_get_popup_notifications"] = _ => new JsonObject { ["notifications"] = new JsonArray(), ["unreadcount"] = 0 };
+        var client = new MoodleClient(new HttpClient(moodle) { BaseAddress = new Uri("https://cv.test/") }, Options.Create(new CampusVirtualOptions()),
+            new Logger<MoodleClient>(LoggerFactory.Create(_ => { })));
+        var own = new MoodleSession(Guid.NewGuid(), token, 3301);
+        MoodleParams To(long user) => new MoodleParams().Add("useridto", user).Add("newestfirst", true).Add("limit", 20).Add("offset", 0);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.ReadAsync(own, MoodleFunctions.PopupNotifications, To(4), CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.ReadAsync(new MoodleSession(Guid.NewGuid(), token), MoodleFunctions.PopupNotifications, To(3301), CancellationToken.None));
+        Assert.Empty(moodle.Calls);
+
+        await client.ReadAsync(own, MoodleFunctions.PopupNotifications, To(3301), CancellationToken.None);
+        Assert.Single(moodle.Calls);
+    }
+}
+
+/// <summary>The poller against the lab's recorded answers (student1, Moodle id 3), the inbox, the push settings, the counts.</summary>
+public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factory) : IClassFixture<PostgresAppFactory>
+{
+    private sealed class Lab : IDisposable
+    {
+        public Lab(PostgresAppFactory factory)
+        {
+            App = new CampusVirtualApp(factory, baseUrl: LabFixtures.Site);
+            LabFixtures.Use(App.Moodle);
+            LabForums.Use(App.Moodle, LabForums.Posts(), LabForums.Forums());
+            var moodle = App.Moodle;
+            moodle.Answers["core_message_get_conversations"] = _ => Conversations.DeepClone();
+            moodle.Answers["message_popup_get_popup_notifications"] = _ => Popups.DeepClone();
+            var discussions = moodle.Answers["mod_forum_get_forum_discussions"];
+            moodle.Answers["mod_forum_get_forum_discussions"] = fields => fields["forumid"] == "1" ? News.DeepClone() : discussions(fields);
+            var grades = moodle.Answers["gradereport_user_get_grade_items"];
+            moodle.Answers["gradereport_user_get_grade_items"] = fields => fields["courseid"] == "3" ? Grades.DeepClone() : grades(fields);
+            moodle.Courses[3] = ("Distributed systems and algorithms",
+            [
+                FakeMoodle.Assignment(101, 201, 3, "Lab 1", onlineText: true),
+                FakeMoodle.Assignment(102, 202, 3, "Lab 2", onlineText: true),
+                FakeMoodle.Assignment(103, 203, 3, "Lab 3", onlineText: true),
+            ]);
+            moodle.Submissions[101] = new FakeMoodle.Submission { Status = "submitted", CanEdit = false, CanSubmit = false };
+            moodle.Submissions[102] = new FakeMoodle.Submission { Status = "draft" };
+        }
+
+        public CampusVirtualApp App { get; }
+
+        public JsonNode Conversations { get; } = LabFixtures.Response("core_message_get_conversations");
+
+        public JsonNode Popups { get; } = LabFixtures.Response("message_popup_get_popup_notifications");
+
+        public JsonNode News { get; } = LabFixtures.Response("mod_forum_get_forum_discussions", "news");
+
+        public JsonNode Grades { get; } = LabFixtures.Response("gradereport_user_get_grade_items", "c1");
+
+        public TestClock Clock => App.Accounts.Clock;
+
+        public long Later(TimeSpan by) => (Clock.GetUtcNow() + by).ToUnixTimeSeconds();
+
+        public async Task<PollChecks> Poll(Guid userId, PollChecks checks = PollChecks.All)
+        {
+            await using var scope = App.Accounts.App.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(userId, checks, CancellationToken.None);
+        }
+
+        public async Task<T> Db<T>(Func<CampusPulseDbContext, Task<T>> read)
+        {
+            await using var scope = App.Accounts.App.Services.CreateAsyncScope();
+            return await read(scope.ServiceProvider.GetRequiredService<CampusPulseDbContext>());
+        }
+
+        /// <summary>A new last message in a conversation, from <paramref name="from"/>.</summary>
+        public void Message(long conversation, long id, long from, string html, bool muted = false)
+        {
+            var c = Conversations["conversations"]!.AsArray().Single(c => (long)c!["id"]! == conversation)!;
+            c["messages"] = new JsonArray(new JsonObject
+            {
+                ["id"] = id,
+                ["useridfrom"] = from,
+                ["text"] = html,
+                ["timecreated"] = Later(TimeSpan.FromSeconds(1)),
+            });
+            c["unreadcount"] = ((int?)c["unreadcount"] ?? 0) + 1;
+            c["ismuted"] = muted;
+        }
+
+        public void Dispose() => App.Dispose();
+    }
+
+    private static async Task Register(CampusVirtualApp app, CampusVirtualApp.Student student, string token) =>
+        Assert.True((await app.Accounts.Send(HttpMethod.Post, "/me/devices", new { token, platform = "android" }, student.AccessToken)).IsSuccessStatusCode);
+
+    private static async Task<NotificationPage> Inbox(CampusVirtualApp app, CampusVirtualApp.Student student, Guid? before = null) =>
+        await app.Read<NotificationPage>(await app.Get(student, before is { } id ? $"/me/notifications?before={id}" : "/me/notifications"));
+
+    private static JsonElement[] PushedMessages(CampusVirtualApp app) =>
+        [.. app.Moodle.Expo.Sends.SelectMany(s => s.Body.EnumerateArray())];
+
+    [PostgresFact]
+    public async Task The_poller_tells_what_is_new_once_and_pushes_it_without_keeping_message_text()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        var phone = PushTesting.NewToken();
+        await Register(app, student, phone);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses")); // the app's home: the course rows
+
+        // The first poll is the baseline: what was there before the student connected tells nothing.
+        Assert.Equal(PollChecks.All, await lab.Poll(student.Id));
+        Assert.Empty((await Inbox(app, student)).Items);
+        Assert.Empty(app.Moodle.Expo.Sends);
+
+        lab.Clock.Advance(TimeSpan.FromMinutes(5));
+        lab.Message(9, 120, from: 4, "<p>Ne vedem la 10?<br />\nÎn B 012</p>");
+        var news = lab.News["discussions"]!.AsArray();
+        var announcement = news[0]!.DeepClone();
+        (announcement["id"], announcement["discussion"], announcement["name"], announcement["subject"]) = (40, 30, "Lab moved to B 012", "Lab moved to B 012");
+        (announcement["created"], announcement["modified"], announcement["timemodified"]) = (lab.Later(TimeSpan.Zero), lab.Later(TimeSpan.Zero), lab.Later(TimeSpan.Zero));
+        (announcement["message"], announcement["attachment"], announcement["attachments"]) = ("<p>Wednesday's lab is in B 012.</p>", false, new JsonArray());
+        news.Insert(0, announcement);
+        var popups = lab.Popups["notifications"]!.AsArray();
+        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(700, "mod_forum", "posts", null, "Re: Exam date",
+            LabFixtures.Site + "/mod/forum/discuss.php?d=13&amp;parent=17#p51", "Exam date announced"));
+        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(701, "mod_assign", "assign_notification", "submissionreceipt", "Ați trimis răspunsul la Lab 1"));
+        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(702, "mod_assign", "assign_notification", "feedbackavailable", "Feedback for Homework 2"));
+        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(703, "mod_forum", "posts", null, "Lab moved to B 012",
+            LabFixtures.Site + "/mod/forum/discuss.php?d=30#p40", "Announcements"));
+        lab.Grades["usergrades"]![0]!["gradeitems"]!.AsArray().Single(i => (long)i!["id"]! == 45)!["graderaw"] = 9.25;
+
+        // The announcement first: Campus Virtual's notification about it (703) then tells nothing more. Then only messages and
+        // notifications are due, and the grading notification (702) brings the grades check forward on its own.
+        Assert.Equal(PollChecks.Announcements, await lab.Poll(student.Id, PollChecks.Announcements));
+        Assert.Equal(PollChecks.Messages | PollChecks.Popups | PollChecks.Grades, await lab.Poll(student.Id, PollChecks.Messages | PollChecks.Popups));
+
+        var inbox = await Inbox(app, student);
+        Assert.Equal(4, inbox.Unread);
+        var byKind = inbox.Items.ToDictionary(i => i.Kind);
+        Assert.Equal(4, byKind.Count);
+        Assert.Equal(("Șerban Testoiu", "", "conversation:9"), (byKind[NotificationKind.Message].Title, byKind[NotificationKind.Message].Body,
+            byKind[NotificationKind.Message].Target));
+        Assert.Equal(("Distributed systems and algorithms", "Homework 2 (submitted, awaiting grading): 9.25 / 10", "grades:3", (long?)3),
+            (byKind[NotificationKind.Grade].Title, byKind[NotificationKind.Grade].Body, byKind[NotificationKind.Grade].Target, byKind[NotificationKind.Grade].CourseId));
+        Assert.Equal(("Re: Exam date", "Exam date announced", LabFixtures.Site + "/mod/forum/discuss.php?d=13&parent=17#p51"),
+            (byKind[NotificationKind.CampusVirtual].Title, byKind[NotificationKind.CampusVirtual].Body, byKind[NotificationKind.CampusVirtual].Target));
+        Assert.Equal(("Lab moved to B 012", "discussion:30"), (byKind[NotificationKind.Announcement].Body, byKind[NotificationKind.Announcement].Target));
+
+        // Every one reached the phone; the message's push carries its text, which CampusPulse doesn't keep.
+        var pushed = PushedMessages(app);
+        Assert.Equal(4, pushed.Length);
+        Assert.All(pushed, p => Assert.Equal(phone, p.GetProperty("to").GetString()));
+        Assert.Equal(["announcement", "campusVirtual", "grade", "message"], pushed.Select(p => p.GetProperty("data").GetProperty("kind").GetString()).Order());
+        var message = pushed.Single(p => p.GetProperty("data").GetProperty("kind").GetString() == "message");
+        Assert.Equal(("Șerban Testoiu", "Ne vedem la 10?\nÎn B 012", "high", "conversation:9"), (message.GetProperty("title").GetString(),
+            message.GetProperty("body").GetString(), message.GetProperty("priority").GetString(), message.GetProperty("data").GetProperty("target").GetString()));
+        Assert.Equal(byKind[NotificationKind.Message].Id.ToString("D"), message.GetProperty("data").GetProperty("notificationId").GetString());
+        Assert.False(await lab.Db(db => db.Notifications.AnyAsync(n => n.Title.Contains("Ne vedem") || n.Body.Contains("Ne vedem"))));
+
+        // Nothing new: nothing told twice.
+        lab.Clock.Advance(TimeSpan.FromMinutes(5));
+        await lab.Poll(student.Id);
+        Assert.Equal(4, (await Inbox(app, student)).Items.Count);
+        Assert.Equal(4, PushedMessages(app).Length);
+    }
+
+    [PostgresFact]
+    public async Task Each_kind_reaches_the_phones_only_while_its_setting_is_on_and_muted_conversations_never_do()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await Register(app, student, PushTesting.NewToken());
+        await lab.Poll(student.Id);
+
+        Assert.Equal(new NotificationSettingsBody(true, true, true, true),
+            await app.Read<NotificationSettingsBody>(await app.Get(student, "/me/notification-settings")));
+        Assert.Equal(new NotificationSettingsBody(false, true, true, true), await app.Read<NotificationSettingsBody>(await app.Accounts.Send(HttpMethod.Put,
+            "/me/notification-settings", new NotificationSettingsBody(false, true, true, true), student.AccessToken)));
+
+        lab.Clock.Advance(TimeSpan.FromMinutes(2));
+        lab.Message(9, 121, from: 4, "<p>Unul</p>");
+        lab.Message(5, 122, from: 6, "<p>In the muted group</p>", muted: true);
+        await lab.Poll(student.Id, PollChecks.Messages);
+
+        var inbox = await Inbox(app, student);
+        Assert.Equal(["conversation:9"], inbox.Items.Select(i => i.Target));
+        Assert.Empty(app.Moodle.Expo.Sends); // messages are off
+        var unread = await app.Read<CampusVirtualUnread>(await app.Get(student, "/me/campus-virtual/unread"));
+        Assert.Equal((3, 1), (unread.Messages, unread.Notifications)); // conversations 7, 5 and 9 have unread messages
+
+        await app.Accounts.Send(HttpMethod.Put, "/me/notification-settings", new NotificationSettingsBody(true, true, true, true), student.AccessToken);
+        lab.Clock.Advance(TimeSpan.FromMinutes(2));
+        lab.Message(9, 123, from: 4, "<p>Doi</p>");
+        await lab.Poll(student.Id, PollChecks.Messages);
+        Assert.Equal(["Doi"], PushedMessages(app).Select(p => p.GetProperty("body").GetString()));
+    }
+
+    [PostgresFact]
+    public async Task The_inbox_pages_marks_read_and_belongs_to_its_student()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        var other = await app.ConnectedStudent();
+        await using (var scope = app.Accounts.App.Services.CreateAsyncScope())
+        {
+            var notifier = scope.ServiceProvider.GetRequiredService<Notifier>();
+            NewNotification Item(int i) => new(NotificationKind.CampusVirtual, $"cv:{i}", null, $"Item {i}", "", null, $"Item {i}", "");
+            for (var i = 0; i < 55; i++)
+            {
+                lab.Clock.Advance(TimeSpan.FromSeconds(1));
+                await notifier.AddAsync(student.Id, [Item(i)], CancellationToken.None);
+            }
+
+            await notifier.AddAsync(other.Id, [Item(1), Item(2)], CancellationToken.None);
+            Assert.Empty(await notifier.AddAsync(student.Id, [Item(3)], CancellationToken.None)); // already there
+        }
+
+        var first = await Inbox(app, student);
+        Assert.Equal((50, true, 55), (first.Items.Count, first.More, first.Unread));
+        Assert.Equal("Item 54", first.Items[0].Title); // newest first
+        var second = await Inbox(app, student, first.Items[^1].Id);
+        Assert.Equal((5, false), (second.Items.Count, second.More));
+        Assert.Equal(55, first.Items.Concat(second.Items).Select(i => i.Id).Distinct().Count());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Accounts.Send(HttpMethod.Post, "/me/notifications/read",
+            new { ids = new[] { first.Items[0].Id, first.Items[1].Id } }, student.AccessToken)).StatusCode);
+        Assert.Equal(53, (await Inbox(app, student)).Unread);
+        Assert.True((await Inbox(app, student)).Items[0].Read);
+
+        // Another student's ids mark nothing of theirs.
+        await app.Accounts.Send(HttpMethod.Post, "/me/notifications/read", new { ids = (await Inbox(app, other)).Items.Select(i => i.Id) }, student.AccessToken);
+        Assert.Equal(2, (await Inbox(app, other)).Unread);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await app.Accounts.Send(HttpMethod.Post, "/me/notifications/read", new { ids = Array.Empty<Guid>() },
+            student.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Accounts.Send(HttpMethod.Post, "/me/notifications/read", new { all = true },
+            student.AccessToken)).StatusCode);
+        Assert.Equal((0, 2), ((await Inbox(app, student)).Unread, (await Inbox(app, other)).Unread));
+    }
+
+    [PostgresFact]
+    public async Task The_courses_list_counts_assignments_handed_in_and_a_hand_in_through_campuspulse_counts_again()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        var before = await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        Assert.All(before.Groups.SelectMany(g => g.Courses), c => Assert.Null(c.Counts)); // not counted yet
+
+        await lab.Poll(student.Id);
+        var list = await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        var dsa = list.Groups.SelectMany(g => g.Courses).Single(c => c.Id == 3).Counts!;
+        // Lab 1 handed in, Lab 2 a draft, Lab 3 not started; the lab's DSA grade report has no quizzes.
+        Assert.Equal((3, 1, 0, 0), (dsa.Assignments, dsa.HandedIn, dsa.Quizzes, dsa.Attempted));
+        Assert.True((lab.Clock.GetUtcNow() - dsa.CountedAt!.Value).Duration() < TimeSpan.FromMilliseconds(1));
+        Assert.NotNull(await lab.Db(db => db.CampusVirtualPollStates.Where(s => s.UserId == student.Id).Select(s => s.CountsAt).SingleAsync()));
+
+        Assert.Equal(HttpStatusCode.OK, (await app.Save(student, 3, 102, text: "<p>Raportul</p>")).StatusCode);
+        Assert.Null(await lab.Db(db => db.CampusVirtualPollStates.Where(s => s.UserId == student.Id).Select(s => s.CountsAt).SingleAsync()));
+        Assert.True(new CampusVirtualPollerOptions().Due(await lab.Db(db => db.CampusVirtualPollStates.SingleAsync(s => s.UserId == student.Id)),
+            lab.Clock.GetUtcNow()).HasFlag(PollChecks.Counts));
+    }
+
+    [PostgresFact]
+    public async Task The_poller_makes_no_rows_of_its_own_so_it_never_races_the_students_requests()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+
+        // The student's request made the poll state first (TouchAsync): the poll uses it, and keeps its activity.
+        Assert.Empty((await Inbox(app, student)).Items);
+        var active = await lab.Db(db => db.CampusVirtualPollStates.Where(s => s.UserId == student.Id).Select(s => s.ActiveAt).SingleAsync());
+        Assert.NotNull(active);
+        Assert.Equal(PollChecks.All, await lab.Poll(student.Id));
+        Assert.Equal(active, await lab.Db(db => db.CampusVirtualPollStates.Where(s => s.UserId == student.Id).Select(s => s.ActiveAt).SingleAsync()));
+
+        // Courses the list never kept are left alone (the list makes their rows): no grades read, nothing counted, no row.
+        Assert.Empty(app.Moodle.CallsOf("gradereport_user_get_grade_items"));
+        Assert.Empty(app.Moodle.CallsOf("mod_assign_get_submission_status"));
+        Assert.False(await lab.Db(db => db.CampusVirtualCourses.AnyAsync(c => c.UserId == student.Id)));
+
+        // Listing them makes the rows and brings both checks forward to the next tick.
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        var state = await lab.Db(db => db.CampusVirtualPollStates.SingleAsync(s => s.UserId == student.Id));
+        Assert.Equal(PollChecks.Grades | PollChecks.Counts, new CampusVirtualPollerOptions().Due(state, lab.Clock.GetUtcNow()) & (PollChecks.Grades | PollChecks.Counts));
+        await lab.Poll(student.Id, PollChecks.Grades | PollChecks.Counts);
+        Assert.NotEmpty(app.Moodle.CallsOf("gradereport_user_get_grade_items"));
+        Assert.NotEmpty(app.Moodle.CallsOf("mod_assign_get_submission_status"));
+    }
+
+    [PostgresFact]
+    public async Task A_refused_token_stops_the_poll_and_asks_the_student_to_reconnect()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        app.Moodle.Tokens.Remove(student.MoodleToken);
+
+        Assert.Equal(PollChecks.None, await lab.Poll(student.Id));
+        var status = await app.Read<JsonElement>(await app.Get(student, "/me/campus-virtual"));
+        Assert.Equal("reconnect", status.GetProperty("status").GetString());
+        Assert.Equal(PollChecks.None, await lab.Poll(student.Id)); // and it isn't polled again
+    }
+}
