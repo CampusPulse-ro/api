@@ -1,0 +1,179 @@
+{
+  "function": "mod_choice_get_choice_results",
+  "calls": [
+    {
+      "label": "open",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 4
+      },
+      "response": {
+        "options": [
+          {
+            "id": 10,
+            "text": "Tuesday 16:00-18:00",
+            "maxanswer": 2,
+            "userresponses": [],
+            "numberofuser": 0,
+            "percentageamount": 0
+          },
+          {
+            "id": 11,
+            "text": "Tuesday 18:00-20:00",
+            "maxanswer": 2,
+            "userresponses": [],
+            "numberofuser": 0,
+            "percentageamount": 0
+          },
+          {
+            "id": 12,
+            "text": "Thursday 12:00-14:00",
+            "maxanswer": 1,
+            "userresponses": [],
+            "numberofuser": 0,
+            "percentageamount": 0
+          }
+        ],
+        "warnings": [],
+        "userresponse": []
+      }
+    },
+    {
+      "label": "answered",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 5
+      },
+      "response": {
+        "options": [
+          {
+            "id": 13,
+            "text": "January 20",
+            "maxanswer": 0,
+            "userresponses": [],
+            "numberofuser": 1,
+            "percentageamount": 50
+          },
+          {
+            "id": 14,
+            "text": "January 27",
+            "maxanswer": 0,
+            "userresponses": [],
+            "numberofuser": 1,
+            "percentageamount": 50
+          },
+          {
+            "id": 15,
+            "text": "February 3",
+            "maxanswer": 0,
+            "userresponses": [],
+            "numberofuser": 2,
+            "percentageamount": 100
+          }
+        ],
+        "warnings": [],
+        "userresponse": [
+          {
+            "optionid": 13,
+            "text": "January 20"
+          },
+          {
+            "optionid": 15,
+            "text": "February 3"
+          }
+        ]
+      }
+    },
+    {
+      "label": "closed",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 6
+      },
+      "response": {
+        "options": [
+          {
+            "id": 16,
+            "text": "Yes",
+            "maxanswer": 0,
+            "userresponses": [],
+            "numberofuser": 0,
+            "percentageamount": 0
+          },
+          {
+            "id": 17,
+            "text": "No",
+            "maxanswer": 0,
+            "userresponses": [],
+            "numberofuser": 0,
+            "percentageamount": 0
+          }
+        ],
+        "warnings": [],
+        "userresponse": []
+      }
+    },
+    {
+      "label": "open after answering",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 4
+      },
+      "response": {
+        "options": [
+          {
+            "id": 10,
+            "text": "Tuesday 16:00-18:00",
+            "maxanswer": 2,
+            "userresponses": [
+              {
+                "userid": 3,
+                "fullname": "Test Student",
+                "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+                "answerid": 18,
+                "timemodified": 1796657910
+              }
+            ],
+            "numberofuser": 1,
+            "percentageamount": 50
+          },
+          {
+            "id": 11,
+            "text": "Tuesday 18:00-20:00",
+            "maxanswer": 2,
+            "userresponses": [],
+            "numberofuser": 0,
+            "percentageamount": 0
+          },
+          {
+            "id": 12,
+            "text": "Thursday 12:00-14:00",
+            "maxanswer": 1,
+            "userresponses": [
+              {
+                "userid": 4,
+                "fullname": "Șerban Testoiu",
+                "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+                "answerid": 1,
+                "timemodified": 1796654464
+              }
+            ],
+            "numberofuser": 1,
+            "percentageamount": 50
+          }
+        ],
+        "warnings": [],
+        "userresponse": [
+          {
+            "optionid": 10,
+            "text": "Tuesday 16:00-18:00"
+          }
+        ]
+      }
+    }
+  ]
+}

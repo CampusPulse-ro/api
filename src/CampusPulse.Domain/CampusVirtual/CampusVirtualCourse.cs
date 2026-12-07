@@ -158,3 +158,31 @@ public sealed class CampusVirtualFile
     /// <summary>When a listing last named it.</summary>
     public DateTimeOffset ListedAt { get; private set; }
 }
+
+/// <summary>
+/// When a student last opened a Campus Virtual forum discussion in CampusPulse (CampusPulse-ro/api#86): what marks its
+/// posts "new" when Moodle doesn't track the forum's read posts for them (its default; when it does, Moodle's own
+/// unread state is used, and opening marks it read there too). Deleted with the account. Ids and a time only.
+/// </summary>
+public sealed class CampusVirtualDiscussionRead
+{
+    private CampusVirtualDiscussionRead()
+    {
+    }
+
+    public CampusVirtualDiscussionRead(Guid userId, long discussionId, DateTimeOffset readAt)
+    {
+        UserId = userId;
+        DiscussionId = discussionId;
+        ReadAt = readAt;
+    }
+
+    public Guid UserId { get; private set; }
+
+    /// <summary>Campus Virtual's discussion id.</summary>
+    public long DiscussionId { get; private set; }
+
+    public DateTimeOffset ReadAt { get; private set; }
+
+    public void Read(DateTimeOffset now) => ReadAt = now > ReadAt ? now : ReadAt;
+}

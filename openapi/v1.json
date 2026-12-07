@@ -5647,6 +5647,457 @@
         ]
       }
     },
+    "/me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/comments": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualSubmissionComments",
+        "parameters": [
+          {
+            "name": "courseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualComments"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "AddCampusVirtualSubmissionComment",
+        "parameters": [
+          {
+            "name": "courseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampusVirtualCommentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualComments"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/comments/{commentId}": {
+      "delete": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "DeleteCampusVirtualSubmissionComment",
+        "parameters": [
+          {
+            "name": "courseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualComments"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/me/campus-virtual/courses": {
       "get": {
         "tags": [
@@ -6945,6 +7396,1797 @@
           }
         ]
       }
+    },
+    "/me/campus-virtual/forums/{cmid}": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualForum",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualForum"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/forums/{cmid}/discussions": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualForumDiscussions",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualDiscussionPage"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "StartCampusVirtualDiscussion",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ForumPostForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualDiscussion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/discussions/{discussionId}": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualDiscussion",
+        "parameters": [
+          {
+            "name": "discussionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualDiscussion"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/posts/{postId}/replies": {
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "ReplyToCampusVirtualPost",
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ForumPostForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualDiscussion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/posts/{postId}": {
+      "patch": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "EditCampusVirtualPost",
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampusVirtualPostEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualDiscussion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "DeleteCampusVirtualPost",
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualPostDeleted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/announcements": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualAnnouncements",
+        "parameters": [
+          {
+            "name": "course",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualAnnouncements"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/announcements/read": {
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "MarkCampusVirtualAnnouncementsRead",
+        "parameters": [
+          {
+            "name": "course",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualAnnouncements"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/choices/{cmid}": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualChoice",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualChoice"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/choices/{cmid}/answer": {
+      "put": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "AnswerCampusVirtualChoice",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampusVirtualChoiceAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualChoice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "RemoveCampusVirtualChoiceAnswer",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualChoice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/signups": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualSignups",
+        "parameters": [
+          {
+            "name": "course",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualSignups"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -7175,6 +9417,134 @@
           }
         }
       },
+      "CampusVirtualAnnouncement": {
+        "required": [
+          "discussionId",
+          "forumCmid",
+          "courseId",
+          "courseName",
+          "subject",
+          "excerpt",
+          "authorName",
+          "authorPhoto",
+          "postedAt",
+          "modifiedAt",
+          "replies",
+          "isNew",
+          "hasAttachments",
+          "pinned"
+        ],
+        "type": "object",
+        "properties": {
+          "discussionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "forumCmid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "courseId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "authorPhoto": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualFileRef"
+              }
+            ]
+          },
+          "postedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "modifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isNew": {
+            "type": "boolean"
+          },
+          "hasAttachments": {
+            "type": "boolean"
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CampusVirtualAnnouncementCourse": {
+        "required": [
+          "courseId",
+          "shortName",
+          "fullName",
+          "newCount"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shortName": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "newCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CampusVirtualAnnouncements": {
+        "required": [
+          "items",
+          "courses"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualAnnouncement"
+            }
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualAnnouncementCourse"
+            }
+          }
+        }
+      },
       "CampusVirtualAssignment": {
         "required": [
           "id",
@@ -7278,6 +9648,279 @@
           },
           "actions": {
             "$ref": "#/components/schemas/CampusVirtualActions"
+          }
+        }
+      },
+      "CampusVirtualChoice": {
+        "required": [
+          "cmid",
+          "id",
+          "courseId",
+          "kind",
+          "name",
+          "introHtml",
+          "opensAt",
+          "closesAt",
+          "state",
+          "allowMultiple",
+          "allowUpdate",
+          "answered",
+          "canAnswer",
+          "canRemove",
+          "reason",
+          "options",
+          "cvUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "cmid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "courseId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CampusVirtualChoiceKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "introHtml": {
+            "type": "string"
+          },
+          "opensAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CampusVirtualChoiceState"
+          },
+          "allowMultiple": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "allowUpdate": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "answered": {
+            "type": "boolean"
+          },
+          "canAnswer": {
+            "type": "boolean"
+          },
+          "canRemove": {
+            "type": "boolean"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualNotEditable"
+              }
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualChoiceOption"
+            }
+          },
+          "cvUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "CampusVirtualChoiceAnswer": {
+        "required": [
+          "optionIds"
+        ],
+        "type": "object",
+        "properties": {
+          "optionIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "CampusVirtualChoiceKind": {
+        "enum": [
+          "choice",
+          "group"
+        ]
+      },
+      "CampusVirtualChoiceOption": {
+        "required": [
+          "id",
+          "text",
+          "groupId",
+          "capacity",
+          "taken",
+          "full",
+          "chosen",
+          "slot",
+          "clashes"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "text": {
+            "type": "string"
+          },
+          "groupId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "capacity": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "taken": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "full": {
+            "type": "boolean"
+          },
+          "chosen": {
+            "type": "boolean"
+          },
+          "slot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualSlot"
+              }
+            ]
+          },
+          "clashes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualSlotClash"
+            }
+          }
+        }
+      },
+      "CampusVirtualChoiceState": {
+        "enum": [
+          "open",
+          "notOpen",
+          "closed"
+        ]
+      },
+      "CampusVirtualComment": {
+        "required": [
+          "id",
+          "authorId",
+          "authorName",
+          "own",
+          "html",
+          "createdAt",
+          "canDelete"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "authorId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "own": {
+            "type": "boolean"
+          },
+          "html": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "canDelete": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CampusVirtualCommentRequest": {
+        "required": [
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "CampusVirtualComments": {
+        "required": [
+          "available",
+          "canPost",
+          "comments"
+        ],
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "canPost": {
+            "type": "boolean"
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualComment"
+            }
           }
         }
       },
@@ -7516,6 +10159,13 @@
           },
           "cvUrl": {
             "type": "string"
+          },
+          "newsForumCmid": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -7780,6 +10430,214 @@
           }
         }
       },
+      "CampusVirtualDiscussion": {
+        "required": [
+          "id",
+          "forumCmid",
+          "courseId",
+          "forumName",
+          "kind",
+          "name",
+          "canReply",
+          "canAttach",
+          "maxAttachments",
+          "maxBytes",
+          "tracked",
+          "mustPostToSeeReplies",
+          "newCount",
+          "posts",
+          "cvUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "forumCmid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "courseId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "forumName": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CampusVirtualForumKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "canReply": {
+            "type": "boolean"
+          },
+          "canAttach": {
+            "type": "boolean"
+          },
+          "maxAttachments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxBytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "tracked": {
+            "type": "boolean"
+          },
+          "mustPostToSeeReplies": {
+            "type": "boolean"
+          },
+          "newCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "posts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualPost"
+            }
+          },
+          "cvUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "CampusVirtualDiscussionPage": {
+        "required": [
+          "forumCmid",
+          "page",
+          "more",
+          "discussions"
+        ],
+        "type": "object",
+        "properties": {
+          "forumCmid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "discussions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualDiscussionSummary"
+            }
+          }
+        }
+      },
+      "CampusVirtualDiscussionSummary": {
+        "required": [
+          "id",
+          "firstPostId",
+          "name",
+          "authorId",
+          "authorName",
+          "authorPhoto",
+          "replies",
+          "unread",
+          "isNew",
+          "pinned",
+          "locked",
+          "hasAttachments",
+          "canReply",
+          "createdAt",
+          "modifiedAt",
+          "groupId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "firstPostId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "authorId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "authorPhoto": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualFileRef"
+              }
+            ]
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unread": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "isNew": {
+            "type": "boolean"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "hasAttachments": {
+            "type": "boolean"
+          },
+          "canReply": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "modifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "groupId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "CampusVirtualErrorProblem": {
         "allOf": [
           {
@@ -7913,6 +10771,160 @@
             "type": "boolean"
           }
         }
+      },
+      "CampusVirtualForum": {
+        "required": [
+          "cmid",
+          "id",
+          "courseId",
+          "name",
+          "kind",
+          "introHtml",
+          "canStartDiscussion",
+          "canReply",
+          "canAttach",
+          "maxAttachments",
+          "maxBytes",
+          "dueAt",
+          "cutoffAt",
+          "tracked",
+          "byEmail",
+          "completion",
+          "groups",
+          "cvUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "cmid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "courseId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CampusVirtualForumKind"
+          },
+          "introHtml": {
+            "type": "string"
+          },
+          "canStartDiscussion": {
+            "type": "boolean"
+          },
+          "canReply": {
+            "type": "boolean"
+          },
+          "canAttach": {
+            "type": "boolean"
+          },
+          "maxAttachments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxBytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "dueAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "cutoffAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "tracked": {
+            "type": "boolean"
+          },
+          "byEmail": {
+            "type": "boolean"
+          },
+          "completion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualForumCompletion"
+              }
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualForumGroup"
+            }
+          },
+          "cvUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "CampusVirtualForumCompletion": {
+        "required": [
+          "discussions",
+          "replies",
+          "posts"
+        ],
+        "type": "object",
+        "properties": {
+          "discussions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "posts": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CampusVirtualForumGroup": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CampusVirtualForumKind": {
+        "enum": [
+          "news",
+          "general",
+          "qAndA",
+          "single",
+          "eachUser",
+          "blog",
+          "social"
+        ]
       },
       "CampusVirtualGradeCategory": {
         "required": [
@@ -8130,7 +11142,12 @@
               "wrongType",
               "statement",
               "embeddedFiles",
-              "sizeMismatch"
+              "sizeMismatch",
+              "subject",
+              "noAttachments",
+              "group",
+              "option",
+              "tooLong"
             ],
             "type": "string",
             "description": "What is wrong."
@@ -8168,7 +11185,7 @@
             "description": "The types the assignment accepts."
           }
         },
-        "description": "Why what was sent breaks the activity's rules. kind says which; the other fields are there when it has them: tooManyWords (words, limit), tooMany (max), tooBig (name, maxBytes), wrongType (name, types), sizeMismatch (name)."
+        "description": "Why what was sent breaks the activity's rules. kind says which; the other fields are there when it has them: tooManyWords (words, limit), tooMany (max), tooBig (name, maxBytes), wrongType (name, types), sizeMismatch (name), subject (max), tooLong (max)."
       },
       "CampusVirtualInvalidInputProblem": {
         "allOf": [
@@ -8331,6 +11348,12 @@
           "at": {
             "type": "string",
             "format": "date-time"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -8494,12 +11517,17 @@
                   "notAllowed"
                 ],
                 "type": "string",
-                "description": "Why the submission can't be edited now."
+                "description": "Why it can't be done now: not open yet, closed, already submitted (or answered, where an answer can't be changed), locked, nothing to submit, or not allowed."
+              },
+              "optionId": {
+                "type": "integer",
+                "description": "campus-virtual-choice-full: the option.",
+                "format": "int64"
               }
             }
           }
         ],
-        "description": "The 409 of Campus Virtual's writes: campus-virtual-not-allowed, with why an assignment can't be edited when that is the reason; campus-virtual-not-connected and campus-virtual-reconnect have none."
+        "description": "The 409 of Campus Virtual's writes: campus-virtual-not-allowed, with why it can't be done now when that is known (reason); campus-virtual-choice-full, with the option that filled first when one was asked for (optionId); campus-virtual-not-connected and campus-virtual-reconnect have neither."
       },
       "CampusVirtualNotEditable": {
         "enum": [
@@ -8562,6 +11590,151 @@
           "none",
           null
         ]
+      },
+      "CampusVirtualPost": {
+        "required": [
+          "id",
+          "parentId",
+          "subject",
+          "html",
+          "authorId",
+          "authorName",
+          "authorPhoto",
+          "authorIsStaff",
+          "own",
+          "createdAt",
+          "modifiedAt",
+          "isNew",
+          "deleted",
+          "privateReply",
+          "attachments",
+          "canReply",
+          "canEdit",
+          "canDelete"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "parentId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "authorId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "authorPhoto": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualFileRef"
+              }
+            ]
+          },
+          "authorIsStaff": {
+            "type": "boolean"
+          },
+          "own": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "modifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isNew": {
+            "type": "boolean"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "privateReply": {
+            "type": "boolean"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualFileRef"
+            }
+          },
+          "canReply": {
+            "type": "boolean"
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "canDelete": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CampusVirtualPostDeleted": {
+        "required": [
+          "discussionDeleted",
+          "discussion"
+        ],
+        "type": "object",
+        "properties": {
+          "discussionDeleted": {
+            "type": "boolean"
+          },
+          "discussion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualDiscussion"
+              }
+            ]
+          }
+        }
+      },
+      "CampusVirtualPostEdit": {
+        "required": [
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "subject": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "CampusVirtualSearchKind": {
         "enum": [
@@ -8738,6 +11911,138 @@
           "earlier",
           null
         ]
+      },
+      "CampusVirtualSignup": {
+        "required": [
+          "cmid",
+          "courseId",
+          "courseName",
+          "kind",
+          "name",
+          "opensAt",
+          "closesAt",
+          "state",
+          "chosen"
+        ],
+        "type": "object",
+        "properties": {
+          "cmid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "courseId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CampusVirtualChoiceKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "opensAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CampusVirtualChoiceState"
+          },
+          "chosen": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CampusVirtualSignups": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualSignup"
+            }
+          }
+        }
+      },
+      "CampusVirtualSlot": {
+        "required": [
+          "day",
+          "startsAt",
+          "endsAt"
+        ],
+        "type": "object",
+        "properties": {
+          "day": {
+            "$ref": "#/components/schemas/DayOfWeek"
+          },
+          "startsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "time"
+          },
+          "endsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "time"
+          }
+        }
+      },
+      "CampusVirtualSlotClash": {
+        "required": [
+          "subject",
+          "kinds",
+          "startsAt",
+          "endsAt",
+          "room"
+        ],
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityKind"
+            }
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "time"
+          },
+          "room": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "CampusVirtualStaffMember": {
         "required": [
@@ -9241,6 +12546,39 @@
           }
         }
       },
+      "ForumPostForm": {
+        "required": [
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "The subject, 1 to 255 characters: required for a new discussion; a reply's is \"Re: …\" when absent."
+          },
+          "message": {
+            "type": "string",
+            "description": "The post: plain text (one paragraph per line), or simple HTML (paragraphs, line breaks, bold, italic, lists, links, code, quotes; anything else is dropped)."
+          },
+          "groupId": {
+            "type": "integer",
+            "description": "A new discussion in a forum with groups: one of the forum's groups (the only one when absent and there is one)."
+          },
+          "files": {
+            "type": "string",
+            "description": "JSON, [{ \"name\": \"screenshot.png\", \"bytes\": 12345 }]: the attachments, within the forum's maxAttachments and maxBytes."
+          },
+          "file": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "description": "One part per entry of files, after the fields, each exactly that entry's bytes."
+          }
+        },
+        "description": "A forum post, multipart/form-data: the fields, then one file part per entry of files, in its order. Checked against the forum (and a fresh read of what Moodle allows) before anything is written: 400 campus-virtual-invalid-input, 409 campus-virtual-not-allowed. Any other content type: 400 invalid-request."
+      },
       "HealthResponse": {
         "required": [
           "status"
@@ -9662,6 +13000,7 @@
           "campus-virtual-unavailable",
           "campus-virtual-error",
           "campus-virtual-not-allowed",
+          "campus-virtual-choice-full",
           "campus-virtual-invalid-input",
           "campus-virtual-write-refused",
           "campus-virtual-no-access",
@@ -9673,7 +13012,7 @@
           "https://tools.ietf.org/html/rfc9110#section-15.6.5"
         ],
         "type": "string",
-        "description": "A problem's type: the stable value a client switches on (the title and detail are for people). The RFC 9110 links are problems without a type of their own (read the title).\n\n- `invalid-request` (400): The request doesn't match the contract: a body that is missing, isn't JSON or lacks a required field, or a query parameter of the wrong type.\n- `body-too-large` (413): The request body is over the size limit (this API only takes small JSON bodies).\n- `rate-limited` (429): Too many requests from this client (or one test notification a minute): wait Retry-After seconds.\n- `account-gone` (404): The token is valid but its account doesn't exist (deleted, maybe on another device): sign out.\n- `sign-in-unavailable` (503): This server can't issue sessions (no signing key).\n- `refresh-invalid` (401): The refresh token is unknown, expired, revoked or already used: sign out.\n- `microsoft-unavailable` (503): UPT sign-in isn't configured, or Microsoft's keys can't be loaded.\n- `microsoft-token-invalid` (422): The Microsoft token isn't a UPT access token for this app.\n- `upt-previously-linked` (409): The student unlinked this UPT account from an account: offer to reconnect it or make a new one. Carries emailHint.\n- `nothing-to-reconnect` (409): The UPT account is linked, or was never unlinked: sign in with it instead.\n- `account-uses-another-email` (409): An account's email was changed away from this address. Carries emailHint and uptLinked.\n- `invalid-email` (400): Not a plain email address.\n- `invalid-code` (400): The code is wrong, expired or used (the attempt counts). At /me/email/change/verify it is the new address's code, with wrongCodes.\n- `code-burned` (400): The 5th wrong attempt: the code can't be used any more, ask for a new one.\n- `invalid-current-code` (400): At /me/email/change/verify: the current address's code is wrong, expired or used. With wrongCodes.\n- `current-code-burned` (400): At /me/email/change/verify: the current address's code is burned. With wrongCodes.\n- `current-code-required` (400): At /me/email/change/verify: the account has no UPT linked, so currentCode is needed.\n- `too-many-codes` (429): Too many codes for this address: wait Retry-After seconds.\n- `email-unavailable` (503): No email can be sent: no sender, or sending failed (the code was withdrawn).\n- `identity-in-use` (409): That UPT account belongs to another CampusPulse account.\n- `already-linked` (409): The account has another UPT account linked.\n- `last-sign-in-method` (409): The account has no verified email, so UPT can't be unlinked.\n- `email-already-verified` (409): The account has an email: change it with /me/email/change/*.\n- `no-email` (409): The account has no email to change: add one with /me/email/start.\n- `email-unchanged` (409): The address is the account's email already.\n- `email-in-use` (409): Another account signs in with this address.\n- `email-changed` (409): The account's email changed since the codes were sent: start again.\n- `invalid-deadline` (400): A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099).\n- `deadline-limit` (409): The student has the most deadlines allowed.\n- `campus-virtual-not-configured` (503): This server can't keep Campus Virtual connections (no key).\n- `campus-virtual-not-connected` (409): Campus Virtual isn't connected (never, or the student disconnected it or unlinked UPT): offer \"Connect\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-reconnect` (409): Campus Virtual refused the connection's token (it expired; the token is dropped): offer \"Your access expired, connect again\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-token-invalid` (422): PUT /me/campus-virtual: not a token, or one Campus Virtual refuses.\n- `campus-virtual-needs-upt` (409): PUT /me/campus-virtual: the account has no UPT account linked: link it first.\n- `campus-virtual-wrong-account` (409): PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account.\n- `campus-virtual-unavailable` (502): Campus Virtual can't be reached, or didn't answer as Moodle does.\n- `campus-virtual-error` (502): Campus Virtual answered with an error: its code in moodleError, its message in detail.\n- `campus-virtual-not-allowed` (409): A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says why when it is an assignment's.\n- `campus-virtual-invalid-input` (400): What was sent breaks the activity's rules (inputProblems), so nothing was written.\n- `campus-virtual-write-refused` (422): Campus Virtual answered the write but didn't make it: its reasons in reasons.\n- `campus-virtual-no-access` (410): Campus Virtual no longer gives this student access to the course (UPT unenrols past years); historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId}).\n- `campus-virtual-link-expired` (403): A file link (GET /campus-virtual/files/{fileId}?exp=&sig=) is past its expiry: ask for a new one (POST /me/campus-virtual/files/{fileId}/link).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.1` (400): A 400 without a type of its own (a study group, subject offer, reminder time, push token or date range that isn't valid; a list of file ids to link that is empty or too long).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.5` (404): A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no such Campus Virtual assignment, activity, file or kept course; a file link that isn't one this server signed).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.1` (500): An unexpected error (logged with requestId).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.3` (502): The push service couldn't be reached.\n- `https://tools.ietf.org/html/rfc9110#section-15.6.5` (504): The request took too long and was cancelled."
+        "description": "A problem's type: the stable value a client switches on (the title and detail are for people). The RFC 9110 links are problems without a type of their own (read the title).\n\n- `invalid-request` (400): The request doesn't match the contract: a body that is missing, isn't JSON or lacks a required field, or a query parameter of the wrong type.\n- `body-too-large` (413): The request body is over the size limit (this API only takes small JSON bodies).\n- `rate-limited` (429): Too many requests from this client (or one test notification a minute): wait Retry-After seconds.\n- `account-gone` (404): The token is valid but its account doesn't exist (deleted, maybe on another device): sign out.\n- `sign-in-unavailable` (503): This server can't issue sessions (no signing key).\n- `refresh-invalid` (401): The refresh token is unknown, expired, revoked or already used: sign out.\n- `microsoft-unavailable` (503): UPT sign-in isn't configured, or Microsoft's keys can't be loaded.\n- `microsoft-token-invalid` (422): The Microsoft token isn't a UPT access token for this app.\n- `upt-previously-linked` (409): The student unlinked this UPT account from an account: offer to reconnect it or make a new one. Carries emailHint.\n- `nothing-to-reconnect` (409): The UPT account is linked, or was never unlinked: sign in with it instead.\n- `account-uses-another-email` (409): An account's email was changed away from this address. Carries emailHint and uptLinked.\n- `invalid-email` (400): Not a plain email address.\n- `invalid-code` (400): The code is wrong, expired or used (the attempt counts). At /me/email/change/verify it is the new address's code, with wrongCodes.\n- `code-burned` (400): The 5th wrong attempt: the code can't be used any more, ask for a new one.\n- `invalid-current-code` (400): At /me/email/change/verify: the current address's code is wrong, expired or used. With wrongCodes.\n- `current-code-burned` (400): At /me/email/change/verify: the current address's code is burned. With wrongCodes.\n- `current-code-required` (400): At /me/email/change/verify: the account has no UPT linked, so currentCode is needed.\n- `too-many-codes` (429): Too many codes for this address: wait Retry-After seconds.\n- `email-unavailable` (503): No email can be sent: no sender, or sending failed (the code was withdrawn).\n- `identity-in-use` (409): That UPT account belongs to another CampusPulse account.\n- `already-linked` (409): The account has another UPT account linked.\n- `last-sign-in-method` (409): The account has no verified email, so UPT can't be unlinked.\n- `email-already-verified` (409): The account has an email: change it with /me/email/change/*.\n- `no-email` (409): The account has no email to change: add one with /me/email/start.\n- `email-unchanged` (409): The address is the account's email already.\n- `email-in-use` (409): Another account signs in with this address.\n- `email-changed` (409): The account's email changed since the codes were sent: start again.\n- `invalid-deadline` (400): A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099).\n- `deadline-limit` (409): The student has the most deadlines allowed.\n- `campus-virtual-not-configured` (503): This server can't keep Campus Virtual connections (no key).\n- `campus-virtual-not-connected` (409): Campus Virtual isn't connected (never, or the student disconnected it or unlinked UPT): offer \"Connect\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-reconnect` (409): Campus Virtual refused the connection's token (it expired; the token is dropped): offer \"Your access expired, connect again\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-token-invalid` (422): PUT /me/campus-virtual: not a token, or one Campus Virtual refuses.\n- `campus-virtual-needs-upt` (409): PUT /me/campus-virtual: the account has no UPT account linked: link it first.\n- `campus-virtual-wrong-account` (409): PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account.\n- `campus-virtual-unavailable` (502): Campus Virtual can't be reached, or didn't answer as Moodle does.\n- `campus-virtual-error` (502): Campus Virtual answered with an error: its code in moodleError, its message in detail.\n- `campus-virtual-not-allowed` (409): A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says why when it is known (not open, closed, submitted or answered, locked).\n- `campus-virtual-choice-full` (409): A choice option filled before the answer arrived (optionId, when one option was asked for): choose another.\n- `campus-virtual-invalid-input` (400): What was sent breaks the activity's rules (inputProblems), so nothing was written.\n- `campus-virtual-write-refused` (422): Campus Virtual answered the write but didn't make it: its reasons in reasons.\n- `campus-virtual-no-access` (410): Campus Virtual no longer gives this student access to the course (UPT unenrols past years); historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId}).\n- `campus-virtual-link-expired` (403): A file link (GET /campus-virtual/files/{fileId}?exp=&sig=) is past its expiry: ask for a new one (POST /me/campus-virtual/files/{fileId}/link).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.1` (400): A 400 without a type of its own (a study group, subject offer, reminder time, push token or date range that isn't valid; a list of file ids to link that is empty or too long).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.5` (404): A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no such Campus Virtual assignment, activity, file or kept course; a file link that isn't one this server signed).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.1` (500): An unexpected error (logged with requestId).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.3` (502): The push service couldn't be reached.\n- `https://tools.ietf.org/html/rfc9110#section-15.6.5` (504): The request took too long and was cancelled."
       },
       "ProgrammeResponse": {
         "required": [

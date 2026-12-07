@@ -111,6 +111,9 @@ public static class LabFixtures
             : new JsonObject { ["exception"] = "moodle_exception", ["errorcode"] = "nopermissiontoviewgrades", ["message"] = "Nu se pot vizualiza notele." };
         moodle.Answers["core_grades_get_gradeitems"] = _ => Response("core_grades_get_gradeitems");
         moodle.Answers["mod_page_get_pages_by_courses"] = _ => Response("mod_page_get_pages_by_courses");
+        moodle.Answers["mod_forum_get_forums_by_courses"] = fields => new JsonArray([.. Response("mod_forum_get_forums_by_courses").AsArray()
+            .Where(f => fields.Any(p => p.Key.StartsWith("courseids[", StringComparison.Ordinal) && p.Value == f!["course"]!.ToString()))
+            .Select(f => f!.DeepClone())]);
     }
 }
 

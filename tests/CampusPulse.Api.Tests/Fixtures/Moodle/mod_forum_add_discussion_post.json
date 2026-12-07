@@ -1,0 +1,458 @@
+{
+  "function": "mod_forum_add_discussion_post",
+  "calls": [
+    {
+      "label": "reply with an attachment",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "postid": 83,
+        "subject": "Re: Question about lab 2",
+        "message": "<p>Answering my own question.</p>",
+        "options": [
+          {
+            "name": "attachmentsid",
+            "value": 12962596
+          }
+        ]
+      },
+      "response": {
+        "postid": 84,
+        "warnings": [],
+        "post": {
+          "id": 84,
+          "subject": "Re: Question about lab 2",
+          "replysubject": "Re: Question about lab 2",
+          "label": "Re: Question about lab 2 de către Test Student",
+          "message": "<p>Answering my own question.</p>",
+          "messageformat": 1,
+          "author": {
+            "id": 3,
+            "fullname": "Test Student",
+            "initials": "TS",
+            "isdeleted": false,
+            "groups": [
+              {
+                "id": 1,
+                "name": "CTIEN4.1",
+                "urls": {
+                  "image": null
+                }
+              },
+              {
+                "id": 3,
+                "name": "[DSA] - Tuesday 18:00 - 20:00",
+                "urls": {
+                  "image": null
+                }
+              }
+            ],
+            "urls": {
+              "profile": "http://localhost:8095/user/view.php?id=3&course=3",
+              "profileimage": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1"
+            }
+          },
+          "discussionid": 47,
+          "hasparent": true,
+          "parentid": 83,
+          "timecreated": 1796657904,
+          "timemodified": 1796657904,
+          "unread": null,
+          "isdeleted": false,
+          "isprivatereply": false,
+          "haswordcount": false,
+          "wordcount": null,
+          "charcount": null,
+          "capabilities": {
+            "view": true,
+            "edit": true,
+            "delete": true,
+            "split": false,
+            "reply": true,
+            "selfenrol": false,
+            "export": false,
+            "controlreadstatus": false,
+            "canreplyprivately": false
+          },
+          "urls": {
+            "view": "http://localhost:8095/mod/forum/discuss.php?d=47#p84",
+            "viewisolated": "http://localhost:8095/mod/forum/discuss.php?d=47&parent=84",
+            "viewparent": "http://localhost:8095/mod/forum/discuss.php?d=47#p83",
+            "edit": "http://localhost:8095/mod/forum/post.php?edit=84",
+            "delete": "http://localhost:8095/mod/forum/post.php?delete=84",
+            "split": null,
+            "reply": "http://localhost:8095/mod/forum/post.php?reply=84#mformforum",
+            "export": null,
+            "markasread": null,
+            "markasunread": null,
+            "discuss": "http://localhost:8095/mod/forum/discuss.php?d=47"
+          },
+          "attachments": [
+            {
+              "contextid": 176,
+              "component": "mod_forum",
+              "filearea": "attachment",
+              "itemid": 84,
+              "filepath": "/",
+              "filename": "hello.c",
+              "isdir": false,
+              "isimage": false,
+              "timemodified": 1796657904,
+              "timecreated": 1796657904,
+              "filesize": 82,
+              "author": "Test Student",
+              "license": "unknown",
+              "filenameshort": "hello.c",
+              "filesizeformatted": "82 biți",
+              "icon": "f/sourcecode",
+              "timecreatedformatted": "Monday, 7 December 2026, 17:38",
+              "timemodifiedformatted": "Monday, 7 December 2026, 17:38",
+              "url": "http://localhost:8095/pluginfile.php/176/mod_forum/attachment/84/hello.c?forcedownload=1",
+              "urls": {
+                "export": null
+              },
+              "html": {
+                "plagiarism": null
+              }
+            }
+          ],
+          "messageinlinefiles": [],
+          "tags": [],
+          "html": {
+            "rating": null,
+            "taglist": null,
+            "authorsubheading": "de către <a href=\"http://localhost:8095/user/view.php?id=3&course=3\">Test Student</a>- <time datetime=\"2026-12-07T17:38:24+02:00\">Monday, 7 December 2026, 17:38</time>"
+          }
+        },
+        "messages": [
+          {
+            "type": "success",
+            "message": "Intervenţia dumneavoastră a fost adăugată."
+          },
+          {
+            "type": "success",
+            "message": "Dacă mai doriţi să mai faceţi modificări, aveţi la dispoziţie ."
+          }
+        ]
+      }
+    },
+    {
+      "label": "reply to student2's thread",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "postid": 19,
+        "subject": "Re: Lab 1: compiler error",
+        "message": "<p>Plain reply from student1.</p>"
+      },
+      "response": {
+        "postid": 85,
+        "warnings": [],
+        "post": {
+          "id": 85,
+          "subject": "Re: Lab 1: compiler error",
+          "replysubject": "Re: Lab 1: compiler error",
+          "label": "Re: Lab 1: compiler error de către Test Student",
+          "message": "<p>Plain reply from student1.</p>",
+          "messageformat": 1,
+          "author": {
+            "id": 3,
+            "fullname": "Test Student",
+            "initials": "TS",
+            "isdeleted": false,
+            "groups": [
+              {
+                "id": 1,
+                "name": "CTIEN4.1",
+                "urls": {
+                  "image": null
+                }
+              },
+              {
+                "id": 3,
+                "name": "[DSA] - Tuesday 18:00 - 20:00",
+                "urls": {
+                  "image": null
+                }
+              }
+            ],
+            "urls": {
+              "profile": "http://localhost:8095/user/view.php?id=3&course=3",
+              "profileimage": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1"
+            }
+          },
+          "discussionid": 15,
+          "hasparent": true,
+          "parentid": 19,
+          "timecreated": 1796657905,
+          "timemodified": 1796657905,
+          "unread": null,
+          "isdeleted": false,
+          "isprivatereply": false,
+          "haswordcount": false,
+          "wordcount": null,
+          "charcount": null,
+          "capabilities": {
+            "view": true,
+            "edit": true,
+            "delete": true,
+            "split": false,
+            "reply": true,
+            "selfenrol": false,
+            "export": false,
+            "controlreadstatus": false,
+            "canreplyprivately": false
+          },
+          "urls": {
+            "view": "http://localhost:8095/mod/forum/discuss.php?d=15#p85",
+            "viewisolated": "http://localhost:8095/mod/forum/discuss.php?d=15&parent=85",
+            "viewparent": "http://localhost:8095/mod/forum/discuss.php?d=15#p19",
+            "edit": "http://localhost:8095/mod/forum/post.php?edit=85",
+            "delete": "http://localhost:8095/mod/forum/post.php?delete=85",
+            "split": null,
+            "reply": "http://localhost:8095/mod/forum/post.php?reply=85#mformforum",
+            "export": null,
+            "markasread": null,
+            "markasunread": null,
+            "discuss": "http://localhost:8095/mod/forum/discuss.php?d=15"
+          },
+          "attachments": [],
+          "messageinlinefiles": [],
+          "tags": [],
+          "html": {
+            "rating": null,
+            "taglist": null,
+            "authorsubheading": "de către <a href=\"http://localhost:8095/user/view.php?id=3&course=3\">Test Student</a>- <time datetime=\"2026-12-07T17:38:25+02:00\">Monday, 7 December 2026, 17:38</time>"
+          }
+        },
+        "messages": [
+          {
+            "type": "success",
+            "message": "Intervenţia dumneavoastră a fost adăugată."
+          },
+          {
+            "type": "success",
+            "message": "Dacă mai doriţi să mai faceţi modificări, aveţi la dispoziţie ."
+          }
+        ]
+      }
+    },
+    {
+      "label": "reply to a locked discussion (refused)",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "postid": 23,
+        "subject": "Re: Locked",
+        "message": "<p>x</p>"
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "nopostforum",
+        "message": "Ne pare rău, nu aveţi permisiunea să interveniţi în cadrul acestui forum"
+      }
+    },
+    {
+      "label": "qanda: post my answer",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "postid": 35,
+        "subject": "Re: Q1",
+        "message": "<p>My answer.</p>"
+      },
+      "response": {
+        "postid": 86,
+        "warnings": [],
+        "post": {
+          "id": 86,
+          "subject": "Re: Q1",
+          "replysubject": "Re: Q1",
+          "label": "Re: Q1 de către Test Student",
+          "message": "<p>My answer.</p>",
+          "messageformat": 1,
+          "author": {
+            "id": 3,
+            "fullname": "Test Student",
+            "initials": "TS",
+            "isdeleted": false,
+            "groups": [
+              {
+                "id": 1,
+                "name": "CTIEN4.1",
+                "urls": {
+                  "image": null
+                }
+              },
+              {
+                "id": 3,
+                "name": "[DSA] - Tuesday 18:00 - 20:00",
+                "urls": {
+                  "image": null
+                }
+              }
+            ],
+            "urls": {
+              "profile": "http://localhost:8095/user/view.php?id=3&course=3",
+              "profileimage": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1"
+            }
+          },
+          "discussionid": 24,
+          "hasparent": true,
+          "parentid": 35,
+          "timecreated": 1796657906,
+          "timemodified": 1796657906,
+          "unread": null,
+          "isdeleted": false,
+          "isprivatereply": false,
+          "haswordcount": false,
+          "wordcount": null,
+          "charcount": null,
+          "capabilities": {
+            "view": true,
+            "edit": true,
+            "delete": true,
+            "split": false,
+            "reply": true,
+            "selfenrol": false,
+            "export": false,
+            "controlreadstatus": false,
+            "canreplyprivately": false
+          },
+          "urls": {
+            "view": "http://localhost:8095/mod/forum/discuss.php?d=24#p86",
+            "viewisolated": "http://localhost:8095/mod/forum/discuss.php?d=24&parent=86",
+            "viewparent": "http://localhost:8095/mod/forum/discuss.php?d=24#p35",
+            "edit": "http://localhost:8095/mod/forum/post.php?edit=86",
+            "delete": "http://localhost:8095/mod/forum/post.php?delete=86",
+            "split": null,
+            "reply": "http://localhost:8095/mod/forum/post.php?reply=86#mformforum",
+            "export": null,
+            "markasread": null,
+            "markasunread": null,
+            "discuss": "http://localhost:8095/mod/forum/discuss.php?d=24"
+          },
+          "attachments": [],
+          "messageinlinefiles": [],
+          "tags": [],
+          "html": {
+            "rating": null,
+            "taglist": null,
+            "authorsubheading": "de către <a href=\"http://localhost:8095/user/view.php?id=3&course=3\">Test Student</a>- <time datetime=\"2026-12-07T17:38:26+02:00\">Monday, 7 December 2026, 17:38</time>"
+          }
+        },
+        "messages": [
+          {
+            "type": "success",
+            "message": "Intervenţia dumneavoastră a fost adăugată."
+          },
+          {
+            "type": "success",
+            "message": "Dacă mai doriţi să mai faceţi modificări, aveţi la dispoziţie ."
+          }
+        ]
+      }
+    },
+    {
+      "label": "single: reply",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "postid": 11,
+        "subject": "Re: Project ideas",
+        "message": "<p>A campus map.</p>"
+      },
+      "response": {
+        "postid": 87,
+        "warnings": [],
+        "post": {
+          "id": 87,
+          "subject": "Re: Project ideas",
+          "replysubject": "Re: Project ideas",
+          "label": "Re: Project ideas de către Test Student",
+          "message": "<p>A campus map.</p>",
+          "messageformat": 1,
+          "author": {
+            "id": 3,
+            "fullname": "Test Student",
+            "initials": "TS",
+            "isdeleted": false,
+            "groups": [
+              {
+                "id": 1,
+                "name": "CTIEN4.1",
+                "urls": {
+                  "image": null
+                }
+              },
+              {
+                "id": 3,
+                "name": "[DSA] - Tuesday 18:00 - 20:00",
+                "urls": {
+                  "image": null
+                }
+              }
+            ],
+            "urls": {
+              "profile": "http://localhost:8095/user/view.php?id=3&course=3",
+              "profileimage": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1"
+            }
+          },
+          "discussionid": 8,
+          "hasparent": true,
+          "parentid": 11,
+          "timecreated": 1796657907,
+          "timemodified": 1796657907,
+          "unread": null,
+          "isdeleted": false,
+          "isprivatereply": false,
+          "haswordcount": false,
+          "wordcount": null,
+          "charcount": null,
+          "capabilities": {
+            "view": true,
+            "edit": true,
+            "delete": true,
+            "split": false,
+            "reply": true,
+            "selfenrol": false,
+            "export": false,
+            "controlreadstatus": false,
+            "canreplyprivately": false
+          },
+          "urls": {
+            "view": "http://localhost:8095/mod/forum/discuss.php?d=8#p87",
+            "viewisolated": "http://localhost:8095/mod/forum/discuss.php?d=8&parent=87",
+            "viewparent": "http://localhost:8095/mod/forum/discuss.php?d=8#p11",
+            "edit": "http://localhost:8095/mod/forum/post.php?edit=87",
+            "delete": "http://localhost:8095/mod/forum/post.php?delete=87",
+            "split": null,
+            "reply": "http://localhost:8095/mod/forum/post.php?reply=87#mformforum",
+            "export": null,
+            "markasread": null,
+            "markasunread": null,
+            "discuss": "http://localhost:8095/mod/forum/discuss.php?d=8"
+          },
+          "attachments": [],
+          "messageinlinefiles": [],
+          "tags": [],
+          "html": {
+            "rating": null,
+            "taglist": null,
+            "authorsubheading": "de către <a href=\"http://localhost:8095/user/view.php?id=3&course=3\">Test Student</a>- <time datetime=\"2026-12-07T17:38:27+02:00\">Monday, 7 December 2026, 17:38</time>"
+          }
+        },
+        "messages": [
+          {
+            "type": "success",
+            "message": "Intervenţia dumneavoastră a fost adăugată."
+          },
+          {
+            "type": "success",
+            "message": "Dacă mai doriţi să mai faceţi modificări, aveţi la dispoziţie ."
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -411,6 +411,8 @@ When you write a problem:
   last visit", search and history read. `campus_virtual_files`: the files the student's own listings named (the file
   proxy serves only those), with Campus Virtual's URL (no token), name, type, size. Both in the cascade tree under
   `users`; history is deleted by the student or with the account.
+- `campus_virtual_discussion_reads`: when a student last opened each forum discussion in CampusPulse (ids and a time):
+  what is "new" where Moodle doesn't track read posts for them. In the cascade tree under `users`.
 - `campus_virtual_connections`: a student's Campus Virtual token, encrypted (ciphertext, nonce, key version), the Moodle
   account it belongs to (id, username, name), when it was connected, the latest it expires and when it was last used; or,
   once Campus Virtual refused it, none of the token and when it was refused. In the cascade tree under `users`; also
@@ -671,6 +673,45 @@ A file answer carries the API's headers like any other (`default-src 'none'` CSP
 HTML or SVG file opened from a link runs nothing. Campus Virtual's HTML
 (labels, pages, summaries, feedback) is sanitised (no scripts, event handlers, frames or `javascript:` links).
 
+**Forums and announcements** (`CampusVirtualForums`):
+
+| Endpoint | Answers |
+|---|---|
+| `GET /me/campus-virtual/forums/{cmid}` | `kind` (`news`, `general`, `qAndA`, `single`, `eachUser`, `blog`, `social`), intro, what the student may do now (`canStartDiscussion` from Moodle's own `can_add_discussion`, `canReply`, `canAttach`), `maxAttachments`, `maxBytes` (null: the course's limit), due and cut-off dates, `tracked`, `byEmail` (forced subscription), the completion rule, `groups` the student may post to (forums with groups) |
+| `GET …/forums/{cmid}/discussions?page=` | 20 a page, pinned first, then the latest post: names, starter (photo as a file reference), replies, `unread` (Moodle's count, when it tracks the forum), `isNew`, pinned, locked, attachment, `canReply`; `more` when the next page may have more |
+| `POST …/forums/{cmid}/discussions` | multipart `subject`, `message`, `groupId` (forums with groups), `files` + `file` parts: a new discussion. **409** when Moodle says no (news forums, single and each-user rules, cut-off), **400** (`subject`, `empty`, `noAttachments`, `tooMany`, `tooBig`, `group`) before anything is uploaded. Answers the discussion |
+| `GET /me/campus-virtual/discussions/{discussionId}` | the posts, oldest first: subject, sanitised HTML (images and links to Campus Virtual's files through the file proxy), author (photo, **`authorIsStaff`** for the course's teaching staff), `own`, `isNew`, attachments as file references, `canReply`/`canEdit`/`canDelete`; `mustPostToSeeReplies` (a Q&A forum before the student posted), the forum's attachment limits, `newCount`. **Opening it marks it read** (below) |
+| `POST /me/campus-virtual/posts/{postId}/replies` | multipart as above (no `groupId`; `subject` defaults to Moodle's reply subject, in the student's language), when the post's own `reply` capability says yes |
+| `PATCH /me/campus-virtual/posts/{postId}` | `{ message, subject? }`: edits the student's own post while Moodle's editing time lasts (its `edit` capability) |
+| `DELETE /me/campus-virtual/posts/{postId}` | deletes it while Moodle allows (`delete`); a discussion's first post takes the discussion: `discussionDeleted` |
+| `GET /me/campus-virtual/announcements?course=` | every news forum's latest 20 discussions of the student's courses (courses that ended over 30 days ago are left out), newest first, at most 50: course, subject, a plain-text excerpt, author, `isNew`; `courses` with announcements and their new counts (the filter) |
+| `POST /me/campus-virtual/announcements/read?course=` | "Mark all as read": the feed's announcements, in CampusPulse and on Campus Virtual where Moodle tracks them. Answers the feed |
+
+A message is plain text (one paragraph per line) or the composer's simple HTML (paragraphs, line breaks, bold, italic,
+lists, links, code, quotes; anything else is dropped before it goes out). **Read state:** where Moodle tracks a forum's
+read posts for the student (`tracked`), its own unread state is used, and opening a discussion marks it read on Campus
+Virtual: `mod_forum_get_discussion_posts` does it as it answers (Sebastian's decision: opening marks read; no `_view_`
+call). Moodle doesn't track by default, so CampusPulse also keeps when each discussion was last opened: anything posted
+or changed after that, or after the student connected Campus Virtual for one never opened, is new (never the student's
+own). Nothing else reads a discussion's posts.
+
+**Choices and lab slots** (`CampusVirtualChoices`; Moodle's choice and the group-choice plugin UPT uses for lab slots):
+
+| Endpoint | Answers |
+|---|---|
+| `GET /me/campus-virtual/choices/{cmid}` | `kind` (`choice`, `group`), window and `state` (`open`, `notOpen`, `closed`), `allowMultiple` and `allowUpdate` (null for a group choice: the plugin doesn't give them), options (`capacity`, `taken`, `full`, `chosen`, the group, the **`slot`** its name gives: weekday and time, English or Romanian, and **`clashes`**: the student's classes of other courses at that time in the next two weeks of their timetable), `canAnswer`, `canRemove` and `reason` |
+| `PUT /me/campus-virtual/choices/{cmid}/answer` | `{ optionIds }`: answers (a group choice: joins that course group), checked against a fresh read: open, the choice's options, not full, one unless multiple answers are allowed (always one for a group choice), changeable. **409** `campus-virtual-choice-full` (`optionId`) when the place went first, **409** `campus-virtual-not-allowed` (`reason`), **400** (`empty`, `tooMany`, `option`). Answers the choice |
+| `DELETE …/choices/{cmid}/answer` | withdraws the answer (leaves the group) while open and changeable |
+| `GET /me/campus-virtual/signups?course=` | the open and upcoming choices and group choices of the student's current courses, open ones first (soonest closing), with the student's answer |
+
+**Submission comments** (the channel with the teacher on every UPT assignment):
+
+| Endpoint | Answers |
+|---|---|
+| `GET /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/comments` | every comment on the student's submission, oldest first: author, `own`, sanitised HTML, time, `canDelete`; `canPost`; `available: false` before there is a submission |
+| `POST …/comments` | `{ text }` (plain, 1 to 10 000 characters), when Moodle says the student may post. Clients send it without a confirmation dialog: the Send button names who reads it (Sebastian's chat decision) |
+| `DELETE …/comments/{commentId}` | deletes one of the student's own, when Moodle marks it deletable |
+
 **The global cap:** every student's calls to Campus Virtual together (web service calls, uploads, file fetches) go at
 most `CampusVirtual__MaxCallsPerSecond` (8) a second; past it they wait their turn, within their own timeout (then
 `campus-virtual-unavailable`). Per process: stage and prod each have theirs.
@@ -679,23 +720,26 @@ most `CampusVirtual__MaxCallsPerSecond` (8) a second; past it they wait their tu
 when it was listed and when access ended, the last visit, the re-tags, and **snapshots** of the structure (the contents
 as built, with when each item was first seen and changed) and of the grades. They feed "new since your last visit",
 search and **history**: kept while access lasts, frozen when Campus Virtual stops answering (the last good copy, never
-overwritten by the empty answer), until the student deletes them. Never file bytes, message texts or post bodies.
+overwritten by the empty answer), until the student deletes them. And when each forum discussion was last opened
+(`campus_virtual_discussion_reads`). Never file bytes, message texts or post bodies.
 
 **Writes are checked before they are sent** (shared `CLAUDE.md` → Campus Virtual): only from an explicit request of the
 student, which the clients put behind a confirmation naming what changes.
 - A fresh read must say Moodle allows it: editing (`canedit`, open, before the cut-off or the student's extension, not
-  locked), submitting (`cansubmit`, a draft, drafts on), manual completion. Otherwise **409** `campus-virtual-not-allowed`
-  (`reason` for an assignment), and nothing is sent.
+  locked), submitting (`cansubmit`, a draft, drafts on), manual completion, a new discussion (`can_add_discussion`), a
+  reply, edit or deletion (the post's own capabilities), a choice answer (open, not full, changeable), a comment
+  (`canpost`). Otherwise **409** `campus-virtual-not-allowed` (`reason` when known), and nothing is sent.
 - The input must fit the activity's rules, which Moodle's web service doesn't all check (measured on Moodle 5.2: it
   enforces the word limit but stores a .txt in a PDF-only assignment): the word limit (counted as Moodle counts), the
   files' count, size and types, the statement (needed to save an assignment without drafts, and to submit), not a text
   with images pasted on the website (a save from here would drop them). Otherwise **400** `campus-virtual-invalid-input`
   with every problem in `inputProblems` (`kind`: `empty`, `tooManyWords`, `typesUnknown`, `tooMany`, `tooBig`,
-  `wrongType`, `statement`, `embeddedFiles`, `sizeMismatch`, and the fields each has), and nothing is written.
+  `wrongType`, `statement`, `embeddedFiles`, `sizeMismatch`, `subject`, `noAttachments`, `group`, `option`, `tooLong`, and
+  the fields each has), and nothing is written.
 - **Files** are streamed through to the student's private draft area on Campus Virtual (`/webservice/upload.php`), each with
   exactly its declared size (else `sizeMismatch`), and become the submission only with the save after them. A save with
   files replaces the whole set; a files-only save on an assignment with an online text sends the stored text back unchanged
-  (Moodle refuses one without it). A submission request may be up to `CampusVirtual__MaxSubmissionBytes` and 5 minutes.
+  (Moodle refuses one without it). A submission or forum post may be up to `CampusVirtual__MaxSubmissionBytes` and 5 minutes.
 - Moodle's answer is checked: `exception`, `status: false` and any warning mean it didn't happen: **422**
   `campus-virtual-write-refused` with its `reasons` (plain text). The data is read again and returned.
 
@@ -728,11 +772,20 @@ reads (`core_webservice_get_site_info`, `core_calendar_get_action_events_by_time
 read its email and cohort code: any other lookup is refused before it goes out, `core_enrol_get_users_courses`,
 `core_course_get_courses_by_field`, `core_course_get_contents`, `core_course_get_course_module`,
 `core_message_get_member_info`, `gradereport_user_get_grade_items`, `core_grades_get_gradeitems`,
-`mod_page_get_pages_by_courses`, and file fetches from `/webservice/pluginfile.php`) and writes (`core_completion_update_activity_completion_status_manually`,
-`mod_assign_save_submission`, `mod_assign_submit_for_grading`, and the draft upload). Never
+`mod_page_get_pages_by_courses`, file fetches from `/webservice/pluginfile.php`, `mod_forum_get_forums_by_courses`,
+`mod_forum_get_forum_access_information`, `mod_forum_can_add_discussion`, `mod_forum_get_forum_discussions`,
+`mod_forum_get_discussion_posts`, `mod_forum_get_discussion_post`, `core_group_get_activity_allowed_groups` only with the
+course module (the token's own user), `mod_choice_get_choices_by_courses`, `mod_choice_get_choice_options`,
+`mod_choice_get_choice_results`, `mod_choicegroup_get_choicegroup_options` only with the token's own user id, and
+`core_comment_get_comments` only for assignment submission comments) and writes
+(`core_completion_update_activity_completion_status_manually`, `mod_assign_save_submission`, `mod_assign_submit_for_grading`,
+the draft upload, `mod_forum_add_discussion`, `mod_forum_add_discussion_post`, `mod_forum_update_discussion_post`,
+`mod_forum_delete_post`, `mod_choice_submit_choice_response`, `mod_choice_delete_choice_responses`,
+`mod_choicegroup_submit_choicegroup_response`, `mod_choicegroup_delete_choicegroup_responses`, `core_comment_add_comments`
+only one submission comment at a time, `core_comment_delete_comments`). Never
 `tool_mobile_call_external_functions` (it would call anything), `tool_mobile_get_autologin_key`, anything that changes
 the account, or any `*_view_*` function (they record views and completion): those are refused even if added to a list.
-Forums and announcements, choices and lab slots, messages, quizzes and the office-file converter come in later PRs.
+Messages and people, the notifications inbox and poller, quizzes and the office-file converter come in later PRs.
 
 **Usage log:** every call is one Information line, `Campus Virtual <function> for <account id>: <outcome> in <n> ms`
 (outcomes: `ok`, `token-refused`, `error <moodle code>`, `refused`, `unreachable`, `timeout`, `http-<status>`,

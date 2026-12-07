@@ -1,0 +1,60 @@
+{
+  "function": "mod_choicegroup_submit_choicegroup_response",
+  "calls": [
+    {
+      "label": "the full group (limit 1)",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choicegroupid": 1,
+        "data": [
+          {
+            "name": "responses",
+            "value": 2
+          }
+        ]
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "choicegroupfull",
+        "message": "Acest grup este complet și nu mai sunt locuri disponibile."
+      }
+    },
+    {
+      "label": "join a group",
+      "as": "student1",
+      "note": "Joining adds the student to the course group (group membership changes).",
+      "request": {
+        "choicegroupid": 1,
+        "data": [
+          {
+            "name": "responses",
+            "value": 1
+          }
+        ]
+      },
+      "response": {
+        "status": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "join again",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choicegroupid": 1,
+        "data": [
+          {
+            "name": "responses",
+            "value": 1
+          }
+        ]
+      },
+      "response": {
+        "status": true,
+        "warnings": []
+      }
+    }
+  ]
+}

@@ -19,8 +19,7 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <item>anything that changes the account, password, profile, preferences or privacy data;</item>
 /// <item>any <c>*_view_*</c> function: they look harmless but record views and activity completion.</item>
 /// </list>
-/// A later PR adds the reads for courses, files, quizzes, forums and messages after an audit; each goes on
-/// <see cref="Read"/> with its reason.
+/// Every function is here with the reason the API calls it; a new one comes with its own.
 /// </summary>
 public static partial class MoodleFunctions
 {
@@ -68,13 +67,91 @@ public static partial class MoodleFunctions
     /// <summary>Reserves an empty draft area id for an upload or an online text; stores nothing.</summary>
     public const string UnusedDraftItemId = "core_files_get_unused_draft_itemid";
 
+    /// <summary>A course's forums: type, intro, attachment limits, dates, whether Moodle tracks read posts for the student,
+    /// their course module ids (a forum's panel, the course's news forum, announcements).</summary>
+    public const string ForumsByCourses = "mod_forum_get_forums_by_courses";
+
+    /// <summary>What the student may do in a forum (start discussions, reply, attach, see Q&amp;A replies without
+    /// posting).</summary>
+    public const string ForumAccess = "mod_forum_get_forum_access_information";
+
+    /// <summary>Whether Moodle takes a new discussion from the student now (single and each-user forums, groups, cut-off),
+    /// checked before one is sent.</summary>
+    public const string CanAddDiscussion = "mod_forum_can_add_discussion";
+
+    /// <summary>A forum's discussions, a page at a time, with replies and unread counts.</summary>
+    public const string ForumDiscussions = "mod_forum_get_forum_discussions";
+
+    /// <summary>A discussion's posts. When Moodle tracks the forum's read posts for the student, it marks the posts it
+    /// returns read: opening a discussion marks it read on Campus Virtual, as on the website (Sebastian's decision,
+    /// 2026-12-07). Nothing else calls it: a background read would mark posts the student never saw.</summary>
+    public const string DiscussionPosts = "mod_forum_get_discussion_posts";
+
+    /// <summary>One post with what the student may do to it (reply, edit, delete), checked before each of those.</summary>
+    public const string DiscussionPost = "mod_forum_get_discussion_post";
+
+    /// <summary>The groups the student may post to in a forum with groups. Sent with the course module only: Moodle answers
+    /// for the token's own user (<see cref="MoodleClient"/> refuses a <c>userid</c>).</summary>
+    public const string ActivityAllowedGroups = "core_group_get_activity_allowed_groups";
+
+    /// <summary>A course's choices with their settings (window, multiple answers, updates, limits, results).</summary>
+    public const string ChoicesByCourses = "mod_choice_get_choices_by_courses";
+
+    /// <summary>A choice's options for the student: capacity, answers so far, the student's own, full ones.</summary>
+    public const string ChoiceOptions = "mod_choice_get_choice_options";
+
+    /// <summary>A choice's results: the option names of a closed choice (its options call lists none) and the counts the
+    /// choice shows. Other students' names in it are never passed on.</summary>
+    public const string ChoiceResults = "mod_choice_get_choice_results";
+
+    /// <summary>A group choice's options (the course groups, UPT's lab slots) with capacity and the student's own. Moodle
+    /// takes any user id here, so <see cref="MoodleClient"/> sends it only as <c>choicegroupid</c> + <c>userid</c>, the
+    /// latter the token's own site user id (another student's choice would show).</summary>
+    public const string ChoiceGroupOptions = "mod_choicegroup_get_choicegroup_options";
+
+    /// <summary>The comments on the student's own assignment submission (a channel with the teacher). Only for that area:
+    /// <see cref="MoodleClient"/> refuses any other component or area.</summary>
+    public const string Comments = "core_comment_get_comments";
+
     public const string UpdateCompletionManually = "core_completion_update_activity_completion_status_manually";
     public const string SaveSubmission = "mod_assign_save_submission";
     public const string SubmitForGrading = "mod_assign_submit_for_grading";
 
+    /// <summary>A new discussion, after <see cref="CanAddDiscussion"/> said yes and the post fits the forum's limits.</summary>
+    public const string AddDiscussion = "mod_forum_add_discussion";
+
+    /// <summary>A reply, after the parent post's own <c>reply</c> capability said yes.</summary>
+    public const string AddPost = "mod_forum_add_discussion_post";
+
+    /// <summary>Edits the student's own post, while its <c>edit</c> capability says Moodle allows it (the editing time).</summary>
+    public const string UpdatePost = "mod_forum_update_discussion_post";
+
+    /// <summary>Deletes the student's own post (and its discussion with a first post), while its <c>delete</c> capability
+    /// says so. Clients confirm it.</summary>
+    public const string DeletePost = "mod_forum_delete_post";
+
+    /// <summary>Answers a choice, when it is open and the options are there, not full, as many as it takes.</summary>
+    public const string SubmitChoice = "mod_choice_submit_choice_response";
+
+    /// <summary>Withdraws the student's answer to a choice that allows updates, while open.</summary>
+    public const string DeleteChoice = "mod_choice_delete_choice_responses";
+
+    /// <summary>Joins a group choice's option: it puts the student in that course group (a lab slot).</summary>
+    public const string SubmitChoiceGroup = "mod_choicegroup_submit_choicegroup_response";
+
+    /// <summary>Leaves the student's group choice answer (and that course group), while open.</summary>
+    public const string DeleteChoiceGroup = "mod_choicegroup_delete_choicegroup_responses";
+
+    /// <summary>A comment on the student's own submission, when <see cref="Comments"/> says the student may post. Sent
+    /// without a confirmation dialog: the Send button names who reads it (Sebastian's chat decision).</summary>
+    public const string AddComments = "core_comment_add_comments";
+
+    /// <summary>Deletes the student's own comment, when <see cref="Comments"/> marks it deletable.</summary>
+    public const string DeleteComments = "core_comment_delete_comments";
+
     /// <summary>Not a web service function: Moodle's draft-area upload endpoint (<c>/webservice/upload.php</c>), named
     /// so the usage log and the lists cover it too. It only fills the student's private draft area; nothing is
-    /// submitted until <see cref="SaveSubmission"/>.</summary>
+    /// submitted until <see cref="SaveSubmission"/>, <see cref="AddDiscussion"/> or <see cref="AddPost"/>.</summary>
     public const string DraftUpload = "webservice_upload_draft";
 
     public static readonly IReadOnlySet<string> Read = new HashSet<string>(StringComparer.Ordinal)
@@ -95,6 +172,18 @@ public static partial class MoodleFunctions
         GradeItemCategories,
         Pages,
         FileDownload,
+        ForumsByCourses,
+        ForumAccess,
+        CanAddDiscussion,
+        ForumDiscussions,
+        DiscussionPosts,
+        DiscussionPost,
+        ActivityAllowedGroups,
+        ChoicesByCourses,
+        ChoiceOptions,
+        ChoiceResults,
+        ChoiceGroupOptions,
+        Comments,
     };
 
     public static readonly IReadOnlySet<string> Write = new HashSet<string>(StringComparer.Ordinal)
@@ -103,6 +192,16 @@ public static partial class MoodleFunctions
         SaveSubmission,
         SubmitForGrading,
         DraftUpload,
+        AddDiscussion,
+        AddPost,
+        UpdatePost,
+        DeletePost,
+        SubmitChoice,
+        DeleteChoice,
+        SubmitChoiceGroup,
+        DeleteChoiceGroup,
+        AddComments,
+        DeleteComments,
     };
 
     /// <summary>True for a function that must never be called, whatever list it ends up on: a mistake in a list must

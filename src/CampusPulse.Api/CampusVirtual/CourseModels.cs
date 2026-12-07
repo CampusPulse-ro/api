@@ -68,7 +68,7 @@ public sealed record CampusVirtualStaffMember(long Id, string FullName, IReadOnl
 /// <summary>Body of <c>GET /me/campus-virtual/courses/{courseId}</c>: the header and the staff.</summary>
 public sealed record CampusVirtualCourseDetail(long Id, string ShortName, string FullName, CampusVirtualCourseCode Code,
     string? CategoryName, DateTimeOffset? StartDate, string SummaryHtml, CampusVirtualFileRef? Image,
-    IReadOnlyList<CampusVirtualStaffMember> Staff, string CvUrl);
+    IReadOnlyList<CampusVirtualStaffMember> Staff, string CvUrl, long? NewsForumCmid = null);
 
 /// <summary>How a course's contents are arranged: grouped by part (<see cref="Parts"/>: it has a lecture-type section
 /// and a lab-, seminar- or project-type one), by week as the teacher does (<see cref="Weeks"/>), or as on Campus Virtual
@@ -91,7 +91,7 @@ public enum CampusVirtualPartSource
 }
 
 /// <summary>A date an activity shows ("Opened", "Due"): Campus Virtual's label and the instant.</summary>
-public sealed record CampusVirtualItemDate(string Label, DateTimeOffset At);
+public sealed record CampusVirtualItemDate(string Label, DateTimeOffset At, string? Kind = null);
 
 /// <summary>A link item's target: the address, its domain, the service in words when known (<c>youtube</c>,
 /// <c>sharepoint</c>, <c>onedrive</c>, <c>teams</c>, <c>google</c>, <c>dropbox</c>, <c>zoom</c>), and an embed address

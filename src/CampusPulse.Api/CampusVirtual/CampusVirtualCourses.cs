@@ -55,11 +55,10 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
 
     /// <summary>Now, to the microsecond, as Postgres keeps it: a time kept in a snapshot and one kept in a column compare
     /// exactly ("new since the last visit").</summary>
-    private DateTimeOffset Now()
-    {
-        var now = time.GetUtcNow();
-        return new DateTimeOffset(now.UtcTicks - (now.UtcTicks % 10), TimeSpan.Zero);
-    }
+    private DateTimeOffset Now() => Truncated(time.GetUtcNow());
+
+    /// <summary>A time to the microsecond, as Postgres keeps it.</summary>
+    public static DateTimeOffset Truncated(DateTimeOffset at) => new(at.UtcTicks - (at.UtcTicks % 10), TimeSpan.Zero);
 
     private string CourseUrl(long courseId) => $"{Site}/course/view.php?id={courseId}";
 
@@ -272,7 +271,7 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
         return order;
     }
 
-    private static long? CourseIdOf(string? url) =>
+    internal static long? CourseIdOf(string? url) =>
         url is not null && CourseUrlId().Match(url) is { Success: true } m && long.TryParse(m.Groups[1].ValueSpan, out var id) ? id : null;
 
     [GeneratedRegex(@"/course/view\.php\?id=(\d+)$")]
@@ -336,6 +335,17 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
             : null;
         var summary = files.CleanHtml(session.UserId, courseId, MoodleJson.String(course, "summary"));
         var startDate = MoodleJson.Time(course, "startdate");
+        long? newsForum = null;
+        try
+        {
+            var forums = await moodle.ReadAsync(session, MoodleFunctions.ForumsByCourses, new MoodleParams().AddList("courseids", [courseId]),
+                cancellationToken);
+            newsForum = Forums.Find(forums, f => MoodleJson.String(f, "type") == "news") is { } news ? MoodleJson.Number(news, "cmid") : null;
+        }
+        catch (MoodleErrorException)
+        {
+            // A header without its announcements rather than none when Moodle won't list the course's forums.
+        }
         if (row is not null)
         {
             row.Listed(shortName, fullName, category, startDate, time.GetUtcNow());
@@ -344,7 +354,7 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
         await db.SaveChangesAsync(cancellationToken);
         await files.SaveAsync(cancellationToken);
         return new CampusVirtualCourseDetail(courseId, shortName, fullName, CourseNames.Parse(shortName, category), category, startDate, summary,
-            image, staff, CourseUrl(courseId));
+            image, staff, CourseUrl(courseId), newsForum);
     }
 
     /// <summary>Each contact's roles from the student's timetable for this course: the teacher of their lecture, their

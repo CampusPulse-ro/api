@@ -1,0 +1,117 @@
+{
+  "function": "mod_forum_can_add_discussion",
+  "calls": [
+    {
+      "label": "general",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 13
+      },
+      "response": {
+        "status": true,
+        "canpindiscussions": false,
+        "cancreateattachment": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "qanda",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 17
+      },
+      "response": {
+        "status": false,
+        "canpindiscussions": false,
+        "cancreateattachment": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "single",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 8
+      },
+      "response": {
+        "status": false,
+        "canpindiscussions": false,
+        "cancreateattachment": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "eachuser",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 15
+      },
+      "response": {
+        "status": true,
+        "canpindiscussions": false,
+        "cancreateattachment": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "blog",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 10
+      },
+      "response": {
+        "status": true,
+        "canpindiscussions": false,
+        "cancreateattachment": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "groups",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 16
+      },
+      "response": {
+        "status": true,
+        "canpindiscussions": false,
+        "cancreateattachment": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "graded",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 12
+      },
+      "response": {
+        "status": true,
+        "canpindiscussions": false,
+        "cancreateattachment": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "news",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 1
+      },
+      "response": {
+        "status": false,
+        "canpindiscussions": false,
+        "cancreateattachment": true,
+        "warnings": []
+      }
+    }
+  ]
+}

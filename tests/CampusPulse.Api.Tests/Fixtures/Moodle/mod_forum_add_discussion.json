@@ -1,0 +1,143 @@
+{
+  "function": "mod_forum_add_discussion",
+  "calls": [
+    {
+      "label": "general: new discussion with attachment + inline image",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 13,
+        "subject": "Question about lab 2 ăîșț",
+        "message": "<p>See attached CSV 😀 and this image: <img src=\"@@PLUGINFILE@@/diagram.png\" alt=\"d\"></p>",
+        "options": [
+          {
+            "name": "attachmentsid",
+            "value": 705100690
+          },
+          {
+            "name": "inlineattachmentsid",
+            "value": 515055276
+          },
+          {
+            "name": "discussionsubscribe",
+            "value": 1
+          }
+        ]
+      },
+      "response": {
+        "discussionid": 47,
+        "warnings": []
+      }
+    },
+    {
+      "label": "single: new discussion (refused)",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 8,
+        "subject": "x",
+        "message": "<p>x</p>"
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "cannotcreatediscussion",
+        "message": "Nu se poate crea discuție nouă"
+      }
+    },
+    {
+      "label": "eachuser discussion 1",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 15,
+        "subject": "Hello from student1 #1",
+        "message": "<p>Hi!</p>"
+      },
+      "response": {
+        "discussionid": 48,
+        "warnings": []
+      }
+    },
+    {
+      "label": "eachuser discussion 2",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 15,
+        "subject": "Hello from student1 #2",
+        "message": "<p>Hi!</p>"
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "cannotcreatediscussion",
+        "message": "Nu se poate crea discuție nouă"
+      }
+    },
+    {
+      "label": "groups: own group",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 16,
+        "subject": "For my group",
+        "message": "<p>Hi group</p>",
+        "groupid": 1
+      },
+      "response": {
+        "discussionid": 49,
+        "warnings": []
+      }
+    },
+    {
+      "label": "groups: other group (refused)",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 16,
+        "subject": "Other group",
+        "message": "<p>x</p>",
+        "groupid": 2
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "cannotcreatediscussion",
+        "message": "Nu se poate crea discuție nouă"
+      }
+    },
+    {
+      "label": "news: student posting (refused)",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 1,
+        "subject": "x",
+        "message": "<p>x</p>"
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "cannotcreatediscussion",
+        "message": "Nu se poate crea discuție nouă"
+      }
+    },
+    {
+      "label": "html with script/iframe/js link + pin attempt",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "forumid": 13,
+        "subject": "Formatting test",
+        "message": "<p>ok <b>bold</b></p><script>alert(1)</script><iframe src=\"https://example.org\"></iframe><a href=\"javascript:alert(1)\">js link</a> <img src=\"https://example.org/x.png\" onerror=\"alert(1)\">",
+        "options": [
+          {
+            "name": "discussionpinned",
+            "value": 1
+          }
+        ]
+      },
+      "response": {
+        "discussionid": 50,
+        "warnings": []
+      }
+    }
+  ]
+}

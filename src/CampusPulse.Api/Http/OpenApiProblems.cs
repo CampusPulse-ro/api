@@ -184,15 +184,22 @@ public static class OpenApiProblems
             new Dictionary<string, IOpenApiSchema> { ["moodleError"] = Text("Moodle's error code, as invalidrecord or nopermissions.") },
             []);
         schemas[CampusVirtualNotAllowedProblem] = Extended(document,
-            "The 409 of Campus Virtual's writes: campus-virtual-not-allowed, with why an assignment can't be edited when that is the "
-            + "reason; campus-virtual-not-connected and campus-virtual-reconnect have none.",
-            new Dictionary<string, IOpenApiSchema> { ["reason"] = EnumOf<CampusVirtual.CampusVirtualNotEditable>("Why the submission can't be edited now.") },
+            "The 409 of Campus Virtual's writes: campus-virtual-not-allowed, with why it can't be done now when that is known "
+            + "(reason); campus-virtual-choice-full, with the option that filled first when one was asked for (optionId); "
+            + "campus-virtual-not-connected and campus-virtual-reconnect have neither.",
+            new Dictionary<string, IOpenApiSchema>
+            {
+                ["reason"] = EnumOf<CampusVirtual.CampusVirtualNotEditable>("Why it can't be done now: not open yet, closed, already "
+                    + "submitted (or answered, where an answer can't be changed), locked, nothing to submit, or not allowed."),
+                ["optionId"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int64", Description = "campus-virtual-choice-full: the option." },
+            },
             []);
         schemas[CampusVirtualInputProblem] = new OpenApiSchema
         {
             Type = JsonSchemaType.Object,
             Description = "Why what was sent breaks the activity's rules. kind says which; the other fields are there when it has them: "
-                + "tooManyWords (words, limit), tooMany (max), tooBig (name, maxBytes), wrongType (name, types), sizeMismatch (name).",
+                + "tooManyWords (words, limit), tooMany (max), tooBig (name, maxBytes), wrongType (name, types), sizeMismatch (name), subject (max), "
+                + "tooLong (max).",
             Properties = new Dictionary<string, IOpenApiSchema>
             {
                 ["kind"] = EnumOf<CampusVirtual.CampusVirtualInputProblemKind>("What is wrong."),

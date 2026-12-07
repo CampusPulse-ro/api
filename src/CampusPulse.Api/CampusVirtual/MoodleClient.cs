@@ -80,7 +80,39 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             throw new InvalidOperationException($"{function} is allowed only as field=id with one user id (the token's own).");
         }
 
+        if (function == MoodleFunctions.ChoiceGroupOptions && parameters?.Pairs is not [{ Key: "choicegroupid" }, { Key: "userid" }])
+        {
+            throw new InvalidOperationException($"{function} is allowed only through {nameof(ReadChoiceGroupOptionsAsync)} (the token's own user).");
+        }
+
+        if (function == MoodleFunctions.ActivityAllowedGroups && parameters?.Pairs is not [{ Key: "cmid" }])
+        {
+            throw new InvalidOperationException($"{function} is allowed only with cmid (Moodle then answers for the token's own user).");
+        }
+
+        if (function == MoodleFunctions.Comments && !IsSubmissionCommentArea(parameters, ""))
+        {
+            throw new InvalidOperationException($"{function} is allowed only for assignment submission comments.");
+        }
+
         return await CallAsync(session, function, parameters, write: false, cancellationToken);
+    }
+
+    /// <summary>A group choice's options for the token's own Moodle account (<paramref name="siteUserId"/>, from
+    /// <c>core_webservice_get_site_info</c>): the only way <see cref="MoodleFunctions.ChoiceGroupOptions"/> goes out.</summary>
+    public Task<JsonElement> ReadChoiceGroupOptionsAsync(MoodleSession session, long choiceGroupId, long siteUserId,
+        CancellationToken cancellationToken) =>
+        ReadAsync(session, MoodleFunctions.ChoiceGroupOptions, new MoodleParams().Add("choicegroupid", choiceGroupId).Add("userid", siteUserId),
+            cancellationToken);
+
+    /// <summary>The parameters of the submission-comments area: <c>component</c> <c>assignsubmission_comments</c> and
+    /// <c>area</c> <c>submission_comments</c> (each comment's own, with <paramref name="prefix"/>), at module level.</summary>
+    private static bool IsSubmissionCommentArea(MoodleParams? parameters, string prefix)
+    {
+        var fields = parameters?.Pairs.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal))
+            .ToDictionary(p => prefix.Length == 0 ? p.Key : p.Key[prefix.Length..].TrimEnd(']'), p => p.Value, StringComparer.Ordinal);
+        return fields is not null && fields.GetValueOrDefault("component") == "assignsubmission_comments"
+            && fields.GetValueOrDefault("area") == "submission_comments" && fields.GetValueOrDefault("contextlevel") == "module";
     }
 
     /// <summary>The email of the token's own Moodle account (<paramref name="siteUserId"/>, from
@@ -115,6 +147,12 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         CancellationToken cancellationToken)
     {
         Allow(function, MoodleFunctions.Write, "write");
+        if (function == MoodleFunctions.AddComments
+            && (parameters.Pairs.Any(p => !p.Key.StartsWith("comments[0][", StringComparison.Ordinal)) || !IsSubmissionCommentArea(parameters, "comments[0][")))
+        {
+            throw new InvalidOperationException($"{function} is allowed only for one comment on an assignment submission.");
+        }
+
         return await CallAsync(session, function, parameters, write: true, cancellationToken);
     }
 
@@ -416,13 +454,15 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         _ => "error",
     };
 
-    /// <summary>A write's answer that means it wasn't made: a non-empty bare list of warnings
-    /// (<c>mod_assign_save_submission</c>, <c>_submit_for_grading</c>), or <c>{status: false}</c> / warnings.</summary>
+    /// <summary>A write's answer that means it wasn't made: a bare list of warnings (<c>mod_assign_save_submission</c>,
+    /// <c>_submit_for_grading</c>, <c>core_comment_delete_comments</c>), or <c>{status: false}</c> / warnings. A bare list
+    /// of what was made (<c>core_comment_add_comments</c> answers the new comments) is a success.</summary>
     private static MoodleWriteRefusedException? WriteRefusal(JsonElement body)
     {
         if (body.ValueKind == JsonValueKind.Array)
         {
-            return body.GetArrayLength() == 0 ? null : new MoodleWriteRefusedException([.. body.EnumerateArray().Select(WarningText)]);
+            var listed = body.EnumerateArray().Where(IsWarning).ToList();
+            return listed.Count == 0 ? null : new MoodleWriteRefusedException([.. listed.Select(WarningText)]);
         }
 
         if (body.ValueKind != JsonValueKind.Object)
@@ -436,6 +476,12 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         var failed = body.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.False;
         return failed || warnings.Count > 0 ? new MoodleWriteRefusedException(warnings) : null;
     }
+
+    /// <summary>A Moodle warning (<c>warningcode</c>, or an <c>item</c> and <c>message</c> without an <c>id</c>), not a
+    /// record that was made.</summary>
+    private static bool IsWarning(JsonElement element) =>
+        element.ValueKind != JsonValueKind.Object || element.TryGetProperty("warningcode", out _)
+        || (!element.TryGetProperty("id", out _) && (element.TryGetProperty("item", out _) || element.TryGetProperty("message", out _)));
 
     /// <summary>A warning as text for the student: Moodle's <c>item</c> holds the reason (escaped HTML), <c>message</c> a
     /// summary; <c>item</c> is sometimes only "User id: 3, Assignment id: 1 Notices:", then the message.</summary>

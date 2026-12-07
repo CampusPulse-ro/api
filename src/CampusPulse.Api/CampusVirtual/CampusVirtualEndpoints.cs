@@ -143,17 +143,30 @@ public static partial class CampusVirtualEndpoints
             .WithName("SubmitCampusVirtualSubmissionForGrading")
             .WithWrites();
 
+        cv.MapGet("/courses/{courseId:long}/assignments/{assignmentId:long}/comments", SubmissionComments.List)
+            .WithName("GetCampusVirtualSubmissionComments")
+            .WithHttpCaching(HttpCacheScope.PerStudent)
+            .WithReads();
+
+        cv.MapPost("/courses/{courseId:long}/assignments/{assignmentId:long}/comments", SubmissionComments.Add)
+            .WithName("AddCampusVirtualSubmissionComment")
+            .WithWrites();
+
+        cv.MapDelete("/courses/{courseId:long}/assignments/{assignmentId:long}/comments/{commentId:long}", SubmissionComments.Delete)
+            .WithName("DeleteCampusVirtualSubmissionComment")
+            .WithWrites();
+
         return app;
     }
 
-    private static RouteHandlerBuilder WithReads(this RouteHandlerBuilder builder) => builder
+    internal static RouteHandlerBuilder WithReads(this RouteHandlerBuilder builder) => builder
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblemWith(StatusCodes.Status502BadGateway, OpenApiProblems.CampusVirtualErrorProblem)
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
         .Produces(StatusCodes.Status401Unauthorized);
 
-    private static RouteHandlerBuilder WithWrites(this RouteHandlerBuilder builder) => builder
+    internal static RouteHandlerBuilder WithWrites(this RouteHandlerBuilder builder) => builder
         .ProducesProblemWith(StatusCodes.Status400BadRequest, OpenApiProblems.CampusVirtualInvalidInputProblem)
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblemWith(StatusCodes.Status409Conflict, OpenApiProblems.CampusVirtualNotAllowedProblem)

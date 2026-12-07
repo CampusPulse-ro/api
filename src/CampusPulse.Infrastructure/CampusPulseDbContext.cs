@@ -64,6 +64,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<CampusVirtualFile> CampusVirtualFiles => Set<CampusVirtualFile>();
 
+    public DbSet<CampusVirtualDiscussionRead> CampusVirtualDiscussionReads => Set<CampusVirtualDiscussionRead>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>(user =>
@@ -169,6 +171,13 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             file.Property(f => f.FileName).HasMaxLength(CampusVirtualFile.FileNameMaxLength).IsRequired();
             file.Property(f => f.MimeType).HasMaxLength(CampusVirtualFile.MimeTypeMaxLength);
             file.HasIndex(f => f.UserId);
+        });
+
+        modelBuilder.Entity<CampusVirtualDiscussionRead>(read =>
+        {
+            read.ToTable("campus_virtual_discussion_reads");
+            read.HasKey(r => new { r.UserId, r.DiscussionId });
+            read.HasOne<User>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 
