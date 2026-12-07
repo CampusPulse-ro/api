@@ -359,7 +359,7 @@ public static partial class CampusVirtualEndpoints
     /// no such assignment for the student.</summary>
     internal static Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> Assignment(long courseId, long assignmentId,
         ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections,
-        MoodleClient moodle, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken) =>
+        MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken) =>
         UseAsync<CampusVirtualAssignmentDetail>(principal, db, configuration, connections, loggers, async open =>
         {
             var rules = await FindAssignmentAsync(moodle, open, courseId, assignmentId, cancellationToken);
@@ -368,7 +368,7 @@ public static partial class CampusVirtualEndpoints
                 return NoAssignment();
             }
 
-            return TypedResults.Ok(Detail(rules, await ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken), time.GetUtcNow()));
+            return TypedResults.Ok(Detail(rules, await ReadSubmissionAsync(moodle, open, rules, files, cancellationToken), time.GetUtcNow()));
         }, cancellationToken);
 
     /// <summary>Submits the saved draft for grading; after it the student can't change it (clients confirm twice). Sent
@@ -377,7 +377,7 @@ public static partial class CampusVirtualEndpoints
     /// <c>statement</c>). Answers the assignment read again.</summary>
     internal static Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SubmitForGrading(long courseId, long assignmentId,
         SubmitForGradingRequest request, ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration,
-        CampusVirtualConnections connections, MoodleClient moodle, TimeProvider time, ILoggerFactory loggers,
+        CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, ILoggerFactory loggers,
         CancellationToken cancellationToken) =>
         UseAsync<CampusVirtualAssignmentDetail>(principal, db, configuration, connections, loggers, async open =>
         {
@@ -401,7 +401,7 @@ public static partial class CampusVirtualEndpoints
 
             await moodle.WriteAsync(open.Session, MoodleFunctions.SubmitForGrading,
                 Assignments.SubmitForGradingParams(rules, request.AcceptStatement), cancellationToken);
-            return TypedResults.Ok(Detail(rules, await ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken), time.GetUtcNow()));
+            return TypedResults.Ok(Detail(rules, await ReadSubmissionAsync(moodle, open, rules, files, cancellationToken), time.GetUtcNow()));
         }, cancellationToken);
 
     /// <summary>
@@ -488,6 +488,21 @@ public static partial class CampusVirtualEndpoints
         CancellationToken cancellationToken) =>
         Assignments.ParseSubmission(await moodle.ReadAsync(open.Session, MoodleFunctions.SubmissionStatus,
             new MoodleParams().Add("assignid", assignmentId), cancellationToken));
+
+    /// <summary>The submission with its files registered for the student (<see cref="CampusVirtualSubmittedFile.FileId"/>):
+    /// the file proxy serves them, and a save may keep them.</summary>
+    internal static async Task<SubmissionState> ReadSubmissionAsync(MoodleClient moodle, OpenConnection open, CampusVirtualAssignment rules,
+        CampusVirtualFiles files, CancellationToken cancellationToken)
+    {
+        var state = await ReadSubmissionAsync(moodle, open, rules.Id, cancellationToken);
+        var sources = state.Sources ?? [];
+        var registered = state.Files.Select((f, i) => i < sources.Count && sources[i].Url is { } url
+                ? f with { FileId = files.Register(open.Session.UserId, rules.CourseId, url, f.Name, f.MimeType, f.Bytes, sources[i].ModifiedAt)?.FileId }
+                : f)
+            .ToList();
+        await files.SaveAsync(cancellationToken);
+        return state with { Files = registered };
+    }
 
     internal static CampusVirtualAssignmentDetail Detail(CampusVirtualAssignment rules, SubmissionState state, DateTimeOffset now) =>
         new(rules, CampusVirtualSubmission.Of(state), Assignments.Allowed(rules, state, now));

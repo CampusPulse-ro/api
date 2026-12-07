@@ -94,6 +94,7 @@ public sealed class ForumPostForm
 /// (<c>mod_forum_can_add_discussion</c>, or the parent post's <c>reply</c> capability), and the post is checked against
 /// the forum (subject, message, attachment count and size, the group). The draft area becomes part of the post only when
 /// the post is sent, after every file arrived with exactly its declared size. The discussion is read again and answered.
+/// Once started, a post is finished whatever the client does (<see cref="SubmissionForm.FinishAsync"/>).
 /// </summary>
 public static class ForumPosting
 {
@@ -109,17 +110,18 @@ public static class ForumPosting
             return SubmissionForm.InvalidRequest("The body must be multipart/form-data.");
         }
 
-        return await CampusVirtualEndpoints.UseAsync<CampusVirtualDiscussion>(principal, db, configuration, connections, loggers, async open =>
+        return await CampusVirtualEndpoints.UseAsync<CampusVirtualDiscussion>(principal, db, configuration, connections, loggers, open =>
+            SubmissionForm.FinishAsync<CampusVirtualDiscussion>(http, loggers, options.Value, open, "forum post", async token =>
         {
             var reader = new MultipartReader(boundary, http.Request.Body);
-            var (fields, section, problem) = await ReadFieldsAsync(reader, allowGroup: true, cancellationToken);
+            var (fields, section, problem) = await ReadFieldsAsync(reader, allowGroup: true, token);
             if (problem is not null)
             {
                 return problem;
             }
 
-            var forum = await forums.ForumAsync(open, cmid, cancellationToken);
-            var groups = await forums.GroupsAsync(open, forum, cancellationToken);
+            var forum = await forums.ForumAsync(open, cmid, token);
+            var groups = await forums.GroupsAsync(open, forum, token);
             var groupId = fields!.GroupId ?? (groups.Count == 1 ? groups[0].Id : null);
             var problems = new List<CampusVirtualInputProblem>();
             if (groups.Count > 0 && (groupId is not { } g || groups.All(x => x.Id != g)))
@@ -127,7 +129,7 @@ public static class ForumPosting
                 return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Group)]);
             }
 
-            var (canStart, canAttach) = await forums.CanStartAsync(open, forum, groups.Count > 0 ? groupId : null, cancellationToken);
+            var (canStart, canAttach) = await forums.CanStartAsync(open, forum, groups.Count > 0 ? groupId : null, token);
             if (!canStart)
             {
                 return CampusVirtualProblems.NotAllowed(CampusVirtualNotEditable.NotAllowed);
@@ -147,7 +149,7 @@ public static class ForumPosting
                 return CampusVirtualProblems.InvalidInput(problems);
             }
 
-            var (itemId, uploadProblem) = await UploadAsync(moodle, open, reader, section, fields.Files, cancellationToken);
+            var (itemId, uploadProblem) = await UploadAsync(moodle, open, reader, section, fields.Files, token);
             if (uploadProblem is not null)
             {
                 return uploadProblem;
@@ -160,10 +162,10 @@ public static class ForumPosting
             }
 
             AddAttachments(parameters, itemId);
-            var answer = await moodle.WriteAsync(open.Session, MoodleFunctions.AddDiscussion, parameters, cancellationToken);
+            var answer = await moodle.WriteAsync(open.Session, MoodleFunctions.AddDiscussion, parameters, token);
             var discussionId = MoodleJson.Number(answer, "discussionid") is { } id and > 0 ? id : throw new MoodleWriteRefusedException([]);
-            return TypedResults.Ok(await forums.DiscussionAsync(open, discussionId, cancellationToken));
-        }, cancellationToken);
+            return TypedResults.Ok(await forums.DiscussionAsync(open, discussionId, token));
+        }), cancellationToken);
     }
 
     public static async Task<Results<Ok<CampusVirtualDiscussion>, ProblemHttpResult>> ReplyAsync(long postId, HttpContext http,
@@ -176,16 +178,17 @@ public static class ForumPosting
             return SubmissionForm.InvalidRequest("The body must be multipart/form-data.");
         }
 
-        return await CampusVirtualEndpoints.UseAsync<CampusVirtualDiscussion>(principal, db, configuration, connections, loggers, async open =>
+        return await CampusVirtualEndpoints.UseAsync<CampusVirtualDiscussion>(principal, db, configuration, connections, loggers, open =>
+            SubmissionForm.FinishAsync<CampusVirtualDiscussion>(http, loggers, options.Value, open, "forum post", async token =>
         {
             var reader = new MultipartReader(boundary, http.Request.Body);
-            var (fields, section, problem) = await ReadFieldsAsync(reader, allowGroup: false, cancellationToken);
+            var (fields, section, problem) = await ReadFieldsAsync(reader, allowGroup: false, token);
             if (problem is not null)
             {
                 return problem;
             }
 
-            var parent = await forums.PostAsync(open, postId, cancellationToken);
+            var parent = await forums.PostAsync(open, postId, token);
             if (MoodleJson.Bool(MoodleJson.Object(parent, "capabilities") ?? default, "reply") != true)
             {
                 return CampusVirtualProblems.NotAllowed(CampusVirtualNotEditable.NotAllowed);
@@ -204,9 +207,9 @@ public static class ForumPosting
             if (fields.Files is { Count: > 0 })
             {
                 // Attachments: the forum's limits and the student's capability there.
-                var forum = await forums.ForumOfDiscussionAsync(open, discussionId, cancellationToken);
+                var forum = await forums.ForumOfDiscussionAsync(open, discussionId, token);
                 var access = await moodle.ReadAsync(open.Session, MoodleFunctions.ForumAccess, new MoodleParams().Add("forumid", forum.Id),
-                    cancellationToken);
+                    token);
                 problems.AddRange(Check(message, fields.Files, MoodleJson.Bool(access, "cancreateattachment") == true,
                     Forums.MaxAttachments(forum.Settings), Forums.MaxBytes(forum.Settings), options.Value.MaxSubmissionBytes));
             }
@@ -220,7 +223,7 @@ public static class ForumPosting
                 return CampusVirtualProblems.InvalidInput(problems);
             }
 
-            var (itemId, uploadProblem) = await UploadAsync(moodle, open, reader, section, fields.Files, cancellationToken);
+            var (itemId, uploadProblem) = await UploadAsync(moodle, open, reader, section, fields.Files, token);
             if (uploadProblem is not null)
             {
                 return uploadProblem;
@@ -228,14 +231,14 @@ public static class ForumPosting
 
             var parameters = new MoodleParams().Add("postid", postId).Add("subject", subject).Add("message", message);
             AddAttachments(parameters, itemId);
-            var answer = await moodle.WriteAsync(open.Session, MoodleFunctions.AddPost, parameters, cancellationToken);
+            var answer = await moodle.WriteAsync(open.Session, MoodleFunctions.AddPost, parameters, token);
             if (MoodleJson.Number(answer, "postid") is not > 0)
             {
                 throw new MoodleWriteRefusedException([]);
             }
 
-            return TypedResults.Ok(await forums.DiscussionAsync(open, discussionId, cancellationToken));
-        }, cancellationToken);
+            return TypedResults.Ok(await forums.DiscussionAsync(open, discussionId, token));
+        }), cancellationToken);
     }
 
     /// <summary>The multipart boundary, after letting this endpoint take a body as large as a submission's; null when the

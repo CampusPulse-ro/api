@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -20,8 +21,11 @@ namespace CampusPulse.Api.CampusVirtual;
 /// is.</item>
 /// <item><c>acceptStatement</c> (optional, <c>true</c>/<c>false</c>): the student accepted the assignment's statement,
 /// needed to save an assignment without drafts that has one (a save there submits).</item>
-/// <item><c>files</c> (optional): a JSON array <c>[{ "name": "report.pdf", "bytes": 12345 }]</c>, the files that will
-/// replace ALL submitted files (<c>[]</c> removes them). Absent: the files stay as they are.</item>
+/// <item><c>keep</c> (optional): a JSON array of the submission's own file ids (<c>files[].fileId</c> of its status), the
+/// files to keep: they are copied into the new set before the new files.</item>
+/// <item><c>files</c> (optional): a JSON array <c>[{ "name": "report.pdf", "bytes": 12345 }]</c>, the new files. With
+/// <c>keep</c> or <c>files</c>, the submitted files become exactly the kept ones and the new ones. With neither, the files
+/// stay as they are. A save may not leave the submission empty (no file, no text): Moodle refuses one.</item>
 /// <item><c>file</c>: one part per entry of <c>files</c>, in the same order, after the fields above, each exactly that
 /// entry's bytes.</item>
 /// </list>
@@ -76,8 +80,11 @@ public sealed class SaveSubmissionForm
                     ["text"] = Field(JsonSchemaType.String, "The new online text, plain text, one paragraph per line. Absent: the text stays."),
                     ["acceptStatement"] = Field(JsonSchemaType.Boolean, "true when the student accepted the assignment's statement: needed to "
                         + "save an assignment without drafts that has one (such a save submits)."),
-                    ["files"] = Field(JsonSchemaType.String, "JSON, [{ \"name\": \"report.pdf\", \"bytes\": 12345 }]: the files that replace ALL "
-                        + "submitted files ([] removes them). Absent: the files stay."),
+                    ["keep"] = Field(JsonSchemaType.String, "JSON, [\"<fileId>\", …]: submitted files to keep (their fileId in the "
+                        + "submission's files), copied into the new set before the new files."),
+                    ["files"] = Field(JsonSchemaType.String, "JSON, [{ \"name\": \"report.pdf\", \"bytes\": 12345 }]: the new files. With keep "
+                        + "or files, the submitted files become exactly the kept and the new ones; with neither, they stay. A save may not "
+                        + "leave the submission empty (no file, no text): 400 empty."),
                     ["file"] = new OpenApiSchema
                     {
                         Type = JsonSchemaType.Array,
@@ -101,7 +108,7 @@ public sealed class SaveSubmissionForm
 /// file arrived with exactly its declared size. A save with files replaces the whole set; a files-only save on an
 /// assignment with an online text sends the stored text back unchanged (Moodle refuses one without it).
 /// </summary>
-public static class SubmissionForm
+public static partial class SubmissionForm
 {
     public const int MaxTextChars = 256 * 1024;
     public const int MaxFieldBytes = 1024 * 1024;
@@ -111,10 +118,12 @@ public static class SubmissionForm
 
     internal sealed record DeclaredFile(string Name, long Bytes);
 
+    public const int MaxKept = 100;
+
     public static async Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SaveAsync(long courseId,
         long assignmentId, HttpContext http, ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration,
-        CampusVirtualConnections connections, MoodleClient moodle, TimeProvider time, IOptions<CampusVirtualOptions> options,
-        ILoggerFactory loggers, CancellationToken cancellationToken)
+        CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualFiles campusFiles, TimeProvider time,
+        IOptions<CampusVirtualOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         // This endpoint alone takes large bodies (files); everything else keeps Limits:MaxRequestBodyBytes.
         if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
@@ -130,162 +139,265 @@ public static class SubmissionForm
         }
 
         return await CampusVirtualEndpoints.UseAsync<CampusVirtualAssignmentDetail>(principal, db, configuration, connections, loggers,
-            async open =>
+            open => FinishAsync(http, loggers, options.Value, open, "submission save",
+                token => SaveCoreAsync(courseId, assignmentId, http, boundary, open, moodle, campusFiles, time, token)),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs a write that carries a body (a submission save, a forum post) to its end once it has started, whatever the
+    /// client does (a phone freezes an app in the background mid-request): nginx has the whole body before the API reads
+    /// it and keeps the connection when the client goes (<c>proxy_ignore_client_abort</c>), so the body is read, the files
+    /// uploaded, the write sent and the data read again on this server-side timeout (<c>CampusVirtual:UploadTimeoutSeconds</c>),
+    /// never on the request's cancellation. The result is what the next read shows. A client that goes while sending the
+    /// body to the API itself (no proxy) ends the body: nothing is written. The outcome is logged (never what was sent).
+    /// </summary>
+    internal static async Task<Results<Ok<T>, ProblemHttpResult>> FinishAsync<T>(HttpContext http, ILoggerFactory loggers, CampusVirtualOptions options,
+        OpenConnection open, string what, Func<CancellationToken, Task<Results<Ok<T>, ProblemHttpResult>>> work)
+    {
+        var logger = loggers.CreateLogger(LogCategory);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(options.UploadTimeoutSeconds));
+        var outcome = "failed";
+        try
+        {
+            var result = await work(timeout.Token);
+            outcome = result.Result switch
             {
-                var rules = await CampusVirtualEndpoints.FindAssignmentAsync(moodle, open, courseId, assignmentId, cancellationToken);
-                if (rules is null)
+                Ok<T> => "done",
+                ProblemHttpResult problem => "refused " + (problem.ProblemDetails.Type ?? problem.StatusCode.ToString(CultureInfo.InvariantCulture)),
+                _ => "done",
+            };
+            return result;
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            outcome = "timed out";
+            return CampusVirtualProblems.Unavailable();
+        }
+        catch (Exception e) when (e is MoodleWriteRefusedException or MoodleErrorException or MoodleUnavailableException or MoodleTokenRefusedException)
+        {
+            outcome = "not made: " + e.GetType().Name;
+            throw;
+        }
+        finally
+        {
+            LogFinished(logger, what, open.Session.UserId, outcome, http.RequestAborted.IsCancellationRequested ? "gone" : "connected");
+        }
+    }
+
+    private const string LogCategory = "CampusPulse.Api.CampusVirtual.Writes";
+
+    [LoggerMessage(EventId = 864, Level = LogLevel.Information, Message = "Campus Virtual {What} for {UserId}: {Outcome}; client {Client}")]
+    private static partial void LogFinished(ILogger logger, string what, Guid userId, string outcome, string client);
+
+    private static async Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SaveCoreAsync(long courseId, long assignmentId,
+        HttpContext http, string boundary, OpenConnection open, MoodleClient moodle, CampusVirtualFiles campusFiles, TimeProvider time,
+        CancellationToken token)
+    {
+        var rules = await CampusVirtualEndpoints.FindAssignmentAsync(moodle, open, courseId, assignmentId, token);
+        if (rules is null)
+        {
+            return CampusVirtualEndpoints.NoAssignment();
+        }
+
+        var before = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, rules, campusFiles, token);
+        var actions = Assignments.Allowed(rules, before, time.GetUtcNow());
+        if (!actions.Edit)
+        {
+            return CampusVirtualProblems.NotAllowed(actions.Reason);
+        }
+
+        // Images embedded in the text would be lost by any save from here.
+        if (rules.OnlineText is not null && MoodleText.HasEmbeddedFiles(before.TextHtml))
+        {
+            return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.EmbeddedFiles)]);
+        }
+
+        var reader = new MultipartReader(boundary, http.Request.Body);
+        string? text = null;
+        bool? acceptStatement = null;
+        List<DeclaredFile>? files = null;
+        List<Guid>? keep = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        MultipartSection? section;
+        ContentDispositionHeaderValue? disposition = null;
+        while ((section = await reader.ReadNextSectionAsync(token)) is not null)
+        {
+            if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out disposition)
+                || !disposition.DispositionType.Equals("form-data", StringComparison.OrdinalIgnoreCase))
+            {
+                return InvalidRequest("Every part must be form-data.");
+            }
+
+            if (disposition.FileName.HasValue || disposition.FileNameStar.HasValue)
+            {
+                break; // the files follow the fields
+            }
+
+            var name = HeaderUtilities.RemoveQuotes(disposition.Name).Value ?? "";
+            var value = await ReadFieldAsync(section.Body, token);
+            if (value is null || !seen.Add(name))
+            {
+                return InvalidRequest($"The field {name} is too long, not UTF-8 or sent twice.");
+            }
+
+            switch (name)
+            {
+                case "text" when value.Length <= MaxTextChars:
+                    text = value;
+                    break;
+                case "acceptStatement" when bool.TryParse(value, out var accepted):
+                    acceptStatement = accepted;
+                    break;
+                case "files" when Declared(value) is { } declared:
+                    files = declared;
+                    break;
+                case "keep" when Kept(value) is { } ids:
+                    keep = ids;
+                    break;
+                default:
+                    return InvalidRequest($"The field {name} isn't one of text, acceptStatement, keep and files, or its value isn't valid.");
+            }
+        }
+
+        // A file part without the files field, or one that isn't named "file": not this contract.
+        if (section is not null && (files is null || HeaderUtilities.RemoveQuotes(disposition!.Name).Value != "file"))
+        {
+            return InvalidRequest("File parts are named file and come after the files field that declares them.");
+        }
+
+        // The checks of mobile's saveSubmission, before anything is written.
+        var sendsText = text is not null && rules.OnlineText is not null;
+        var sendsFiles = (files is not null || keep is not null) && rules.Files is not null;
+        if (!rules.Drafts && rules.Statement is not null && acceptStatement != true)
+        {
+            return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Statement)]);
+        }
+
+        var problems = new List<CampusVirtualInputProblem>();
+        if (text is not null && Assignments.CheckText(text, rules) is { } textProblem)
+        {
+            problems.Add(textProblem);
+        }
+
+        // The files to keep: each one of the submission's own (by the id its status gave), kept before the new ones.
+        var kept = new List<CampusVirtualSubmittedFile>();
+        foreach (var id in keep?.Distinct() ?? [])
+        {
+            if (before.Files.FirstOrDefault(f => f.FileId == id) is { } file)
+            {
+                kept.Add(file);
+            }
+            else
+            {
+                problems.Add(new CampusVirtualInputProblem(CampusVirtualInputProblemKind.UnknownFile));
+            }
+        }
+
+        if (files is not null || keep is not null)
+        {
+            var all = kept.Select(f => new PickedFile(f.Name, f.Bytes)).Concat((files ?? []).Select(f => new PickedFile(f.Name, f.Bytes))).ToList();
+            problems.AddRange(rules.Files is null
+                ? all.Count > 0 ? [new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TooMany, Max: 0)] : []
+                : Assignments.CheckFiles(all, rules));
+            problems.AddRange(all.GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)
+                .Select(g => new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Duplicate, Name: g.Key)));
+        }
+
+        if (problems.Count > 0)
+        {
+            return CampusVirtualProblems.InvalidInput(problems);
+        }
+
+        // Nothing to save, or a save that would leave the submission with nothing in it (no file, no text): Moodle refuses
+        // the latter (measured on the lab), so neither goes out.
+        var filesAfter = sendsFiles ? kept.Count + (files?.Count ?? 0) : before.Files.Count;
+        var textAfter = sendsText ? text!.Trim().Length > 0 : rules.OnlineText is not null && before.Text.Trim().Length > 0;
+        if ((!sendsText && !sendsFiles) || (filesAfter == 0 && !textAfter))
+        {
+            return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Empty)]);
+        }
+
+        // Files without a new text: the stored text goes back unchanged (formatting and all), or Moodle refuses the
+        // save on an assignment with an online text (measured).
+        var textHtml = sendsText ? MoodleText.TextToHtml(text!) : sendsFiles && rules.OnlineText is not null ? before.TextHtml : null;
+        var textItemId = textHtml is not null ? await DraftItemIdAsync(moodle, open, token) : (long?)null;
+        long? filesItemId = null;
+        if (sendsFiles)
+        {
+            filesItemId = await DraftItemIdAsync(moodle, open, token);
+
+            // The kept files first: a save replaces the whole set, so each is copied from Campus Virtual into the new draft
+            // area (downloaded and uploaded again, as the website's file picker does inside Moodle).
+            foreach (var file in kept)
+            {
+                var stored = await campusFiles.FindAsync(open.Session.UserId, file.FileId!.Value, token) ?? throw new MoodleErrorException("filenotfound", null);
+                using var answer = await moodle.GetFileAsync(open.Session, stored.Url, null, null, token);
+                await using var bytes = await answer.Content.ReadAsStreamAsync(token);
+                await moodle.UploadDraftFileAsync(open.Session, filesItemId.Value, file.Name, file.MimeType, bytes,
+                    answer.Content.Headers.ContentLength ?? file.Bytes, token);
+            }
+
+            for (var i = 0; i < (files?.Count ?? 0); i++)
+            {
+                if (i > 0)
                 {
-                    return CampusVirtualEndpoints.NoAssignment();
+                    section = await reader.ReadNextSectionAsync(token);
                 }
 
-                var before = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken);
-                var actions = Assignments.Allowed(rules, before, time.GetUtcNow());
-                if (!actions.Edit)
+                // The declared name is the file's name (it was checked); the part's own filename may be encoded
+                // differently by each client, so it isn't compared.
+                if (section is null || !ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var part)
+                    || HeaderUtilities.RemoveQuotes(part.Name).Value != "file" || !(part.FileName.HasValue || part.FileNameStar.HasValue))
                 {
-                    return CampusVirtualProblems.NotAllowed(actions.Reason);
+                    return InvalidRequest("Fewer file parts than the files field declared.");
                 }
 
-                // Images embedded in the text would be lost by any save from here.
-                if (rules.OnlineText is not null && MoodleText.HasEmbeddedFiles(before.TextHtml))
+                try
                 {
-                    return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.EmbeddedFiles)]);
+                    await moodle.UploadDraftFileAsync(open.Session, filesItemId.Value, files![i].Name, section.ContentType, section.Body,
+                        files[i].Bytes, token);
+                }
+                catch (UploadTooShortException)
+                {
+                    return SizeMismatch(files![i].Name);
                 }
 
-                var reader = new MultipartReader(boundary, http.Request.Body);
-                string? text = null;
-                bool? acceptStatement = null;
-                List<DeclaredFile>? files = null;
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                MultipartSection? section;
-                ContentDispositionHeaderValue? disposition = null;
-                while ((section = await reader.ReadNextSectionAsync(cancellationToken)) is not null)
+                if (await section.Body.ReadAsync(new byte[1], token) > 0)
                 {
-                    if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out disposition)
-                        || !disposition.DispositionType.Equals("form-data", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return InvalidRequest("Every part must be form-data.");
-                    }
-
-                    if (disposition.FileName.HasValue || disposition.FileNameStar.HasValue)
-                    {
-                        break; // the files follow the fields
-                    }
-
-                    var name = HeaderUtilities.RemoveQuotes(disposition.Name).Value ?? "";
-                    var value = await ReadFieldAsync(section.Body, cancellationToken);
-                    if (value is null || !seen.Add(name))
-                    {
-                        return InvalidRequest($"The field {name} is too long, not UTF-8 or sent twice.");
-                    }
-
-                    switch (name)
-                    {
-                        case "text" when value.Length <= MaxTextChars:
-                            text = value;
-                            break;
-                        case "acceptStatement" when bool.TryParse(value, out var accepted):
-                            acceptStatement = accepted;
-                            break;
-                        case "files" when Declared(value) is { } declared:
-                            files = declared;
-                            break;
-                        default:
-                            return InvalidRequest($"The field {name} isn't one of text, acceptStatement and files, or its value isn't valid.");
-                    }
+                    return SizeMismatch(files[i].Name);
                 }
+            }
 
-                // A file part without the files field, or one that isn't named "file": not this contract.
-                if (section is not null && (files is null || HeaderUtilities.RemoveQuotes(disposition!.Name).Value != "file"))
-                {
-                    return InvalidRequest("File parts are named file and come after the files field that declares them.");
-                }
+            if (files is { Count: > 0 })
+            {
+                section = await reader.ReadNextSectionAsync(token);
+            }
+        }
 
-                // The checks of mobile's saveSubmission, before anything is written.
-                var sendsText = text is not null && rules.OnlineText is not null;
-                var sendsFiles = files is not null && rules.Files is not null;
-                if (!rules.Drafts && rules.Statement is not null && acceptStatement != true)
-                {
-                    return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Statement)]);
-                }
+        if (section is not null)
+        {
+            return InvalidRequest("More parts than the files field declared.");
+        }
 
-                var problems = new List<CampusVirtualInputProblem>();
-                if (text is not null && Assignments.CheckText(text, rules) is { } textProblem)
-                {
-                    problems.Add(textProblem);
-                }
+        await moodle.WriteAsync(open.Session, MoodleFunctions.SaveSubmission,
+            Assignments.SaveParams(rules, textHtml, textItemId, filesItemId), token);
+        return TypedResults.Ok(CampusVirtualEndpoints.Detail(rules,
+            await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, rules, campusFiles, token), time.GetUtcNow()));
+    }
 
-                if (files is not null)
-                {
-                    problems.AddRange(rules.Files is null
-                        ? files.Count > 0 ? [new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TooMany, Max: 0)] : []
-                        : Assignments.CheckFiles([.. files.Select(f => new PickedFile(f.Name, f.Bytes))], rules));
-                }
-
-                if (problems.Count > 0)
-                {
-                    return CampusVirtualProblems.InvalidInput(problems);
-                }
-
-                if (!sendsText && !sendsFiles)
-                {
-                    return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Empty)]);
-                }
-
-                // Files without a new text: the stored text goes back unchanged (formatting and all), or Moodle refuses the
-                // save on an assignment with an online text (measured).
-                var textHtml = sendsText ? MoodleText.TextToHtml(text!) : sendsFiles && rules.OnlineText is not null ? before.TextHtml : null;
-                var textItemId = textHtml is not null ? await DraftItemIdAsync(moodle, open, cancellationToken) : (long?)null;
-                long? filesItemId = null;
-                if (sendsFiles)
-                {
-                    filesItemId = await DraftItemIdAsync(moodle, open, cancellationToken);
-                    for (var i = 0; i < files!.Count; i++)
-                    {
-                        if (i > 0)
-                        {
-                            section = await reader.ReadNextSectionAsync(cancellationToken);
-                        }
-
-                        // The declared name is the file's name (it was checked); the part's own filename may be encoded
-                        // differently by each client, so it isn't compared.
-                        if (section is null || !ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var part)
-                            || HeaderUtilities.RemoveQuotes(part.Name).Value != "file" || !(part.FileName.HasValue || part.FileNameStar.HasValue))
-                        {
-                            return InvalidRequest("Fewer file parts than the files field declared.");
-                        }
-
-                        try
-                        {
-                            await moodle.UploadDraftFileAsync(open.Session, filesItemId.Value, files[i].Name, section.ContentType, section.Body,
-                                files[i].Bytes, cancellationToken);
-                        }
-                        catch (UploadTooShortException)
-                        {
-                            return SizeMismatch(files[i].Name);
-                        }
-
-                        if (await section.Body.ReadAsync(new byte[1], cancellationToken) > 0)
-                        {
-                            return SizeMismatch(files[i].Name);
-                        }
-                    }
-
-                    if (files.Count > 0)
-                    {
-                        section = await reader.ReadNextSectionAsync(cancellationToken);
-                    }
-                }
-
-                if (section is not null)
-                {
-                    return InvalidRequest("More parts than the files field declared.");
-                }
-
-                await moodle.WriteAsync(open.Session, MoodleFunctions.SaveSubmission,
-                    Assignments.SaveParams(rules, textHtml, textItemId, filesItemId), cancellationToken);
-                return TypedResults.Ok(CampusVirtualEndpoints.Detail(rules,
-                    await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken), time.GetUtcNow()));
-            }, cancellationToken);
+    /// <summary>The <c>keep</c> field: a JSON array of the submission's file ids, at most <see cref="MaxKept"/>; null when
+    /// it isn't that.</summary>
+    internal static List<Guid>? Kept(string value)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<Guid>>(value, Json) is { Count: <= MaxKept } ids ? ids : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>A body that doesn't follow this contract: the same type as any request that doesn't match the

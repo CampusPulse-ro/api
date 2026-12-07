@@ -11147,6 +11147,8 @@
               "noAttachments",
               "group",
               "option",
+              "unknownFile",
+              "duplicate",
               "tooLong"
             ],
             "type": "string",
@@ -12245,6 +12247,13 @@
               "null",
               "string"
             ]
+          },
+          "fileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -13254,9 +13263,13 @@
             "type": "boolean",
             "description": "true when the student accepted the assignment's statement: needed to save an assignment without drafts that has one (such a save submits)."
           },
+          "keep": {
+            "type": "string",
+            "description": "JSON, [\"<fileId>\", …]: submitted files to keep (their fileId in the submission's files), copied into the new set before the new files."
+          },
           "files": {
             "type": "string",
-            "description": "JSON, [{ \"name\": \"report.pdf\", \"bytes\": 12345 }]: the files that replace ALL submitted files ([] removes them). Absent: the files stay."
+            "description": "JSON, [{ \"name\": \"report.pdf\", \"bytes\": 12345 }]: the new files. With keep or files, the submitted files become exactly the kept and the new ones; with neither, they stay. A save may not leave the submission empty (no file, no text): 400 empty."
           },
           "file": {
             "type": "array",
