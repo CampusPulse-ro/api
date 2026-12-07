@@ -76,8 +76,14 @@ public sealed class RateLimitOptions
     /// interactive sign-in and once per account.</summary>
     public TokenBucket Account { get; set; } = new() { Burst = 10, PerMinute = 1 };
 
+    /// <summary>Every <c>/me/campus-virtual</c> request, per student, on top of the above: each one calls Campus Virtual
+    /// (cv.upt.ro) with the student's token, and UPT's server isn't ours to load (CampusPulse-ro/api#86). A screen loads
+    /// a few at once (the deadlines and each course's completion).</summary>
+    public TokenBucket CampusVirtual { get; set; } = new() { Burst = 60, PerMinute = 30 };
+
     internal IEnumerable<(string Name, TokenBucket Bucket)> Buckets() =>
-        [(nameof(SignedIn), SignedIn), (nameof(Anonymous), Anonymous), (nameof(Writes), Writes), (nameof(Auth), Auth), (nameof(Account), Account)];
+        [(nameof(SignedIn), SignedIn), (nameof(Anonymous), Anonymous), (nameof(Writes), Writes), (nameof(Auth), Auth), (nameof(Account), Account),
+            (nameof(CampusVirtual), CampusVirtual)];
 }
 
 /// <summary>
@@ -85,7 +91,8 @@ public sealed class RateLimitOptions
 /// token from its client's bucket (<see cref="RateLimitOptions.SignedIn"/> or <see cref="RateLimitOptions.Anonymous"/>)
 /// and every write one from its write bucket first, so a new endpoint is limited without anyone remembering to and a
 /// refused write costs no read; account creation and deletion also take one from <see cref="RateLimitOptions.Account"/>
-/// (<see cref="AccountPolicy"/>). <c>GET /health</c> is exempt: answering it costs less than refusing it, and a status
+/// (<see cref="AccountPolicy"/>), and Campus Virtual's requests one from <see cref="RateLimitOptions.CampusVirtual"/>
+/// (<see cref="CampusVirtualPolicy"/>). <c>GET /health</c> is exempt: answering it costs less than refusing it, and a status
 /// check must never report an outage that isn't one.
 /// <para>A refused request is a 429 ProblemDetails with <c>Retry-After</c> (seconds), and is counted for
 /// <see cref="RateLimitLog"/>: counts only, never who. Buckets live in this process's memory, as the test
@@ -96,6 +103,8 @@ public static class RateLimitSetup
     public const string AccountPolicy = "account";
 
     public const string EmailStartPolicy = "email-start";
+
+    public const string CampusVirtualPolicy = "campus-virtual";
 
     private const string UserPrefix = "user:";
 
@@ -147,6 +156,8 @@ public static class RateLimitSetup
                 return RateLimitPartition.GetTokenBucketLimiter(key, _ => bucket.Options());
             }));
         limiter.AddPolicy(AccountPolicy, context => RateLimitPartition.GetTokenBucketLimiter(ClientKey(context), _ => settings.Account.Options()));
+        limiter.AddPolicy(CampusVirtualPolicy, context =>
+            RateLimitPartition.GetTokenBucketLimiter("cv:" + ClientKey(context), _ => settings.CampusVirtual.Options()));
         limiter.AddPolicy(EmailStartPolicy, context =>
             RateLimitPartition.GetFixedWindowLimiter(AddressKey(context.Connection.RemoteIpAddress), _ => settings.EmailStart.Options()));
         limiter.OnRejected = async (rejected, cancellationToken) =>

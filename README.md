@@ -36,17 +36,23 @@ Environment variables only:
 | `Email__ResendApiKey` | the [Resend](https://resend.com) API key sign-in codes are sent with (see [Email sender](#email-sender)), a secret. Unset: email sign-in answers 503, except in Development (codes go to the log) |
 | `Email__From` | the sender, default `CampusPulse <no-reply@campuspulse.thorsp.net>`; its domain must be verified at Resend. Keep it on campuspulse.thorsp.net: the email's one link goes there, and a link off the sender's domain is a phishing signal (#73) |
 | `Email__ReplyTo` | the Reply-To of every email, default `campuspulse@thorsp.net` (a real address, forwarded by Cloudflare Email Routing); empty: none. Must be one plain address: anything else stops the API at startup, since Resend would refuse every email |
-| `HTTPS_PROXY`, `NO_PROXY` | on the Pi, the egress proxy the API reaches Microsoft, Expo and Resend through (see Sign-in, Push notifications, Email sender) |
+| `HTTPS_PROXY`, `NO_PROXY` | on the Pi, the egress proxy the API reaches Microsoft, Expo, Resend and Campus Virtual through (see Sign-in, Push notifications, Email sender, Campus Virtual) |
 | `Push__Expo__AccessToken` | optional: an Expo access token, sent as `Authorization: Bearer` to Expo's push API. Needed only once "enhanced security for push notifications" is turned on for the Expo project |
 | `Reminders__Enabled` | `false` stops sending class reminders (see [Class reminders](#class-reminders)); default `true`. The tests turn it off |
 | `RateLimits__Enabled` | `false` turns the rate limits off (load tests, an emergency); default `true`. See [Rate limits](#rate-limits) |
-| `RateLimits__<bucket>__Burst`, `RateLimits__<bucket>__PerMinute` | the token buckets: `SignedIn` (per student) 100 / 100, `Anonymous` (per client IP) 300 / 300, `Writes` 30 / 30, `Auth` (`/auth/*`, per client IP) 60 / 60, `Account` (`POST`/`DELETE /me`, linking UPT) 10 / 1. A value below 1 fails the start |
+| `RateLimits__<bucket>__Burst`, `RateLimits__<bucket>__PerMinute` | the token buckets: `SignedIn` (per student) 100 / 100, `Anonymous` (per client IP) 300 / 300, `Writes` 30 / 30, `Auth` (`/auth/*`, per client IP) 60 / 60, `Account` (`POST`/`DELETE /me`, linking UPT) 10 / 1, `CampusVirtual` (`/me/campus-virtual*`, per student) 60 / 30. A value below 1 fails the start |
 | `RateLimits__EmailStart__Limit`, `RateLimits__EmailStart__WindowMinutes` | `POST /auth/email/start` per client IP: 20 an hour by default. Raise it for an event where many students share one network (a lab, the dorms); the per-address limits stay |
 | `TimetableCache__VersionCheckSeconds` | how often, at most, the cached timetable asks the database whether an import ran; default `10` (see [Timetable cache](#timetable-cache)) |
-| `Limits__MaxRequestBodyBytes` | the largest request body Kestrel takes; default `16384` (16 KiB). Larger is a 413 ProblemDetails |
+| `Limits__MaxRequestBodyBytes` | the largest request body Kestrel takes; default `16384` (16 KiB). Larger is a 413 ProblemDetails. A Campus Virtual submission has its own (`CampusVirtual__MaxSubmissionBytes`) |
 | `Limits__RequestTimeoutSeconds` | a request running longer is cancelled and answered 504 ProblemDetails; default `30` |
 | `Database__MaxPoolSize`, `Database__MinPoolSize` | the Npgsql connection pool of one process. Set, they win over the connection string; unset, a size in the connection string is kept, else `20` and `0` |
 | `Metrics__Port` | serve [metrics](#metrics) on `127.0.0.1:<port>`. Unset (the default): no metrics. A port the API already listens on fails the start |
+| `CampusVirtual__KeyFile` | the key file students' Campus Virtual tokens are encrypted with (see [Campus Virtual](#campus-virtual)), a secret. Unset: `/me/campus-virtual*` answers 503 `campus-virtual-not-configured`, except in Development (a key per process). A file that can't be read or isn't valid fails the start |
+| `CampusVirtual__BaseUrl` | the Moodle site, default `https://cv.upt.ro`; the throwaway test Moodle for a local check (never point writes at a real student's site from a test) |
+| `CampusVirtual__TokenLifetimeDays` | the site's token lifetime, default `84` (UPT keeps Moodle's 12 weeks): only for `expiresAt` |
+| `CampusVirtual__CallTimeoutSeconds`, `CampusVirtual__UploadTimeoutSeconds` | one web service call's timeout, default `20`; a submission with files (the request and each upload), default `300` |
+| `CampusVirtual__MaxSubmissionBytes` | the largest submission request, files and fields together; default `110100480` (105 MiB: UPT allows 100 MB a file) |
+| `CampusVirtual__MaxConnections` | the most connections one process opens to Campus Virtual at once (more calls wait); default `24`. On the Pi each is a tunnel of the egress proxy stage and prod share, sized for both (`MaxClients` in [`deploy/pi/tinyproxy.conf`](deploy/pi/tinyproxy.conf)) |
 
 ## Sign-in
 
@@ -88,7 +94,7 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
 | `POST /me` | bearer | installed apps only (Entra token): creates the account (**201**) or returns it (**200**), by the rules of `POST /auth/microsoft`: **409** `upt-previously-linked` too. With our token: **200**, or **404** once deleted |
 | `DELETE /me` | bearer | → **204**, also when there was nothing to delete (see [Data](#data)) |
 | `POST /me/identities/upt-microsoft` | bearer | `{ "accessToken": "<Entra token>" }` → **200** `Me`. **409** `identity-in-use` (that UPT account belongs to another CampusPulse account; accounts aren't merged), **409** `already-linked` (this account has another UPT account), **422** `microsoft-token-invalid` (not a 401: the session is fine, the Microsoft token isn't). When another account takes the UPT address at the same moment, UPT is linked without it |
-| `DELETE /me/identities/upt-microsoft` | bearer | → **204**, also when none is linked. **409** `last-sign-in-method` when the account has no verified email (add one first, below). The unlink is remembered: see [UPT unlinked](#upt-unlinked-from-an-account) |
+| `DELETE /me/identities/upt-microsoft` | bearer | → **204**, also when none is linked. **409** `last-sign-in-method` when the account has no verified email (add one first, below). The unlink is remembered: see [UPT unlinked](#upt-unlinked-from-an-account). The Campus Virtual connection, made as that UPT account, is forgotten with it ([Campus Virtual](#campus-virtual)) |
 | `POST /me/email/start` | bearer | `{ "email": "ana@example.com", "language": "en" }` (`language` optional): an account without a verified email adds one → **202** like `/auth/email/start` (and its per-network limit). **400** `invalid-email`, **409** `email-already-verified` (it has one: change it below), **409** `email-in-use` (another account has it), **429** `too-many-codes`, **503** `email-unavailable` |
 | `POST /me/email/verify` | bearer | `{ "email": "ana@example.com", "code": "123456" }` → **200** `Me` with the email (also when it was added already: a retry). **400** `invalid-code` / `code-burned`, and the refusals of the start |
 | `POST /me/email/change/start` | bearer | `{ "email": "ana.pop@gmail.com", "language": "en" }` (`language` optional): an account with a verified email replaces it (see [Changing the email](#changing-the-email)). A code goes **to the new address**, and, when the account has **no UPT linked**, one to its **current** address too → **202** `{ "expiresInSeconds": 600, "resendAfterSeconds": 60, "currentCodeRequired": true }` (and the per-network limit of `/auth/email/start`). **400** `invalid-email`, **409** `no-email` (add one above), **409** `email-unchanged` (it is the account's address already; nothing sent), **409** `email-in-use`, **429** `too-many-codes`, **503** `email-unavailable` (for either address) |
@@ -398,6 +404,10 @@ When you write a problem:
 - `refresh_tokens`: SHA-256 of each refresh token, its family (one sign-in on one device), the sign-in method,
   expiry, when it was revoked and what replaced it. Expired rows are deleted hourly.
 - `deadlines`: a student's manual deadlines (title, course, due, notes, done). At most 500 per student.
+- `campus_virtual_connections`: a student's Campus Virtual token, encrypted (ciphertext, nonce, key version), the Moodle
+  account it belongs to (id, username, name), when it was connected, the latest it expires and when it was last used; or,
+  once Campus Virtual refused it, none of the token and when it was refused. In the cascade tree under `users`; also
+  deleted when UPT is unlinked or the student disconnects (see [Campus Virtual](#campus-virtual)).
 - **Everything about a student refers to their `users` row with ON DELETE CASCADE.** `DELETE /me`
   deletes that row, and the database deletes the rest with it: identities, refresh tokens (so every session ends),
   deadlines, settings, device push tokens, any later table. The account's sign-in code rows (keyed by address, not by
@@ -588,6 +598,100 @@ minutes) works again. The send isn't tied to the request, so a client that disco
 counted behind. Logged: `Resend refused an email: HTTP 422`, `Resend couldn't be reached: <exception type>` or `The
 email sender failed: <exception type>`, never the address, the code or Resend's answer (which may quote them).
 
+## Campus Virtual
+
+The API keeps each student's Campus Virtual (cv.upt.ro, UPT's Moodle) token and calls Campus Virtual for the apps
+(CampusPulse-ro/api#86, Sebastian's decision of 2026-12-07): one connection per account serves every device, browsers
+included, and the token never sits on a device. Every endpoint needs an account (404 `account-gone`).
+
+**Connecting.** The client runs Moodle's launch flow (`/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=…&
+urlscheme=campuspulse`; `&oauthsso=6` skips Moodle's login page right after "Continue with UPT"), checks the `siteid` of
+the redirect against its passport, and posts what it got:
+
+| Method + path | Request → answer |
+|---|---|
+| `PUT /me/campus-virtual` | `{ "token": "<base64 payload of campuspulse://token=…, the whole redirect, or the bare token>" }` → **200** `CampusVirtualStatus`. The API checks the token with `core_webservice_get_site_info` and keeps it only when that Moodle account is **the account's linked UPT account**: its own record's email (`core_user_get_users_by_field`, `field=id` with the token's own site user id, nothing else) is the linked UPT identity's email, compared case-insensitively. Only when Moodle gives no email, its username must be the UPT address's local part (cv.upt.ro, measured 2026-12-07: `first.last@student.upt.ro` is `first.last`, and its record's email is that address). **409** `campus-virtual-needs-upt` (no UPT linked: link it first), **409** `campus-virtual-wrong-account`, **422** `campus-virtual-token-invalid` (not a token, or Moodle refuses it). The private token of the payload is dropped at once. Connecting again replaces the stored token; the same token again (Moodle hands out one per student until it expires, shared with the official app) keeps its `connectedAt` |
+| `GET /me/campus-virtual` | → **200** `{ "status": "connected", "connected": true, "moodleUser": { "id": 3301, "username": "first.last", "fullName": "Last First" }, "connectedAt": "…", "expiresAt": "…", "refusedAt": null }`, never the token. **`status`**: `connected`; `notConnected` (never, or the student disconnected or unlinked UPT: say "Connect"); `reconnect` (Campus Virtual refused the token, it expired: say "Your access expired, connect again"; `moodleUser` says whose, `refusedAt` when). `connected` is `status == connected`. `expiresAt` is the latest it can expire (first seen + 12 weeks): Moodle doesn't say, and the official app may have made the token earlier. No call to Campus Virtual |
+| `DELETE /me/campus-virtual` | → **204**, also when nothing was stored; afterwards `notConnected` (a refusal is forgotten too). The token stays valid on Campus Virtual until it expires: neither an app nor a student can revoke it there |
+
+**What the apps show** (the reads and writes mobile made itself until now, `mobile/src/campusVirtual/`, moved here unchanged
+in meaning):
+
+| Method + path | Answer |
+|---|---|
+| `GET /me/campus-virtual/deadlines?from=&to=` | `[CampusVirtualDeadline]` soonest first (calendar action events: id, names, module, `cmid`, event type, `dueAt`, overdue, url, course, action), `from` default now, `to` default two weeks later, at most a year, at most 50 events |
+| `GET /me/campus-virtual/courses/{courseId}/completion` | `[CampusVirtualCompletion]`: `cmid`, module, `state` (`incomplete`, `complete`, `completePass`, `completeFail`), `tracking` (`none`, `manual`, `automatic`), `done`, `overridden`, `canMarkManually` |
+| `PUT /me/campus-virtual/courses/{courseId}/completion/{cmid}` | `{ "done": true }` → the activity's completion, read again. Sent only when a fresh read says `canMarkManually` (manual tracking, not automatic, not set by a teacher): **409** `campus-virtual-not-allowed` otherwise |
+| `GET /me/campus-virtual/assignments?courseId=` | `[CampusVirtualAssignment]`: every assignment the student sees (or one course's), with the rules a submission follows: dates, drafts, the statement, the online text's word limit, the files' count, size and types (`unknownTypes`: a type list that can't be checked, so no upload through the API) |
+| `GET /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}` | `{ assignment, submission, actions }`: the rules, the student's submission (status, `canEdit`, `canSubmit`, locked, graded, the text as plain text, `textHasEmbeddedFiles`, the files) and what they may do now (`edit`, `submitForGrading`, `reason`: `notOpen`, `closed`, `submitted`, `locked`, `nothingToSubmit`, `notAllowed`) |
+| `PUT /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/submission` | `multipart/form-data`, the fields first: `text` (the new online text; absent: unchanged), `acceptStatement`, `files` (JSON `[{ "name": "report.pdf", "bytes": 12345 }]`: these replace ALL submitted files, `[]` removes them; absent: unchanged), then one `file` part per entry, in order, of exactly its bytes. → the assignment read again. Any other content type: **400** `invalid-request` |
+| `POST /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/submission/submit-for-grading` | `{ "acceptStatement": true }` → the assignment read again. After it the student can't change the submission: clients confirm twice |
+
+**Writes are checked before they are sent** (shared `CLAUDE.md` → Campus Virtual): only from an explicit request of the
+student, which the clients put behind a confirmation naming what changes.
+- A fresh read must say Moodle allows it: editing (`canedit`, open, before the cut-off or the student's extension, not
+  locked), submitting (`cansubmit`, a draft, drafts on), manual completion. Otherwise **409** `campus-virtual-not-allowed`
+  (`reason` for an assignment), and nothing is sent.
+- The input must fit the activity's rules, which Moodle's web service doesn't all check (measured on Moodle 5.2: it
+  enforces the word limit but stores a .txt in a PDF-only assignment): the word limit (counted as Moodle counts), the
+  files' count, size and types, the statement (needed to save an assignment without drafts, and to submit), not a text
+  with images pasted on the website (a save from here would drop them). Otherwise **400** `campus-virtual-invalid-input`
+  with every problem in `inputProblems` (`kind`: `empty`, `tooManyWords`, `typesUnknown`, `tooMany`, `tooBig`,
+  `wrongType`, `statement`, `embeddedFiles`, `sizeMismatch`, and the fields each has), and nothing is written.
+- **Files** are streamed through to the student's private draft area on Campus Virtual (`/webservice/upload.php`), each with
+  exactly its declared size (else `sizeMismatch`), and become the submission only with the save after them. A save with
+  files replaces the whole set; a files-only save on an assignment with an online text sends the stored text back unchanged
+  (Moodle refuses one without it). A submission request may be up to `CampusVirtual__MaxSubmissionBytes` and 5 minutes.
+- Moodle's answer is checked: `exception`, `status: false` and any warning mean it didn't happen: **422**
+  `campus-virtual-write-refused` with its `reasons` (plain text). The data is read again and returned.
+
+**When it can't be used:** **409** `campus-virtual-not-connected` when there is no connection (never made, or the student
+disconnected it or unlinked UPT): offer "Connect". **409** `campus-virtual-reconnect` when Campus Virtual refused the token
+(`invalidtoken`, or `accessexception` on the first call after it expired), on this call or before: the token is dropped and
+the refusal kept until the student connects again; offer "Your access expired, connect again". Either way: run the launch
+flow and `PUT` again. **502** `campus-virtual-unavailable` (no answer, or
+not Moodle's), **502** `campus-virtual-error` (Moodle answered with an error: its code in `moodleError`, its message as the
+detail). **503** `campus-virtual-not-configured` without a key.
+
+**How the token is kept** (`campus_virtual_connections`, one row per account):
+- AES-256-GCM with a random 96-bit nonce per encryption and **the account id as associated data**, so a row copied to
+  another account doesn't decrypt there (the token is dropped instead, as a refused one). The 32-byte key comes from `CampusVirtual__KeyFile`
+  (lines `<version>=<base64>`; the highest version encrypts, every listed one decrypts; rows move to the newest key as
+  they are used) and is in no database, repository or backup: losing it only means every student connects again. On the
+  Pi it is a systemd credential (deploy/pi/README.md, *Campus Virtual key*).
+- Only the ciphertext, the nonce, the key version, the Moodle account (id, username, name) and times are stored. The
+  token is decrypted only to call Campus Virtual, never returned and never logged.
+- When Campus Virtual refuses the token (or it can't be decrypted any more: its key version left the key file), the
+  ciphertext, nonce and key version are set to null and `refused_at` set: the row stays only to say `reconnect`. A check
+  constraint keeps a row either a whole token or a refusal, never both and never a part of one.
+- The whole row goes with the account (`ON DELETE CASCADE`), when UPT is unlinked (it was connected as that UPT account)
+  and on `DELETE /me/campus-virtual`.
+
+**Calls to Campus Virtual** go only through two allow-lists (`CampusVirtual/MoodleFunctions.cs`), checked at every call:
+reads (`core_webservice_get_site_info`, `core_calendar_get_action_events_by_timesort`,
+`core_completion_get_activities_completion_status`, `mod_assign_get_assignments`, `mod_assign_get_submission_status`,
+`core_files_get_unused_draft_itemid`, and `core_user_get_users_by_field` only as `field=id` with one id, the connecting
+token's own, to read its email: any other lookup is refused before it goes out) and writes (`core_completion_update_activity_completion_status_manually`,
+`mod_assign_save_submission`, `mod_assign_submit_for_grading`, and the draft upload). Never
+`tool_mobile_call_external_functions` (it would call anything), `tool_mobile_get_autologin_key`, anything that changes
+the account, or any `*_view_*` function (they record views and completion): those are refused even if added to a list.
+Courses, files, quizzes, forums and messages come in a later PR, after an audit of what each function exposes.
+
+**Usage log:** every call is one Information line, `Campus Virtual <function> for <account id>: <outcome> in <n> ms`
+(outcomes: `ok`, `token-refused`, `error <moodle code>`, `refused`, `unreachable`, `timeout`, `http-<status>`,
+`not-json`, `too-short`, `cancelled`), category `CampusPulse.Api.CampusVirtual.MoodleClient`. Never the token, the
+parameters or Moodle's answer. On top of the general limits each student has a `CampusVirtual` bucket (60, then 30 a
+minute) for `/me/campus-virtual*`, and each process opens at most `CampusVirtual__MaxConnections` (24) connections to
+Campus Virtual at once. All calls come from the Pi's one address, through the egress proxy (`cv.upt.ro:443` in
+[`deploy/pi/egress-allow`](deploy/pi/egress-allow)).
+
+**Threat model (agreed in #86):** a leaked database, backup or table read gives only ciphertext. Whoever takes over the
+API or the Pi can use the tokens; the egress guard (only cv.upt.ro) and the usage log are the limits.
+
+**Testing writes:** only against a throwaway Moodle of your own (Moodle 5.2, as cv.upt.ro), never a real student's
+coursework: run the API with `CampusVirtual__BaseUrl` pointing at it. The tests use a fake Moodle (`FakeMoodle`) with
+cv.upt.ro's answer shapes.
+
 ## Timetable
 
 The AC faculty's timetable for a semester (CampusPulse-ro/api#5), loaded by a one-off import:
@@ -744,6 +848,7 @@ ASP.NET Core's rate limiter with token buckets in memory (`RateLimitSetup`). A b
 | `Writes` | student, else IP | 30 / 30 | every POST, PUT, PATCH, DELETE outside `/auth`, first |
 | `Auth` | client IP | 60 / 60 | every `/auth/*` request, first (instead of `Writes`: signing in is anonymous, and a shared network shouldn't share 30 a minute) |
 | `Account` | student | 10 / 1 | `POST /me`, `DELETE /me`, `POST`/`DELETE /me/identities/upt-microsoft`, as well |
+| `CampusVirtual` | student | 60 / 30 | every `/me/campus-virtual*` request, as well: each calls cv.upt.ro |
 
 `POST /auth/email/start` is also limited to **20 an hour per client IP** (a fixed window, `RateLimits:EmailStart`), and
 each address to **3 codes per 15 minutes and 10 a day**: that limit is in the database (an address's row in

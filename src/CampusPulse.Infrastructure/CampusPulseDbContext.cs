@@ -1,3 +1,4 @@
+using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Domain.Deadlines;
 using CampusPulse.Domain.Push;
 using CampusPulse.Domain.Reminders;
@@ -57,6 +58,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<SentClassReminder> SentClassReminders => Set<SentClassReminder>();
 
+    public DbSet<CampusVirtualConnection> CampusVirtualConnections => Set<CampusVirtualConnection>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>(user =>
@@ -113,6 +116,27 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
         OnTimetableCreating(modelBuilder);
         OnRemindersCreating(modelBuilder);
         OnAccountsCreating(modelBuilder);
+        OnCampusVirtualCreating(modelBuilder);
+    }
+
+    /// <summary>Campus Virtual (CampusPulse-ro/api#86): a student's encrypted Moodle token, one per account, deleted with
+    /// it, or the mark that Campus Virtual refused it. Only ciphertext is stored; the key is a file outside the database
+    /// and its backups.</summary>
+    private static void OnCampusVirtualCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<CampusVirtualConnection>(connection =>
+        {
+            // A row holds the token (all three columns) or the mark that it was refused, never both and never a part.
+            connection.ToTable("campus_virtual_connections", table => table.HasCheckConstraint("ck_campus_virtual_connections_token_or_refused",
+                "(ciphertext IS NOT NULL AND nonce IS NOT NULL AND key_version IS NOT NULL AND refused_at IS NULL) OR "
+                + "(ciphertext IS NULL AND nonce IS NULL AND key_version IS NULL AND refused_at IS NOT NULL)"));
+            connection.HasKey(c => c.UserId);
+            connection.HasOne<User>().WithOne().HasForeignKey<CampusVirtualConnection>(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
+            // The token's three columns are null once Campus Virtual refused it: the row then only says so (refused_at).
+            connection.Ignore(c => c.Token);
+            connection.Property(c => c.MoodleUsername).HasMaxLength(CampusVirtualConnection.UsernameMaxLength).IsRequired();
+            connection.Property(c => c.MoodleFullName).HasMaxLength(CampusVirtualConnection.FullNameMaxLength).IsRequired();
+        });
     }
 
     /// <summary>Accounts (CampusPulse-ro/api#63): sign-in methods linked to an account, email sign-in codes, refresh

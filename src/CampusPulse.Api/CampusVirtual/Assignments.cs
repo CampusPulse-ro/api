@@ -1,0 +1,356 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace CampusPulse.Api.CampusVirtual;
+
+/// <summary>An online text part: <see cref="WordLimit"/> when the teacher set one.</summary>
+public sealed record CampusVirtualOnlineTextRules(int? WordLimit);
+
+/// <summary>A file part: at most <see cref="MaxFiles"/> files of at most <see cref="MaxBytes"/> each (0: the site's
+/// limit), of <see cref="Types"/> (extensions such as <c>.pdf</c>; empty: any). <see cref="UnknownTypes"/>: the teacher's
+/// list holds a type that can't be turned into extensions, so files can't be checked and none are uploaded through the
+/// API.</summary>
+public sealed record CampusVirtualFileRules(int MaxFiles, long MaxBytes, IReadOnlyList<string> Types, bool UnknownTypes);
+
+/// <summary>An assignment and the rules a submission must follow. Times are null when not set. <see cref="Drafts"/>:
+/// saving keeps a draft and "submit for grading" is a separate step; without drafts a save submits.
+/// <see cref="Statement"/>: the statement the student must accept to submit, when the assignment requires one.
+/// <see cref="OnlineText"/> / <see cref="Files"/>: the parts a submission has (null: not this one).</summary>
+public sealed record CampusVirtualAssignment(long Id, long Cmid, long CourseId, string CourseName, string Name, DateTimeOffset? OpensAt,
+    DateTimeOffset? DueAt, DateTimeOffset? CutoffAt, bool Drafts, string? Statement, CampusVirtualOnlineTextRules? OnlineText,
+    CampusVirtualFileRules? Files);
+
+public enum CampusVirtualSubmissionStatus
+{
+    None,
+    New,
+    Draft,
+    Submitted,
+    Reopened,
+}
+
+/// <summary>A file of the student's submission.</summary>
+public sealed record CampusVirtualSubmittedFile(string Name, long Bytes, string? MimeType);
+
+/// <summary>The student's own submission, as Moodle reports it (<c>mod_assign_get_submission_status</c>). The online
+/// text is <see cref="TextHtml"/> as Moodle stores it, and <see cref="Text"/> as plain text for editing.</summary>
+public sealed record SubmissionState(CampusVirtualSubmissionStatus Status, bool CanEdit, bool CanSubmit, bool Locked, bool Graded,
+    string? GradingStatus, DateTimeOffset? ModifiedAt, DateTimeOffset? ExtensionDueAt, string TextHtml, string Text,
+    IReadOnlyList<CampusVirtualSubmittedFile> Files);
+
+/// <summary>Why the submission can't be edited now.</summary>
+public enum CampusVirtualNotEditable
+{
+    NotOpen,
+    Closed,
+    Submitted,
+    Locked,
+    NothingToSubmit,
+    NotAllowed,
+}
+
+/// <summary>What the student may do now: <see cref="Edit"/> (save text or files), <see cref="SubmitForGrading"/> (a draft
+/// with drafts on), and <see cref="Reason"/> why not edit.</summary>
+public sealed record CampusVirtualActions(bool Edit, bool SubmitForGrading, CampusVirtualNotEditable? Reason);
+
+public enum CampusVirtualInputProblemKind
+{
+    /// <summary>Nothing to save: no text and no files.</summary>
+    Empty,
+
+    /// <summary>The text has more words than the assignment allows (<c>words</c>, <c>limit</c>).</summary>
+    TooManyWords,
+
+    /// <summary>The assignment's accepted types can't be checked, so no file is uploaded through the API.</summary>
+    TypesUnknown,
+
+    /// <summary>More files than the assignment takes (<c>max</c>).</summary>
+    TooMany,
+
+    /// <summary>A file over the assignment's size limit (<c>name</c>, <c>maxBytes</c>).</summary>
+    TooBig,
+
+    /// <summary>A file of a type the assignment doesn't accept (<c>name</c>, <c>types</c>).</summary>
+    WrongType,
+
+    /// <summary>The assignment requires accepting its statement (<c>acceptStatement</c>).</summary>
+    Statement,
+
+    /// <summary>The stored text has files embedded in it (images pasted on the website): a save through the API would
+    /// drop them, so it is changed on Campus Virtual only.</summary>
+    EmbeddedFiles,
+
+    /// <summary>A file's bytes don't match the size it was declared with (<c>name</c>).</summary>
+    SizeMismatch,
+}
+
+/// <summary>Why something the student wants to send breaks the activity's rules; checked before anything is
+/// written.</summary>
+public sealed record CampusVirtualInputProblem(
+    CampusVirtualInputProblemKind Kind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Words = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Limit = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Max = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? MaxBytes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Types = null);
+
+/// <summary>A file the student wants to submit: its name and size, declared before its bytes arrive.</summary>
+public sealed record PickedFile(string Name, long Bytes);
+
+/// <summary>
+/// Assignments on Campus Virtual, ported from mobile's <c>assign.ts</c> (CampusPulse-ro/api#86) with the same rules:
+/// parsing Moodle's answers, deciding what the student may do, checking what they want to send, and building the write
+/// calls' parameters. Measured on Moodle 5.2 (cv.upt.ro's version), and the reason for each check here:
+/// <list type="bullet">
+/// <item>the word limit is enforced by Moodle, but file type, count and size are NOT through the web service (a .txt was
+/// stored in a PDF-only assignment): the API checks them before uploading;</item>
+/// <item>saving files replaces the whole set; saving without <c>files_filemanager</c> keeps the files;</item>
+/// <item>but saving without the online text fails (<c>dmlwriteexception</c>) when the assignment has one: Moodle saves
+/// every enabled part, and a missing text counts as an empty one. A files-only save sends the stored text back exactly
+/// as it is;</item>
+/// <item>submitting for grading without the required statement fails; after it, <c>canedit</c> is false;</item>
+/// <item><c>mod_assign_save_submission</c> and <c>mod_assign_submit_for_grading</c> answer with a list of warnings, empty
+/// on success. Warning messages are HTML, escaped.</item>
+/// </list>
+/// </summary>
+public static class Assignments
+{
+    /// <summary>Every assignment of <c>mod_assign_get_assignments</c> (<c>courses[].assignments[]</c>), with its
+    /// course.</summary>
+    public static IReadOnlyList<CampusVirtualAssignment> Parse(JsonElement body) =>
+        [.. MoodleJson.Array(body, "courses").SelectMany(course => MoodleJson.Array(course, "assignments")
+            .Select(raw => ParseOne(raw, course)).OfType<CampusVirtualAssignment>())];
+
+    private static CampusVirtualAssignment? ParseOne(JsonElement raw, JsonElement course)
+    {
+        if (MoodleJson.Number(raw, "id") is not { } id || MoodleJson.Number(raw, "cmid") is not { } cmid)
+        {
+            return null;
+        }
+
+        var configs = MoodleJson.Array(raw, "configs").ToList();
+        string? Config(string plugin, string name) => configs.FirstOrDefault(c => MoodleJson.String(c, "subtype") == "assignsubmission"
+            && MoodleJson.String(c, "plugin") == plugin && MoodleJson.String(c, "name") == name) is { ValueKind: JsonValueKind.Object } found
+            && found.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
+        bool On(string plugin) => Config(plugin, "enabled") == "1";
+        static long Positive(string? text) => long.TryParse(text, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0;
+
+        var wordLimit = Positive(Config("onlinetext", "wordlimit"));
+        var courseName = MoodleText.Plain(MoodleJson.String(course, "fullname") ?? "");
+        if (courseName.Length == 0)
+        {
+            courseName = MoodleText.Plain(MoodleJson.String(course, "shortname") ?? "");
+        }
+
+        CampusVirtualFileRules? files = null;
+        if (On("file"))
+        {
+            var (types, unknown) = FileTypes(Config("file", "filetypeslist") ?? "");
+            var maxFiles = (int)Math.Min(int.MaxValue, Positive(Config("file", "maxfilesubmissions")));
+            files = new CampusVirtualFileRules(maxFiles > 0 ? maxFiles : 1, Positive(Config("file", "maxsubmissionsizebytes")), types, unknown);
+        }
+
+        return new CampusVirtualAssignment(id, cmid, MoodleJson.Number(raw, "course") ?? 0, courseName,
+            MoodleText.Plain(MoodleJson.String(raw, "name") ?? ""),
+            MoodleJson.Time(raw, "allowsubmissionsfromdate"), MoodleJson.Time(raw, "duedate"), MoodleJson.Time(raw, "cutoffdate"),
+            MoodleJson.Number(raw, "submissiondrafts") == 1,
+            MoodleJson.Number(raw, "requiresubmissionstatement") == 1 ? MoodleText.Plain(MoodleJson.String(raw, "submissionstatement") ?? "") : null,
+            On("onlinetext")
+                ? new CampusVirtualOnlineTextRules(Config("onlinetext", "wordlimitenabled") == "1" && wordLimit > 0
+                    ? (int)Math.Min(int.MaxValue, wordLimit)
+                    : null)
+                : null,
+            files);
+    }
+
+    /// <summary>Moodle's type groups (<c>core_filetypes</c>), only the common ones and only the extensions of each that
+    /// Moodle lists: a group missing here makes the list unknown (no uploads through the API), never "any".</summary>
+    private static readonly Dictionary<string, string[]> TypeGroups = new(StringComparer.Ordinal)
+    {
+        ["document"] = [".doc", ".docx", ".epub", ".gdoc", ".odm", ".odt", ".oth", ".ott", ".pdf", ".rtf"],
+        ["image"] = [".bmp", ".gif", ".ico", ".jpe", ".jpeg", ".jpg", ".png", ".svg", ".svgz", ".tif", ".tiff", ".webp"],
+        ["web_image"] = [".gif", ".jpe", ".jpeg", ".jpg", ".png", ".svg", ".svgz", ".webp"],
+        ["audio"] = [".aac", ".aif", ".aifc", ".aiff", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".wav", ".wma"],
+        ["video"] = [".3gp", ".avi", ".flv", ".m4v", ".mov", ".mp4", ".mpeg", ".mpg", ".ogv", ".webm", ".wmv"],
+        ["archive"] = [".7z", ".gz", ".gzip", ".rar", ".tar", ".tgz", ".zip"],
+        ["spreadsheet"] = [".csv", ".ods", ".ots", ".xls", ".xlsm", ".xlsx"],
+        ["presentation"] = [".odp", ".otp", ".pps", ".ppsx", ".ppt", ".pptm", ".pptx"],
+    };
+
+    private static readonly Dictionary<string, string[]> MimeExtensions = new(StringComparer.Ordinal)
+    {
+        ["application/pdf"] = [".pdf"],
+        ["application/zip"] = [".zip"],
+        ["application/msword"] = [".doc"],
+        ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"] = [".docx"],
+        ["application/vnd.openxmlformats-officedocument.presentationml.presentation"] = [".pptx"],
+        ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"] = [".xlsx"],
+        ["image/jpeg"] = [".jpe", ".jpeg", ".jpg"],
+        ["image/png"] = [".png"],
+        ["text/plain"] = [".txt"],
+    };
+
+    private static readonly char[] TypeSeparators = [' ', '\t', '\r', '\n', ',', ';'];
+
+    /// <summary>Moodle's accepted-types list (extensions, groups, MIME types) as extensions.</summary>
+    public static (IReadOnlyList<string> Types, bool Unknown) FileTypes(string list)
+    {
+        var types = new List<string>();
+        var unknown = false;
+        foreach (var token in list.Split(TypeSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                     .Select(t => t.ToLowerInvariant()))
+        {
+            if (token == "*")
+            {
+                return ([], false);
+            }
+
+            var known = token.StartsWith('.') ? [token] : TypeGroups.GetValueOrDefault(token) ?? MimeExtensions.GetValueOrDefault(token);
+            if (known is null)
+            {
+                unknown = true;
+                continue;
+            }
+
+            foreach (var type in known.Where(t => !types.Contains(t)))
+            {
+                types.Add(type);
+            }
+        }
+
+        return (types, unknown);
+    }
+
+    /// <summary><c>mod_assign_get_submission_status</c> for the student's own submission.</summary>
+    public static SubmissionState ParseSubmission(JsonElement body)
+    {
+        var last = MoodleJson.Object(body, "lastattempt") ?? default;
+        var submission = MoodleJson.Object(last, "submission") ?? default;
+        var plugins = MoodleJson.Array(submission, "plugins").ToList();
+        var textHtml = string.Concat(plugins.Where(p => MoodleJson.String(p, "type") == "onlinetext").Take(1)
+            .SelectMany(p => MoodleJson.Array(p, "editorfields")).Select(f => MoodleJson.String(f, "text") ?? ""));
+        var files = plugins.Where(p => MoodleJson.String(p, "type") == "file").Take(1)
+            .SelectMany(p => MoodleJson.Array(p, "fileareas")).SelectMany(area => MoodleJson.Array(area, "files"))
+            .Select(f => new CampusVirtualSubmittedFile(MoodleJson.String(f, "filename") ?? "", MoodleJson.Number(f, "filesize") ?? 0,
+                MoodleJson.String(f, "mimetype")))
+            .ToList();
+        var status = MoodleJson.String(submission, "status") switch
+        {
+            "new" => CampusVirtualSubmissionStatus.New,
+            "draft" => CampusVirtualSubmissionStatus.Draft,
+            "submitted" => CampusVirtualSubmissionStatus.Submitted,
+            "reopened" => CampusVirtualSubmissionStatus.Reopened,
+            _ => CampusVirtualSubmissionStatus.None,
+        };
+        return new SubmissionState(status, MoodleJson.Bool(last, "canedit") == true, MoodleJson.Bool(last, "cansubmit") == true,
+            MoodleJson.Bool(last, "locked") == true, MoodleJson.Bool(last, "graded") == true, MoodleJson.String(last, "gradingstatus"),
+            MoodleJson.Time(submission, "timemodified"), MoodleJson.Time(last, "extensionduedate"), textHtml, MoodleText.HtmlToText(textHtml),
+            files);
+    }
+
+    /// <summary>What the student may do now, from Moodle's own answer (<c>canedit</c>, <c>cansubmit</c>) plus the dates
+    /// and settings, so the API never sends a write Moodle would refuse.</summary>
+    public static CampusVirtualActions Allowed(CampusVirtualAssignment rules, SubmissionState state, DateTimeOffset now)
+    {
+        var submitForGrading = rules.Drafts && state.CanSubmit && state.Status == CampusVirtualSubmissionStatus.Draft && !state.Locked;
+        CampusVirtualNotEditable? reason = null;
+        if (rules.OnlineText is null && rules.Files is null)
+        {
+            reason = CampusVirtualNotEditable.NothingToSubmit;
+        }
+        else if (state.Locked)
+        {
+            reason = CampusVirtualNotEditable.Locked;
+        }
+        else if (rules.OpensAt is { } opens && now < opens)
+        {
+            reason = CampusVirtualNotEditable.NotOpen;
+        }
+        else if (rules.CutoffAt is { } cutoff && now > (state.ExtensionDueAt ?? cutoff))
+        {
+            reason = CampusVirtualNotEditable.Closed;
+        }
+        else if (!state.CanEdit)
+        {
+            reason = state.Status == CampusVirtualSubmissionStatus.Submitted ? CampusVirtualNotEditable.Submitted : CampusVirtualNotEditable.NotAllowed;
+        }
+
+        return new CampusVirtualActions(reason is null, submitForGrading, reason);
+    }
+
+    public static CampusVirtualInputProblem? CheckText(string text, CampusVirtualAssignment rules)
+    {
+        if (rules.OnlineText?.WordLimit is not { } limit)
+        {
+            return null;
+        }
+
+        var words = MoodleText.CountWords(text);
+        return words > limit ? new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TooManyWords, Words: words, Limit: limit) : null;
+    }
+
+    /// <summary>Type, size and count, which Moodle's web service doesn't check (measured).</summary>
+    public static IReadOnlyList<CampusVirtualInputProblem> CheckFiles(IReadOnlyList<PickedFile> files, CampusVirtualAssignment rules)
+    {
+        if (rules.Files is not { } limits)
+        {
+            return [];
+        }
+
+        if (files.Count > 0 && limits.UnknownTypes)
+        {
+            return [new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TypesUnknown)];
+        }
+
+        var problems = new List<CampusVirtualInputProblem>();
+        if (files.Count > limits.MaxFiles)
+        {
+            problems.Add(new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TooMany, Max: limits.MaxFiles));
+        }
+
+        foreach (var file in files)
+        {
+            var dot = file.Name.LastIndexOf('.');
+            var extension = dot >= 0 ? file.Name[dot..].ToLowerInvariant() : "";
+            if (limits.Types.Count > 0 && !limits.Types.Contains(extension))
+            {
+                problems.Add(new CampusVirtualInputProblem(CampusVirtualInputProblemKind.WrongType, Name: file.Name, Types: limits.Types));
+            }
+
+            if (limits.MaxBytes > 0 && file.Bytes > limits.MaxBytes)
+            {
+                problems.Add(new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TooBig, Name: file.Name, MaxBytes: limits.MaxBytes));
+            }
+        }
+
+        return problems;
+    }
+
+    /// <summary><c>mod_assign_save_submission</c>'s parameters. <paramref name="textHtml"/> with
+    /// <paramref name="textItemId"/> sets the online text; <paramref name="filesItemId"/> (a draft area) replaces the
+    /// files, and leaving it out keeps them.</summary>
+    public static MoodleParams SaveParams(CampusVirtualAssignment rules, string? textHtml, long? textItemId, long? filesItemId)
+    {
+        var parameters = new MoodleParams().Add("assignmentid", rules.Id);
+        if (rules.OnlineText is not null && textHtml is not null && textItemId is { } textItem)
+        {
+            parameters.Add("plugindata[onlinetext_editor][text]", textHtml)
+                .Add("plugindata[onlinetext_editor][format]", 1) // FORMAT_HTML
+                .Add("plugindata[onlinetext_editor][itemid]", textItem);
+        }
+
+        if (rules.Files is not null && filesItemId is { } filesItem)
+        {
+            parameters.Add("plugindata[files_filemanager]", filesItem);
+        }
+
+        return parameters;
+    }
+
+    public static MoodleParams SubmitForGradingParams(CampusVirtualAssignment rules, bool acceptStatement) =>
+        new MoodleParams().Add("assignmentid", rules.Id).Add("acceptsubmissionstatement", acceptStatement);
+}

@@ -23,6 +23,65 @@ namespace CampusPulse.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualConnection", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<byte[]>("Ciphertext")
+                        .HasColumnType("bytea")
+                        .HasColumnName("ciphertext");
+
+                    b.Property<DateTimeOffset>("ConnectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("connected_at");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<int?>("KeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("key_version");
+
+                    b.Property<DateTimeOffset>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("MoodleFullName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("moodle_full_name");
+
+                    b.Property<long>("MoodleUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("moodle_user_id");
+
+                    b.Property<string>("MoodleUsername")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("moodle_username");
+
+                    b.Property<byte[]>("Nonce")
+                        .HasColumnType("bytea")
+                        .HasColumnName("nonce");
+
+                    b.Property<DateTimeOffset?>("RefusedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("refused_at");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_campus_virtual_connections");
+
+                    b.ToTable("campus_virtual_connections", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_campus_virtual_connections_token_or_refused", "(ciphertext IS NOT NULL AND nonce IS NOT NULL AND key_version IS NOT NULL AND refused_at IS NULL) OR (ciphertext IS NULL AND nonce IS NULL AND key_version IS NULL AND refused_at IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("CampusPulse.Domain.Deadlines.Deadline", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1062,6 +1121,16 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasDatabaseName("ix_user_identities_user_id_provider");
 
                     b.ToTable("user_identities", (string)null);
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualConnection", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithOne()
+                        .HasForeignKey("CampusPulse.Domain.CampusVirtual.CampusVirtualConnection", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campus_virtual_connections_users_user_id");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.Deadlines.Deadline", b =>

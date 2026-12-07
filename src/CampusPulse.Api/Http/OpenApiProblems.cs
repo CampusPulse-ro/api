@@ -30,6 +30,11 @@ public static class OpenApiProblems
     public const string AccountUsesAnotherEmailProblem = "AccountUsesAnotherEmailProblem";
     public const string WrongCodesProblem = "WrongCodesProblem";
     public const string WrongCode = "WrongCode";
+    public const string CampusVirtualErrorProblem = "CampusVirtualErrorProblem";
+    public const string CampusVirtualNotAllowedProblem = "CampusVirtualNotAllowedProblem";
+    public const string CampusVirtualInvalidInputProblem = "CampusVirtualInvalidInputProblem";
+    public const string CampusVirtualInputProblem = "CampusVirtualInputProblem";
+    public const string CampusVirtualWriteRefusedProblem = "CampusVirtualWriteRefusedProblem";
     private const string ProblemJson = "application/problem+json";
 
     /// <summary>A ProblemDetails response of <paramref name="status"/> whose body is the documented
@@ -161,11 +166,75 @@ public static class OpenApiProblems
                     ["wrongCodes"] = new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchemaReference(WrongCode, document) },
                 },
                 []);
+            AddCampusVirtualSchemas(document, schemas);
             return Task.CompletedTask;
         });
 
         return options;
     }
+
+    /// <summary>The extension fields of Campus Virtual's problems (CampusPulse-ro/api#86). Each schema is the body of
+    /// one status, shared with plainer problems of the same status, so its fields are optional.</summary>
+    private static void AddCampusVirtualSchemas(OpenApiDocument document, IDictionary<string, IOpenApiSchema> schemas)
+    {
+        schemas[CampusVirtualErrorProblem] = Extended(document,
+            "The 502 of Campus Virtual's endpoints: campus-virtual-error carries Moodle's error code (its message for people is the "
+            + "detail); campus-virtual-unavailable has none.",
+            new Dictionary<string, IOpenApiSchema> { ["moodleError"] = Text("Moodle's error code, as invalidrecord or nopermissions.") },
+            []);
+        schemas[CampusVirtualNotAllowedProblem] = Extended(document,
+            "The 409 of Campus Virtual's writes: campus-virtual-not-allowed, with why an assignment can't be edited when that is the "
+            + "reason; campus-virtual-not-connected and campus-virtual-reconnect have none.",
+            new Dictionary<string, IOpenApiSchema> { ["reason"] = EnumOf<CampusVirtual.CampusVirtualNotEditable>("Why the submission can't be edited now.") },
+            []);
+        schemas[CampusVirtualInputProblem] = new OpenApiSchema
+        {
+            Type = JsonSchemaType.Object,
+            Description = "Why what was sent breaks the activity's rules. kind says which; the other fields are there when it has them: "
+                + "tooManyWords (words, limit), tooMany (max), tooBig (name, maxBytes), wrongType (name, types), sizeMismatch (name).",
+            Properties = new Dictionary<string, IOpenApiSchema>
+            {
+                ["kind"] = EnumOf<CampusVirtual.CampusVirtualInputProblemKind>("What is wrong."),
+                ["name"] = Text("The file it is about."),
+                ["words"] = Integer("The text's words, counted as Moodle does."),
+                ["limit"] = Integer("The assignment's word limit."),
+                ["max"] = Integer("The most files the assignment takes."),
+                ["maxBytes"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int64", Description = "The assignment's size limit per file." },
+                ["types"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Array,
+                    Items = Text("An extension, as .pdf."),
+                    Description = "The types the assignment accepts.",
+                },
+            },
+            Required = new HashSet<string> { "kind" },
+        };
+        schemas[CampusVirtualInvalidInputProblem] = Extended(document,
+            "The 400 of Campus Virtual's writes: campus-virtual-invalid-input lists every problem in inputProblems; invalid-request has none.",
+            new Dictionary<string, IOpenApiSchema>
+            {
+                ["inputProblems"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Array,
+                    Items = new OpenApiSchemaReference(CampusVirtualInputProblem, document),
+                },
+            },
+            []);
+        schemas[CampusVirtualWriteRefusedProblem] = Extended(document,
+            "The 422 of Campus Virtual's writes: campus-virtual-write-refused, Moodle's reasons as plain text (often one).",
+            new Dictionary<string, IOpenApiSchema> { ["reasons"] = new OpenApiSchema { Type = JsonSchemaType.Array, Items = Text("A reason.") } },
+            []);
+    }
+
+    /// <summary>An enum as the API writes it: its names in camelCase.</summary>
+    private static OpenApiSchema EnumOf<T>(string description) where T : struct, Enum => new()
+    {
+        Type = JsonSchemaType.String,
+        Description = description,
+        Enum = [.. Enum.GetNames<T>().Select(name => (JsonNode)JsonValue.Create(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(name))!)],
+    };
+
+    private static OpenApiSchema Integer(string description) => new() { Type = JsonSchemaType.Integer, Format = "int32", Description = description };
 
     private static OpenApiResponse ProblemResponse(int status, OpenApiDocument? document) => new()
     {
