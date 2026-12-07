@@ -30,6 +30,12 @@ public static partial class MoodleFunctions
     public const string Assignments = "mod_assign_get_assignments";
     public const string SubmissionStatus = "mod_assign_get_submission_status";
 
+    /// <summary>Only to read the connecting account's own email, so a token is kept only for the linked UPT account
+    /// (exactly, not by its username): <see cref="MoodleClient"/> sends it only as <c>field=id</c> with one value, the
+    /// token's own site user id from <see cref="SiteInfo"/>. Anything else it could look up (another user, by email or
+    /// username) is refused before it goes out.</summary>
+    public const string OwnUser = "core_user_get_users_by_field";
+
     /// <summary>Reserves an empty draft area id for an upload or an online text; stores nothing.</summary>
     public const string UnusedDraftItemId = "core_files_get_unused_draft_itemid";
 
@@ -50,6 +56,7 @@ public static partial class MoodleFunctions
         Assignments,
         SubmissionStatus,
         UnusedDraftItemId,
+        OwnUser,
     };
 
     public static readonly IReadOnlySet<string> Write = new HashSet<string>(StringComparer.Ordinal)

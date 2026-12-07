@@ -25,6 +25,10 @@ public sealed class FakeMoodle : HttpMessageHandler
     /// <summary>The tokens Moodle accepts, and the account each belongs to.</summary>
     public Dictionary<string, (long UserId, string Username, string FullName)> Tokens { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Moodle user id → the email its own record gives (null: none). Default: the username at student.upt.ro, as
+    /// cv.upt.ro's records have the student's UPT address.</summary>
+    public Dictionary<long, string?> Emails { get; } = [];
+
     /// <summary>When set, answers a call before the defaults (null: use the default).</summary>
     public Func<Call, HttpResponseMessage?>? Override { get; set; }
 
@@ -153,6 +157,7 @@ public sealed class FakeMoodle : HttpMessageHandler
                 limitconcurrentlogins = 0,
                 policyagreed = 1,
             }),
+            "core_user_get_users_by_field" => UsersById(fields),
             "core_calendar_get_action_events_by_timesort" => Json(Events),
             "core_completion_get_activities_completion_status" => Completion.TryGetValue(long.Parse(fields["courseid"]), out var statuses)
                 ? Json(new JsonObject { ["statuses"] = statuses.DeepClone(), ["warnings"] = new JsonArray() })
@@ -201,6 +206,47 @@ public sealed class FakeMoodle : HttpMessageHandler
 
         return Json(new[] { new { component = "user", contextid = 5, userid = "3", filearea = "draft", filename = file.FileName,
             filepath = "/", itemid = itemId, license = "unknown", author = "Test Student", source = "" } });
+    }
+
+    /// <summary><c>core_user_get_users_by_field</c> by id, as Moodle 5.2 answers it for the user's own record (the email
+    /// left out when there is none).</summary>
+    private HttpResponseMessage UsersById(IReadOnlyDictionary<string, string> fields)
+    {
+        Assert.Equal("id", fields["field"]);
+        var id = long.Parse(fields["values[0]"], System.Globalization.CultureInfo.InvariantCulture);
+        var users = new JsonArray();
+        foreach (var (userId, username, fullName) in Tokens.Values.Where(a => a.UserId == id).Take(1))
+        {
+            var user = new JsonObject
+            {
+                ["id"] = userId,
+                ["username"] = username,
+                ["firstname"] = fullName.Split(' ').Last(),
+                ["lastname"] = fullName.Split(' ').First(),
+                ["fullname"] = fullName,
+                ["department"] = "",
+                ["firstaccess"] = 1757000000,
+                ["lastaccess"] = 1765000000,
+                ["auth"] = "manual",
+                ["suspended"] = false,
+                ["confirmed"] = true,
+                ["lang"] = "ro",
+                ["theme"] = "",
+                ["timezone"] = "99",
+                ["mailformat"] = 1,
+                ["profileimageurlsmall"] = "https://cv.test/theme/image.php/cv26/core/1/u/f2",
+                ["profileimageurl"] = "https://cv.test/theme/image.php/cv26/core/1/u/f1",
+            };
+            var email = Emails.TryGetValue(userId, out var set) ? set : $"{username}@student.upt.ro";
+            if (email is not null)
+            {
+                user["email"] = email;
+            }
+
+            users.Add(user);
+        }
+
+        return Json(users);
     }
 
     private HttpResponseMessage UpdateCompletion(IReadOnlyDictionary<string, string> fields)

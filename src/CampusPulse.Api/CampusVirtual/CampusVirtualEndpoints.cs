@@ -14,16 +14,24 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <summary>The Campus Virtual account a connection uses.</summary>
 public sealed record CampusVirtualMoodleUser(long Id, string Username, string FullName);
 
-/// <summary>Body of <c>GET</c> and <c>PUT /me/campus-virtual</c>: whether a usable connection is stored, whose, since
-/// when, and the latest its token can expire (null when unknown; it can die sooner: the official Moodle app shares the
-/// token and may have made it earlier). Never the token.</summary>
-public sealed record CampusVirtualStatus(bool Connected, CampusVirtualMoodleUser? MoodleUser, DateTimeOffset? ConnectedAt,
-    DateTimeOffset? ExpiresAt)
+/// <summary>Body of <c>GET</c> and <c>PUT /me/campus-virtual</c>, never the token. <see cref="Status"/>:
+/// <c>connected</c>; <c>notConnected</c> (never, or the student disconnected: the apps say "Connect");
+/// <c>reconnect</c> (Campus Virtual refused the token, it expired: "Your access expired, connect again").
+/// <see cref="Connected"/> is <c>status == connected</c>. <see cref="MoodleUser"/>: whose Campus Virtual account (also
+/// for <c>reconnect</c>). <see cref="ConnectedAt"/> and <see cref="ExpiresAt"/> (the latest the token can expire; it can
+/// die sooner: the official Moodle app shares the token and may have made it earlier) only when connected;
+/// <see cref="RefusedAt"/> only for <c>reconnect</c>.</summary>
+public sealed record CampusVirtualStatus(CampusVirtualConnectionStatus Status, bool Connected, CampusVirtualMoodleUser? MoodleUser,
+    DateTimeOffset? ConnectedAt, DateTimeOffset? ExpiresAt, DateTimeOffset? RefusedAt)
 {
-    internal static CampusVirtualStatus Of(CampusVirtualConnection? row) => row is null
-        ? new CampusVirtualStatus(false, null, null, null)
-        : new CampusVirtualStatus(true, new CampusVirtualMoodleUser(row.MoodleUserId, row.MoodleUsername, row.MoodleFullName),
-            row.ConnectedAt, row.ExpiresAt);
+    internal static CampusVirtualStatus Of(CampusVirtualConnection? row, CampusVirtualConnectionStatus status) => row is null
+        ? new CampusVirtualStatus(CampusVirtualConnectionStatus.NotConnected, false, null, null, null, null)
+        : status == CampusVirtualConnectionStatus.Connected
+            ? new CampusVirtualStatus(status, true, MoodleUserOf(row), row.ConnectedAt, row.ExpiresAt, null)
+            : new CampusVirtualStatus(status, false, MoodleUserOf(row), null, null, row.RefusedAt);
+
+    private static CampusVirtualMoodleUser MoodleUserOf(CampusVirtualConnection row) =>
+        new(row.MoodleUserId, row.MoodleUsername, row.MoodleFullName);
 }
 
 /// <summary>Body of <c>PUT /me/campus-virtual</c>: what Moodle's launch flow handed the client, the base64 payload of
@@ -57,8 +65,9 @@ public sealed record CampusVirtualAssignmentDetail(CampusVirtualAssignment Assig
 /// the apps show from it, read and written with the token the API keeps (<see cref="CampusVirtualConnections"/>), only
 /// through <see cref="MoodleFunctions"/>' lists. Every endpoint needs an account (404 <c>account-gone</c>), counts
 /// against the student's Campus Virtual bucket on top of the general limits, and answers 503
-/// <c>campus-virtual-not-configured</c> on a server without a key. Without a usable connection, 409
-/// <c>campus-virtual-reconnect</c>: also when Moodle refuses the stored token, which is then forgotten. 502
+/// <c>campus-virtual-not-configured</c> on a server without a key. Without a connection, 409
+/// <c>campus-virtual-not-connected</c>; when Campus Virtual refused the stored token (now or before), 409
+/// <c>campus-virtual-reconnect</c>: the token is dropped and the refusal remembered until the student connects again. 502
 /// <c>campus-virtual-unavailable</c> when Campus Virtual can't be reached, <c>campus-virtual-error</c> when it answers
 /// with an error (its code in <c>moodleError</c>).
 /// <para>A write is sent only after a fresh read says Moodle allows it (409 <c>campus-virtual-not-allowed</c>) and the
@@ -125,7 +134,7 @@ public static partial class CampusVirtualEndpoints
 
         cv.MapPut("/courses/{courseId:long}/assignments/{assignmentId:long}/submission", SubmissionForm.SaveAsync)
             .WithName("SaveCampusVirtualSubmission")
-            .Accepts<SaveSubmissionForm>("multipart/form-data")
+            .WithMetadata(SaveSubmissionForm.Metadata)
             .Produces<CampusVirtualAssignmentDetail>()
             .WithWrites()
             .WithRequestTimeout(CampusVirtualSetup.UploadTimeoutPolicy);
@@ -153,8 +162,8 @@ public static partial class CampusVirtualEndpoints
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
         .Produces(StatusCodes.Status401Unauthorized);
 
-    /// <summary>The stored connection (no call to Campus Virtual): <c>connected: false</c> when there is none, or it
-    /// can't be used here (then it is forgotten).</summary>
+    /// <summary>The stored connection and where it stands (no call to Campus Virtual). A token that can't be decrypted
+    /// here is dropped: <c>reconnect</c>.</summary>
     internal static async Task<Results<Ok<CampusVirtualStatus>, ProblemHttpResult>> GetStatus(ClaimsPrincipal principal,
         CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections,
         CancellationToken cancellationToken)
@@ -169,13 +178,15 @@ public static partial class CampusVirtualEndpoints
             return CampusVirtualProblems.NotConfigured();
         }
 
-        return TypedResults.Ok(CampusVirtualStatus.Of(await connections.FindAsync(userId, cancellationToken)));
+        var (row, status) = await connections.FindAsync(userId, cancellationToken);
+        return TypedResults.Ok(CampusVirtualStatus.Of(row, status));
     }
 
     /// <summary>
     /// Connects Campus Virtual with what the launch flow handed the client (<see cref="ConnectCampusVirtualRequest"/>).
     /// The token is checked with <c>core_webservice_get_site_info</c> and kept only when that Moodle account is the UPT
-    /// account linked to this account (<see cref="CampusVirtualToken.IsUptAccount"/>): 409 <c>campus-virtual-needs-upt</c>
+    /// account linked to this account: the same email (its own record, <c>core_user_get_users_by_field</c>), or, when
+    /// Moodle gives none, the username rule (<see cref="CampusVirtualToken.IsUptAccount"/>). 409 <c>campus-virtual-needs-upt</c>
     /// without one, <c>campus-virtual-wrong-account</c> for another. 422 <c>campus-virtual-token-invalid</c> for a token
     /// that isn't one or that Moodle refuses. Connecting again replaces what was stored.
     /// </summary>
@@ -205,10 +216,19 @@ public static partial class CampusVirtualEndpoints
             return CampusVirtualProblems.NeedsUpt();
         }
 
+        var session = new MoodleSession(userId, token);
         JsonElement info;
+        string? moodleEmail;
         try
         {
-            info = await moodle.ReadAsync(new MoodleSession(userId, token), MoodleFunctions.SiteInfo, null, cancellationToken);
+            info = await moodle.ReadAsync(session, MoodleFunctions.SiteInfo, null, cancellationToken);
+            if (MoodleJson.Number(info, "userid") is not { } siteUserId || siteUserId <= 0 || MoodleJson.String(info, "username") is null)
+            {
+                return CampusVirtualProblems.TokenInvalid();
+            }
+
+            // The account's own email, to match the linked UPT account exactly (its username is the fallback).
+            moodleEmail = await moodle.ReadOwnEmailAsync(session, siteUserId, cancellationToken);
         }
         catch (MoodleTokenRefusedException)
         {
@@ -224,12 +244,9 @@ public static partial class CampusVirtualEndpoints
         }
 
         var logger = loggers.CreateLogger(LogCategory);
-        if (MoodleJson.Number(info, "userid") is not { } moodleUserId || moodleUserId <= 0 || MoodleJson.String(info, "username") is not { } username)
-        {
-            return CampusVirtualProblems.TokenInvalid();
-        }
-
-        if (!CampusVirtualToken.IsUptAccount(username, upt.Email))
+        var moodleUserId = MoodleJson.Number(info, "userid")!.Value;
+        var username = MoodleJson.String(info, "username")!;
+        if (!CampusVirtualToken.IsUptAccount(username, moodleEmail, upt.Email))
         {
             LogWrongAccount(logger);
             return CampusVirtualProblems.WrongAccount();
@@ -243,7 +260,7 @@ public static partial class CampusVirtualEndpoints
         }
 
         LogConnected(logger);
-        return TypedResults.Ok(CampusVirtualStatus.Of(row));
+        return TypedResults.Ok(CampusVirtualStatus.Of(row, CampusVirtualConnectionStatus.Connected));
     }
 
     /// <summary>Forgets the student's connection: 204, also when there was none. The token itself stays valid on Campus
@@ -376,9 +393,9 @@ public static partial class CampusVirtualEndpoints
 
     /// <summary>
     /// Runs <paramref name="work"/> with the student's connection, and turns Campus Virtual's failures into problems: no
-    /// account 404, no key 503, no usable connection 409 <c>campus-virtual-reconnect</c>; a token Moodle refuses is
-    /// forgotten (only that row: one stored meanwhile stays) and answers the same; Moodle unreachable or answering an
-    /// error 502; a write it refused 422.
+    /// account 404, no key 503, no connection 409 <c>campus-virtual-not-connected</c>, a refused one 409
+    /// <c>campus-virtual-reconnect</c>; a token Moodle refuses now is dropped (only that one: a token stored meanwhile
+    /// stays) and answers the same; Moodle unreachable or answering an error 502; a write it refused 422.
     /// </summary>
     internal static async Task<Results<Ok<T>, ProblemHttpResult>> UseAsync<T>(ClaimsPrincipal principal, CampusPulseDbContext db,
         CampusVirtualConfiguration configuration, CampusVirtualConnections connections, ILoggerFactory loggers,
@@ -394,9 +411,10 @@ public static partial class CampusVirtualEndpoints
             return CampusVirtualProblems.NotConfigured();
         }
 
-        if (await connections.OpenAsync(userId, cancellationToken) is not { } open)
+        var (connection, status) = await connections.OpenAsync(userId, cancellationToken);
+        if (connection is not { } open)
         {
-            return CampusVirtualProblems.Reconnect();
+            return status == CampusVirtualConnectionStatus.Reconnect ? CampusVirtualProblems.Reconnect() : CampusVirtualProblems.NotConnected();
         }
 
         try
@@ -405,8 +423,8 @@ public static partial class CampusVirtualEndpoints
         }
         catch (MoodleTokenRefusedException)
         {
-            // Forgotten even when the client went away meanwhile: the token is dead either way.
-            await connections.ForgetAsync(userId, open.Row.Nonce, CancellationToken.None);
+            // Dropped even when the client went away meanwhile: the token is dead either way.
+            await connections.RefuseAsync(userId, open.Row.Nonce!, CancellationToken.None);
             LogTokenRefused(loggers.CreateLogger(LogCategory));
             return CampusVirtualProblems.Reconnect();
         }
@@ -466,6 +484,6 @@ public static partial class CampusVirtualEndpoints
         Message = "Campus Virtual connect refused: the token's Moodle account isn't the linked UPT account")]
     private static partial void LogWrongAccount(ILogger logger);
 
-    [LoggerMessage(EventId = 863, Level = LogLevel.Information, Message = "Campus Virtual refused a stored token: forgotten")]
+    [LoggerMessage(EventId = 863, Level = LogLevel.Information, Message = "Campus Virtual refused a stored token: dropped")]
     private static partial void LogTokenRefused(ILogger logger);
 }

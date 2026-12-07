@@ -7,43 +7,47 @@ using Npgsql;
 
 namespace CampusPulse.Api.CampusVirtual;
 
+/// <summary>Where a student's Campus Virtual connection stands: <see cref="Connected"/> (a token that works, as far as
+/// the API knows), <see cref="NotConnected"/> (never connected, or the student disconnected or unlinked UPT), or
+/// <see cref="Reconnect"/> (Campus Virtual refused the token, usually because it expired: the apps say "your access
+/// expired, connect again").</summary>
+public enum CampusVirtualConnectionStatus
+{
+    Connected,
+    NotConnected,
+    Reconnect,
+}
+
 /// <summary>A student's usable connection: the session to call Moodle with, and the stored row it came from.</summary>
 public sealed record OpenConnection(MoodleSession Session, CampusVirtualConnection Row);
 
 /// <summary>
 /// The students' stored Campus Virtual tokens (CampusPulse-ro/api#86): encrypted on the way in, decrypted only to call
-/// Moodle, never returned or logged. A row that can't be decrypted (its key version left the key file, or it was copied
-/// from another account) is forgotten, as is one Moodle refused; changes that race (another device connecting at the same
-/// moment) are written only to the row they were read from, by its nonce.
+/// Moodle, never returned or logged. A token Moodle refused, or that can't be decrypted any more (its key version left the
+/// key file, or the row was copied from another account), is dropped and the row kept as the mark that it was refused
+/// (<see cref="CampusVirtualConnection.RefusedAt"/>). Changes that race (another device connecting at the same moment) are
+/// written only to the row they were read from, by its nonce.
 /// </summary>
 public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, CampusVirtualConfiguration configuration, TimeProvider time,
     IOptions<CampusVirtualOptions> options, ILogger<CampusVirtualConnections> logger)
 {
     private CampusVirtualKeyRing Keys => configuration.Keys ?? throw new InvalidOperationException("Campus Virtual isn't configured.");
 
-    /// <summary>The student's connection, or null when nothing usable is stored. Refreshes when it was last used (at most
-    /// every few minutes), and moves a row encrypted with an older key to the current one.</summary>
-    public async Task<OpenConnection?> OpenAsync(Guid userId, CancellationToken cancellationToken)
+    /// <summary>The student's connection when it can be used (else null, with why). Refreshes when it was last used (at
+    /// most every few minutes), and moves a token encrypted with an older key to the current one.</summary>
+    public async Task<(OpenConnection? Open, CampusVirtualConnectionStatus Status)> OpenAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var row = await db.CampusVirtualConnections.AsNoTracking().FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
-        if (row is null)
+        var (row, token, status) = await ReadAsync(userId, cancellationToken);
+        if (row is null || token is null)
         {
-            return null;
+            return (null, status);
         }
 
-        var token = Keys.Unprotect(userId, new ProtectedToken(row.Ciphertext, row.Nonce, row.KeyVersion));
-        if (token is null)
-        {
-            LogUndecryptable(logger, row.KeyVersion);
-            await ForgetAsync(userId, row.Nonce, CancellationToken.None);
-            return null;
-        }
-
-        var nonce = row.Nonce;
-        if (row.KeyVersion != Keys.CurrentVersion)
+        var stored = row.Token!;
+        if (stored.KeyVersion != Keys.CurrentVersion)
         {
             var again = Keys.Protect(userId, token);
-            await db.CampusVirtualConnections.Where(c => c.UserId == userId && c.Nonce == nonce).ExecuteUpdateAsync(s => s
+            await db.CampusVirtualConnections.Where(c => c.UserId == userId && c.Nonce == stored.Nonce).ExecuteUpdateAsync(s => s
                 .SetProperty(c => c.Ciphertext, again.Ciphertext).SetProperty(c => c.Nonce, again.Nonce)
                 .SetProperty(c => c.KeyVersion, again.KeyVersion), cancellationToken);
             row.Reencrypted(again);
@@ -56,38 +60,63 @@ public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, Ca
                 cancellationToken);
         }
 
-        return new OpenConnection(new MoodleSession(userId, token), row);
+        return (new OpenConnection(new MoodleSession(userId, token), row), CampusVirtualConnectionStatus.Connected);
     }
 
-    /// <summary>Forgets the row that had <paramref name="nonce"/> (Moodle refused its token, or it can't be decrypted).
-    /// A row stored since (a new connection from another device) stays.</summary>
-    public Task ForgetAsync(Guid userId, byte[] nonce, CancellationToken cancellationToken) =>
-        db.CampusVirtualConnections.Where(c => c.UserId == userId && c.Nonce == nonce).ExecuteDeleteAsync(cancellationToken);
+    /// <summary>The stored row and where it stands, without calling Campus Virtual: a token that can't be decrypted here is
+    /// dropped (<see cref="CampusVirtualConnectionStatus.Reconnect"/>).</summary>
+    public async Task<(CampusVirtualConnection? Row, CampusVirtualConnectionStatus Status)> FindAsync(Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var (row, _, status) = await ReadAsync(userId, cancellationToken);
+        return (row, status);
+    }
 
-    /// <summary>Forgets the student's connection, whatever it is. True when there was one.</summary>
-    public async Task<bool> DisconnectAsync(Guid userId, CancellationToken cancellationToken) =>
-        await db.CampusVirtualConnections.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken) > 0;
-
-    /// <summary>The stored connection when it can be used (decrypts here), else null; an undecryptable one is
-    /// forgotten.</summary>
-    public async Task<CampusVirtualConnection?> FindAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task<(CampusVirtualConnection? Row, string? Token, CampusVirtualConnectionStatus Status)> ReadAsync(Guid userId,
+        CancellationToken cancellationToken)
     {
         var row = await db.CampusVirtualConnections.AsNoTracking().FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
-        if (row is not null && Keys.Unprotect(userId, new ProtectedToken(row.Ciphertext, row.Nonce, row.KeyVersion)) is null)
+        if (row is null)
         {
-            LogUndecryptable(logger, row.KeyVersion);
-            await ForgetAsync(userId, row.Nonce, CancellationToken.None);
-            return null;
+            return (null, null, CampusVirtualConnectionStatus.NotConnected);
         }
 
-        return row;
+        if (row.Token is not { } stored)
+        {
+            return (row, null, CampusVirtualConnectionStatus.Reconnect);
+        }
+
+        if (Keys.Unprotect(userId, stored) is { } token)
+        {
+            return (row, token, CampusVirtualConnectionStatus.Connected);
+        }
+
+        LogUndecryptable(logger, stored.KeyVersion);
+        await RefuseAsync(userId, stored.Nonce, CancellationToken.None);
+        row.Refused(time.GetUtcNow());
+        return (row, null, CampusVirtualConnectionStatus.Reconnect);
     }
+
+    /// <summary>Drops the token whose nonce is <paramref name="nonce"/> (Moodle refused it, or it can't be decrypted) and
+    /// marks the connection refused. A token stored since (a new connection from another device) stays.</summary>
+    public Task RefuseAsync(Guid userId, byte[] nonce, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        return db.CampusVirtualConnections.Where(c => c.UserId == userId && c.Nonce == nonce).ExecuteUpdateAsync(s => s
+            .SetProperty(c => c.Ciphertext, (byte[]?)null).SetProperty(c => c.Nonce, (byte[]?)null).SetProperty(c => c.KeyVersion, (int?)null)
+            .SetProperty(c => c.ExpiresAt, (DateTimeOffset?)null).SetProperty(c => c.RefusedAt, now), cancellationToken);
+    }
+
+    /// <summary>Forgets the student's connection, token or refusal mark alike (the student disconnected). True when there
+    /// was one.</summary>
+    public async Task<bool> DisconnectAsync(Guid userId, CancellationToken cancellationToken) =>
+        await db.CampusVirtualConnections.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken) > 0;
 
     /// <summary>
     /// Stores <paramref name="token"/> (already checked with Moodle) as the student's connection. The same token again
     /// (another device, or the launch run again: Moodle hands out one token per student until it expires) keeps its time
-    /// of connection and expiry; a new one starts its own, expiring at the latest a token lifetime from now. Null when the
-    /// account is gone.
+    /// of connection and expiry; a new one starts its own, expiring at the latest a token lifetime from now, and clears a
+    /// refusal. Null when the account is gone.
     /// </summary>
     public async Task<CampusVirtualConnection?> StoreAsync(Guid userId, string token, MoodleAccount account, CancellationToken cancellationToken)
     {
@@ -102,7 +131,7 @@ public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, Ca
                 row = new CampusVirtualConnection(userId, encrypted, account, expiresAt, now);
                 db.CampusVirtualConnections.Add(row);
             }
-            else if (Keys.Unprotect(userId, new ProtectedToken(row.Ciphertext, row.Nonce, row.KeyVersion)) == token)
+            else if (row.Token is { } stored && Keys.Unprotect(userId, stored) == token)
             {
                 row.Reconnected(encrypted, account, now);
             }
@@ -130,6 +159,6 @@ public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, Ca
     }
 
     [LoggerMessage(EventId = 870, Level = LogLevel.Warning,
-        Message = "A Campus Virtual token can't be decrypted (key version {KeyVersion}): forgotten, the student connects again")]
+        Message = "A Campus Virtual token can't be decrypted (key version {KeyVersion}): dropped, the student connects again")]
     private static partial void LogUndecryptable(ILogger logger, int keyVersion);
 }

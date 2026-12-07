@@ -30,7 +30,6 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnName("user_id");
 
                     b.Property<byte[]>("Ciphertext")
-                        .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("ciphertext");
 
@@ -42,7 +41,7 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
-                    b.Property<int>("KeyVersion")
+                    b.Property<int?>("KeyVersion")
                         .HasColumnType("integer")
                         .HasColumnName("key_version");
 
@@ -67,14 +66,20 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnName("moodle_username");
 
                     b.Property<byte[]>("Nonce")
-                        .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("nonce");
+
+                    b.Property<DateTimeOffset?>("RefusedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("refused_at");
 
                     b.HasKey("UserId")
                         .HasName("pk_campus_virtual_connections");
 
-                    b.ToTable("campus_virtual_connections", (string)null);
+                    b.ToTable("campus_virtual_connections", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_campus_virtual_connections_token_or_refused", "(ciphertext IS NOT NULL AND nonce IS NOT NULL AND key_version IS NOT NULL AND refused_at IS NULL) OR (ciphertext IS NULL AND nonce IS NULL AND key_version IS NULL AND refused_at IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.Deadlines.Deadline", b =>

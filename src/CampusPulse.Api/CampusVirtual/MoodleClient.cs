@@ -73,8 +73,32 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         CancellationToken cancellationToken)
     {
         Allow(function, MoodleFunctions.Read, "read");
+        if (function == MoodleFunctions.OwnUser && !IsOneUserById(parameters))
+        {
+            throw new InvalidOperationException($"{function} is allowed only as field=id with one user id (the token's own).");
+        }
+
         return await CallAsync(session, function, parameters, write: false, cancellationToken);
     }
+
+    /// <summary>The email of the token's own Moodle account (<paramref name="siteUserId"/>, from
+    /// <c>core_webservice_get_site_info</c>), or null when Moodle doesn't give one.</summary>
+    public async Task<string?> ReadOwnEmailAsync(MoodleSession session, long siteUserId, CancellationToken cancellationToken)
+    {
+        var users = await ReadAsync(session, MoodleFunctions.OwnUser,
+            new MoodleParams().Add("field", "id").AddList("values", [siteUserId]), cancellationToken);
+        return users.ValueKind == JsonValueKind.Array
+            && users.EnumerateArray().FirstOrDefault(u => MoodleJson.Number(u, "id") == siteUserId) is { ValueKind: JsonValueKind.Object } user
+            && MoodleJson.String(user, "email") is { } email && email.Trim().Length > 0
+                ? email.Trim()
+                : null;
+    }
+
+    /// <summary><c>field=id</c> and exactly one positive id: the only shape <see cref="MoodleFunctions.OwnUser"/> goes out
+    /// in.</summary>
+    private static bool IsOneUserById(MoodleParams? parameters) =>
+        parameters?.Pairs is [{ Key: "field", Value: "id" }, { Key: "values[0]", Value: var id }]
+        && long.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0;
 
     /// <summary>A write (<see cref="MoodleFunctions.Write"/>): Moodle's answer when it made the change; any warning or
     /// <c>status: false</c> throws <see cref="MoodleWriteRefusedException"/>. Only after the caller checked, from a fresh

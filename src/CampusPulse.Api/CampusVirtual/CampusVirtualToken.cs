@@ -47,14 +47,14 @@ public static partial class CampusVirtualToken
     }
 
     /// <summary>
-    /// Whether the Moodle account <paramref name="moodleUsername"/> is the UPT account whose address is
-    /// <paramref name="uptEmail"/>. Campus Virtual signs students in with their UPT Microsoft account, and its username
-    /// for them is their UPT address's local part (measured on cv.upt.ro, 2026-12-07: the account of
-    /// <c>first.last@student.upt.ro</c> is <c>first.last</c>; <c>core_webservice_get_site_info</c> carries no email). The
-    /// whole address is accepted too, should the site ever use it. Only a UPT address (<c>upt.ro</c> or a subdomain)
-    /// counts: those are the addresses UPT itself runs.
+    /// Whether the Moodle account is the UPT account whose address is <paramref name="uptEmail"/> (the account's linked UPT
+    /// identity). Exactly by email when Moodle gives the account's email (<paramref name="moodleEmail"/>, its own record:
+    /// on cv.upt.ro the UPT address, measured 2026-12-07), compared case-insensitively. Only when it gives none, by
+    /// username: Campus Virtual's username for a student is their UPT address's local part (the account of
+    /// <c>first.last@student.upt.ro</c> is <c>first.last</c>), or the whole address; then only a UPT address
+    /// (<c>upt.ro</c> or a subdomain) counts, the addresses UPT itself runs.
     /// </summary>
-    public static bool IsUptAccount(string moodleUsername, string? uptEmail)
+    public static bool IsUptAccount(string moodleUsername, string? moodleEmail, string? uptEmail)
     {
         if (uptEmail is null)
         {
@@ -62,6 +62,11 @@ public static partial class CampusVirtualToken
         }
 
         var email = Emails.Normalize(uptEmail);
+        if (!string.IsNullOrWhiteSpace(moodleEmail))
+        {
+            return Emails.Normalize(moodleEmail) == email;
+        }
+
         var at = email.IndexOf('@', StringComparison.Ordinal);
         if (at <= 0 || !Emails.IsUpt(email))
         {

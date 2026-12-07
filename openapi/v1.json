@@ -5461,6 +5461,13 @@
           "automatic"
         ]
       },
+      "CampusVirtualConnectionStatus": {
+        "enum": [
+          "connected",
+          "notConnected",
+          "reconnect"
+        ]
+      },
       "CampusVirtualCourseRef": {
         "required": [
           "id",
@@ -5714,7 +5721,7 @@
             }
           }
         ],
-        "description": "The 409 of Campus Virtual's writes: campus-virtual-not-allowed, with why an assignment can't be edited when that is the reason; campus-virtual-reconnect has none."
+        "description": "The 409 of Campus Virtual's writes: campus-virtual-not-allowed, with why an assignment can't be edited when that is the reason; campus-virtual-not-connected and campus-virtual-reconnect have none."
       },
       "CampusVirtualNotEditable": {
         "enum": [
@@ -5744,13 +5751,18 @@
       },
       "CampusVirtualStatus": {
         "required": [
+          "status",
           "connected",
           "moodleUser",
           "connectedAt",
-          "expiresAt"
+          "expiresAt",
+          "refusedAt"
         ],
         "type": "object",
         "properties": {
+          "status": {
+            "$ref": "#/components/schemas/CampusVirtualConnectionStatus"
+          },
           "connected": {
             "type": "boolean"
           },
@@ -5772,6 +5784,13 @@
             "format": "date-time"
           },
           "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "refusedAt": {
             "type": [
               "null",
               "string"
@@ -6588,6 +6607,7 @@
           "invalid-deadline",
           "deadline-limit",
           "campus-virtual-not-configured",
+          "campus-virtual-not-connected",
           "campus-virtual-reconnect",
           "campus-virtual-token-invalid",
           "campus-virtual-needs-upt",
@@ -6604,7 +6624,7 @@
           "https://tools.ietf.org/html/rfc9110#section-15.6.5"
         ],
         "type": "string",
-        "description": "A problem's type: the stable value a client switches on (the title and detail are for people). The RFC 9110 links are problems without a type of their own (read the title).\n\n- `invalid-request` (400): The request doesn't match the contract: a body that is missing, isn't JSON or lacks a required field, or a query parameter of the wrong type.\n- `body-too-large` (413): The request body is over the size limit (this API only takes small JSON bodies).\n- `rate-limited` (429): Too many requests from this client (or one test notification a minute): wait Retry-After seconds.\n- `account-gone` (404): The token is valid but its account doesn't exist (deleted, maybe on another device): sign out.\n- `sign-in-unavailable` (503): This server can't issue sessions (no signing key).\n- `refresh-invalid` (401): The refresh token is unknown, expired, revoked or already used: sign out.\n- `microsoft-unavailable` (503): UPT sign-in isn't configured, or Microsoft's keys can't be loaded.\n- `microsoft-token-invalid` (422): The Microsoft token isn't a UPT access token for this app.\n- `upt-previously-linked` (409): The student unlinked this UPT account from an account: offer to reconnect it or make a new one. Carries emailHint.\n- `nothing-to-reconnect` (409): The UPT account is linked, or was never unlinked: sign in with it instead.\n- `account-uses-another-email` (409): An account's email was changed away from this address. Carries emailHint and uptLinked.\n- `invalid-email` (400): Not a plain email address.\n- `invalid-code` (400): The code is wrong, expired or used (the attempt counts). At /me/email/change/verify it is the new address's code, with wrongCodes.\n- `code-burned` (400): The 5th wrong attempt: the code can't be used any more, ask for a new one.\n- `invalid-current-code` (400): At /me/email/change/verify: the current address's code is wrong, expired or used. With wrongCodes.\n- `current-code-burned` (400): At /me/email/change/verify: the current address's code is burned. With wrongCodes.\n- `current-code-required` (400): At /me/email/change/verify: the account has no UPT linked, so currentCode is needed.\n- `too-many-codes` (429): Too many codes for this address: wait Retry-After seconds.\n- `email-unavailable` (503): No email can be sent: no sender, or sending failed (the code was withdrawn).\n- `identity-in-use` (409): That UPT account belongs to another CampusPulse account.\n- `already-linked` (409): The account has another UPT account linked.\n- `last-sign-in-method` (409): The account has no verified email, so UPT can't be unlinked.\n- `email-already-verified` (409): The account has an email: change it with /me/email/change/*.\n- `no-email` (409): The account has no email to change: add one with /me/email/start.\n- `email-unchanged` (409): The address is the account's email already.\n- `email-in-use` (409): Another account signs in with this address.\n- `email-changed` (409): The account's email changed since the codes were sent: start again.\n- `invalid-deadline` (400): A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099).\n- `deadline-limit` (409): The student has the most deadlines allowed.\n- `campus-virtual-not-configured` (503): This server can't keep Campus Virtual connections (no key).\n- `campus-virtual-reconnect` (409): No usable Campus Virtual connection: never made, removed, or Campus Virtual no longer accepts its token (it was forgotten). Run the launch flow and PUT /me/campus-virtual.\n- `campus-virtual-token-invalid` (422): PUT /me/campus-virtual: not a token, or one Campus Virtual refuses.\n- `campus-virtual-needs-upt` (409): PUT /me/campus-virtual: the account has no UPT account linked: link it first.\n- `campus-virtual-wrong-account` (409): PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account.\n- `campus-virtual-unavailable` (502): Campus Virtual can't be reached, or didn't answer as Moodle does.\n- `campus-virtual-error` (502): Campus Virtual answered with an error: its code in moodleError, its message in detail.\n- `campus-virtual-not-allowed` (409): A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says why when it is an assignment's.\n- `campus-virtual-invalid-input` (400): What was sent breaks the activity's rules (inputProblems), so nothing was written.\n- `campus-virtual-write-refused` (422): Campus Virtual answered the write but didn't make it: its reasons in reasons.\n- `https://tools.ietf.org/html/rfc9110#section-15.5.1` (400): A 400 without a type of its own (a study group, subject offer, reminder time, push token or date range that isn't valid).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.5` (404): A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no such Campus Virtual assignment or activity).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.1` (500): An unexpected error (logged with requestId).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.3` (502): The push service couldn't be reached.\n- `https://tools.ietf.org/html/rfc9110#section-15.6.5` (504): The request took too long and was cancelled."
+        "description": "A problem's type: the stable value a client switches on (the title and detail are for people). The RFC 9110 links are problems without a type of their own (read the title).\n\n- `invalid-request` (400): The request doesn't match the contract: a body that is missing, isn't JSON or lacks a required field, or a query parameter of the wrong type.\n- `body-too-large` (413): The request body is over the size limit (this API only takes small JSON bodies).\n- `rate-limited` (429): Too many requests from this client (or one test notification a minute): wait Retry-After seconds.\n- `account-gone` (404): The token is valid but its account doesn't exist (deleted, maybe on another device): sign out.\n- `sign-in-unavailable` (503): This server can't issue sessions (no signing key).\n- `refresh-invalid` (401): The refresh token is unknown, expired, revoked or already used: sign out.\n- `microsoft-unavailable` (503): UPT sign-in isn't configured, or Microsoft's keys can't be loaded.\n- `microsoft-token-invalid` (422): The Microsoft token isn't a UPT access token for this app.\n- `upt-previously-linked` (409): The student unlinked this UPT account from an account: offer to reconnect it or make a new one. Carries emailHint.\n- `nothing-to-reconnect` (409): The UPT account is linked, or was never unlinked: sign in with it instead.\n- `account-uses-another-email` (409): An account's email was changed away from this address. Carries emailHint and uptLinked.\n- `invalid-email` (400): Not a plain email address.\n- `invalid-code` (400): The code is wrong, expired or used (the attempt counts). At /me/email/change/verify it is the new address's code, with wrongCodes.\n- `code-burned` (400): The 5th wrong attempt: the code can't be used any more, ask for a new one.\n- `invalid-current-code` (400): At /me/email/change/verify: the current address's code is wrong, expired or used. With wrongCodes.\n- `current-code-burned` (400): At /me/email/change/verify: the current address's code is burned. With wrongCodes.\n- `current-code-required` (400): At /me/email/change/verify: the account has no UPT linked, so currentCode is needed.\n- `too-many-codes` (429): Too many codes for this address: wait Retry-After seconds.\n- `email-unavailable` (503): No email can be sent: no sender, or sending failed (the code was withdrawn).\n- `identity-in-use` (409): That UPT account belongs to another CampusPulse account.\n- `already-linked` (409): The account has another UPT account linked.\n- `last-sign-in-method` (409): The account has no verified email, so UPT can't be unlinked.\n- `email-already-verified` (409): The account has an email: change it with /me/email/change/*.\n- `no-email` (409): The account has no email to change: add one with /me/email/start.\n- `email-unchanged` (409): The address is the account's email already.\n- `email-in-use` (409): Another account signs in with this address.\n- `email-changed` (409): The account's email changed since the codes were sent: start again.\n- `invalid-deadline` (400): A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099).\n- `deadline-limit` (409): The student has the most deadlines allowed.\n- `campus-virtual-not-configured` (503): This server can't keep Campus Virtual connections (no key).\n- `campus-virtual-not-connected` (409): Campus Virtual isn't connected (never, or the student disconnected it or unlinked UPT): offer \"Connect\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-reconnect` (409): Campus Virtual refused the connection's token (it expired; the token is dropped): offer \"Your access expired, connect again\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-token-invalid` (422): PUT /me/campus-virtual: not a token, or one Campus Virtual refuses.\n- `campus-virtual-needs-upt` (409): PUT /me/campus-virtual: the account has no UPT account linked: link it first.\n- `campus-virtual-wrong-account` (409): PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account.\n- `campus-virtual-unavailable` (502): Campus Virtual can't be reached, or didn't answer as Moodle does.\n- `campus-virtual-error` (502): Campus Virtual answered with an error: its code in moodleError, its message in detail.\n- `campus-virtual-not-allowed` (409): A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says why when it is an assignment's.\n- `campus-virtual-invalid-input` (400): What was sent breaks the activity's rules (inputProblems), so nothing was written.\n- `campus-virtual-write-refused` (422): Campus Virtual answered the write but didn't make it: its reasons in reasons.\n- `https://tools.ietf.org/html/rfc9110#section-15.5.1` (400): A 400 without a type of its own (a study group, subject offer, reminder time, push token or date range that isn't valid).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.5` (404): A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no such Campus Virtual assignment or activity).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.1` (500): An unexpected error (logged with requestId).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.3` (502): The push service couldn't be reached.\n- `https://tools.ietf.org/html/rfc9110#section-15.6.5` (504): The request took too long and was cancelled."
       },
       "ProgrammeResponse": {
         "required": [
@@ -6859,7 +6879,7 @@
             "description": "One part per entry of files, after the fields, each exactly that entry's bytes (its filename isn't used: the entry's name is)."
           }
         },
-        "description": "A submission save, multipart/form-data: the fields (any of them), then one file part per entry of files, in its order. Everything is checked against the assignment before anything is written: 400 campus-virtual-invalid-input."
+        "description": "A submission save, multipart/form-data: the fields (any of them), then one file part per entry of files, in its order. Everything is checked against the assignment before anything is written: 400 campus-virtual-invalid-input. Any other content type: 400 invalid-request."
       },
       "SemesterResponse": {
         "required": [

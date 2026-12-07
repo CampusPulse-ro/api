@@ -114,8 +114,11 @@ the same PR as the feature, then on the Pi `sudo install -m 644 deploy/pi/egress
 
 The proxy itself is confined by the guard too (user `tinyproxy`: DNS on Tailscale's resolver and HTTPS to
 public addresses only), and logs every tunnel as `CONNECT host:443`. Known limits: stage and prod share
-one proxy (20 connections), so a misbehaving stage could slow prod's key refresh (Campus Virtual uploads hold a
-connection for as long as they take); and the guard can't
+one proxy, `MaxClients 64`: each API process opens at most 24 tunnels to Campus Virtual (`CampusVirtual__MaxConnections`;
+an upload holds one for as long as it takes) plus a few to Microsoft, Expo and Resend, about 30 each, so one environment
+can't take every tunnel; tinyproxy 1.11 runs a thread per client, so idle tunnels cost little. A change to
+[`tinyproxy.conf`](tinyproxy.conf) is installed by hand: `sudo install -m 644 deploy/pi/tinyproxy.conf
+/etc/tinyproxy/tinyproxy.conf && sudo systemctl restart tinyproxy`; and the guard can't
 tell the Pi's own public IP from any other public address, so the allow-list is what keeps the proxy
 off the hairpin path.
 

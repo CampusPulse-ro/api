@@ -120,16 +120,20 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
     }
 
     /// <summary>Campus Virtual (CampusPulse-ro/api#86): a student's encrypted Moodle token, one per account, deleted with
-    /// it. Only ciphertext is stored; the key is a file outside the database and its backups.</summary>
+    /// it, or the mark that Campus Virtual refused it. Only ciphertext is stored; the key is a file outside the database
+    /// and its backups.</summary>
     private static void OnCampusVirtualCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<CampusVirtualConnection>(connection =>
         {
-            connection.ToTable("campus_virtual_connections");
+            // A row holds the token (all three columns) or the mark that it was refused, never both and never a part.
+            connection.ToTable("campus_virtual_connections", table => table.HasCheckConstraint("ck_campus_virtual_connections_token_or_refused",
+                "(ciphertext IS NOT NULL AND nonce IS NOT NULL AND key_version IS NOT NULL AND refused_at IS NULL) OR "
+                + "(ciphertext IS NULL AND nonce IS NULL AND key_version IS NULL AND refused_at IS NOT NULL)"));
             connection.HasKey(c => c.UserId);
             connection.HasOne<User>().WithOne().HasForeignKey<CampusVirtualConnection>(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
-            connection.Property(c => c.Ciphertext).IsRequired();
-            connection.Property(c => c.Nonce).IsRequired();
+            // The token's three columns are null once Campus Virtual refused it: the row then only says so (refused_at).
+            connection.Ignore(c => c.Token);
             connection.Property(c => c.MoodleUsername).HasMaxLength(CampusVirtualConnection.UsernameMaxLength).IsRequired();
             connection.Property(c => c.MoodleFullName).HasMaxLength(CampusVirtualConnection.FullNameMaxLength).IsRequired();
         });

@@ -61,8 +61,10 @@ public static class ProblemTypes
 
         // Campus Virtual (CampusPulse-ro/api#86).
         new("campus-virtual-not-configured", [503], "This server can't keep Campus Virtual connections (no key)."),
-        new("campus-virtual-reconnect", [409], "No usable Campus Virtual connection: never made, removed, or Campus Virtual no longer accepts "
-            + "its token (it was forgotten). Run the launch flow and PUT /me/campus-virtual."),
+        new("campus-virtual-not-connected", [409], "Campus Virtual isn't connected (never, or the student disconnected it or unlinked UPT): "
+            + "offer \"Connect\" (the launch flow, then PUT /me/campus-virtual)."),
+        new("campus-virtual-reconnect", [409], "Campus Virtual refused the connection's token (it expired; the token is dropped): offer "
+            + "\"Your access expired, connect again\" (the launch flow, then PUT /me/campus-virtual)."),
         new("campus-virtual-token-invalid", [422], "PUT /me/campus-virtual: not a token, or one Campus Virtual refuses."),
         new("campus-virtual-needs-upt", [409], "PUT /me/campus-virtual: the account has no UPT account linked: link it first."),
         new("campus-virtual-wrong-account", [409], "PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account."),

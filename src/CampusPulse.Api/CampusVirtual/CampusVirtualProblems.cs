@@ -8,9 +8,13 @@ public static class CampusVirtualProblems
     public static ProblemHttpResult NotConfigured() => Problems.Of(StatusCodes.Status503ServiceUnavailable, "campus-virtual-not-configured",
         "Campus Virtual isn't available", "This server has no key to keep Campus Virtual connections with.");
 
+    public static ProblemHttpResult NotConnected() => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-not-connected",
+        "Connect Campus Virtual", "Campus Virtual isn't connected to this account (never, or it was disconnected): connect it (the launch "
+        + "flow, then PUT /me/campus-virtual).");
+
     public static ProblemHttpResult Reconnect() => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-reconnect",
-        "Connect Campus Virtual", "There is no usable Campus Virtual connection: it was never made, was removed, or Campus Virtual no "
-        + "longer accepts it (tokens expire after 12 weeks). Connect again (the launch flow, then PUT /me/campus-virtual).");
+        "Campus Virtual access expired", "Campus Virtual no longer accepts this account's connection (its access expires after 12 weeks): "
+        + "connect again (the launch flow, then PUT /me/campus-virtual).");
 
     public static ProblemHttpResult TokenInvalid() => Problems.Of(StatusCodes.Status422UnprocessableEntity, "campus-virtual-token-invalid",
         "Not a Campus Virtual token", "The token isn't one Campus Virtual accepts: run the launch flow again.");

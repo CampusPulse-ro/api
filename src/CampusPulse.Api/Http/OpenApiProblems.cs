@@ -184,7 +184,7 @@ public static class OpenApiProblems
             []);
         schemas[CampusVirtualNotAllowedProblem] = Extended(document,
             "The 409 of Campus Virtual's writes: campus-virtual-not-allowed, with why an assignment can't be edited when that is the "
-            + "reason; campus-virtual-reconnect has none.",
+            + "reason; campus-virtual-not-connected and campus-virtual-reconnect have none.",
             new Dictionary<string, IOpenApiSchema> { ["reason"] = EnumOf<CampusVirtual.CampusVirtualNotEditable>("Why the submission can't be edited now.") },
             []);
         schemas[CampusVirtualInputProblem] = new OpenApiSchema

@@ -27,6 +27,11 @@ public sealed class CampusVirtualOptions
 
     /// <summary>The largest submission request (its files and fields together). UPT's own limit is 100 MB a file.</summary>
     public long MaxSubmissionBytes { get; set; } = 105 * 1024 * 1024;
+
+    /// <summary>The most connections this process opens to Campus Virtual at once; more calls wait for one. On the Pi each
+    /// is a tunnel through the egress proxy that stage and prod share (its <c>MaxClients</c>, deploy/pi/tinyproxy.conf, is
+    /// sized for both), so one environment's uploads can't take every tunnel.</summary>
+    public int MaxConnections { get; set; } = 24;
 }
 
 /// <summary>Whether Campus Virtual can be used here: a key ring when configured (<see cref="Keys"/>), and whether it is
@@ -48,10 +53,10 @@ public static class CampusVirtualSetup
         var settings = section.Get<CampusVirtualOptions>() ?? new CampusVirtualOptions();
         if (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var baseUrl) || baseUrl.Scheme is not ("https" or "http")
             || settings.TokenLifetimeDays < 1 || settings.CallTimeoutSeconds < 1 || settings.UploadTimeoutSeconds < 1
-            || settings.MaxSubmissionBytes < 1)
+            || settings.MaxSubmissionBytes < 1 || settings.MaxConnections < 1)
         {
             throw new InvalidOperationException("CampusVirtual__BaseUrl must be an http(s) URL, and CampusVirtual__TokenLifetimeDays, "
-                + "__CallTimeoutSeconds, __UploadTimeoutSeconds and __MaxSubmissionBytes at least 1.");
+                + "__CallTimeoutSeconds, __UploadTimeoutSeconds, __MaxSubmissionBytes and __MaxConnections at least 1.");
         }
 
         CampusVirtualConfiguration configuration;
@@ -76,6 +81,10 @@ public static class CampusVirtualSetup
             client.Timeout = Timeout.InfiniteTimeSpan;
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("CampusPulse", "1.0"));
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            // UseProxy with no Proxy of its own: HttpClient.DefaultProxy (HTTPS_PROXY), as the other clients.
+            MaxConnectionsPerServer = settings.MaxConnections,
         });
         builder.Services.AddScoped<CampusVirtualConnections>();
         builder.Services.AddRequestTimeouts(options => options.AddPolicy(UploadTimeoutPolicy,

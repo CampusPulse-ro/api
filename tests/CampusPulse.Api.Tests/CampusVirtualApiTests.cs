@@ -6,7 +6,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CampusPulse.Api.CampusVirtual;
-using CampusPulse.Domain.CampusVirtual;
 using Microsoft.EntityFrameworkCore;
 
 namespace CampusPulse.Api.Tests;
@@ -152,7 +151,7 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
         var body = await response.Content.ReadAsStringAsync();
         var status = await app.Read<CampusVirtualStatus>(response);
 
-        Assert.True(status.Connected);
+        Assert.Equal((CampusVirtualConnectionStatus.Connected, true, (DateTimeOffset?)null), (status.Status, status.Connected, status.RefusedAt));
         Assert.Equal(new CampusVirtualMoodleUser(student.MoodleUserId, student.Username, "Pop Ana"), status.MoodleUser);
         Assert.Equal(status.ConnectedAt!.Value.AddDays(84), status.ExpiresAt);
         Assert.DoesNotContain(student.MoodleToken, body, StringComparison.Ordinal);
@@ -160,14 +159,17 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
         Assert.Equal((true, status.MoodleUser), (read.Connected, read.MoodleUser));
         Close(status.ExpiresAt, read.ExpiresAt);
 
-        // Only the token went to Moodle: never the private token of the launch payload.
-        Assert.Equal([student.MoodleToken], app.Moodle.Calls.Select(c => c.Token));
+        // Only the token went to Moodle (site info, then the account's own record by its id): never the private token.
+        Assert.Equal([MoodleFunctions.SiteInfo, MoodleFunctions.OwnUser], app.Moodle.Functions);
+        Assert.All(app.Moodle.Calls, c => Assert.Equal(student.MoodleToken, c.Token));
+        var lookup = app.Moodle.CallsOf(MoodleFunctions.OwnUser).Single().Fields;
+        Assert.Equal(("id", student.MoodleUserId.ToString()), (lookup["field"], lookup["values[0]"]));
 
         await using var db = factory.CreateDbContext();
         var row = await db.CampusVirtualConnections.SingleAsync(c => c.UserId == student.Id);
-        Assert.DoesNotContain(student.MoodleToken, Encoding.Latin1.GetString(row.Ciphertext), StringComparison.Ordinal);
-        Assert.Equal(student.MoodleToken, app.Keys.Unprotect(student.Id, new ProtectedToken(row.Ciphertext, row.Nonce, row.KeyVersion)));
-        Assert.Null(app.Keys.Unprotect(Guid.NewGuid(), new ProtectedToken(row.Ciphertext, row.Nonce, row.KeyVersion)));
+        Assert.DoesNotContain(student.MoodleToken, Encoding.Latin1.GetString(row.Ciphertext!), StringComparison.Ordinal);
+        Assert.Equal(student.MoodleToken, app.Keys.Unprotect(student.Id, row.Token!));
+        Assert.Null(app.Keys.Unprotect(Guid.NewGuid(), row.Token!));
         Assert.DoesNotContain(app.Logs.Entries, e => e.Message.Contains(student.MoodleToken, StringComparison.Ordinal));
     }
 
@@ -209,6 +211,12 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
         app.Moodle.Tokens[other] = (4242, "ion.popescu", "Popescu Ion");
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-wrong-account"), await AccountsApp.Problem(await app.Connect(student, other)));
 
+        // Same username as the student's address, but Moodle's record has another email: the email decides.
+        var lookalike = CampusVirtualApp.NewMoodleToken();
+        app.Moodle.Tokens[lookalike] = (4343, student.Username, "Pop Ana");
+        app.Moodle.Emails[4343] = $"{student.Username}@upt.ro";
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-wrong-account"), await AccountsApp.Problem(await app.Connect(student, lookalike)));
+
         // Not a token, or one Moodle refuses.
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "campus-virtual-token-invalid"), await AccountsApp.Problem(await app.Connect(student, "hello")));
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "campus-virtual-token-invalid"),
@@ -216,11 +224,34 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
 
         await using var db = factory.CreateDbContext();
         Assert.False(await db.CampusVirtualConnections.AnyAsync(c => c.UserId == student.Id || c.UserId == noUpt.Id));
-        Assert.False((await app.Read<CampusVirtualStatus>(await app.Get(student, "/me/campus-virtual"))).Connected);
+        Assert.Equal(CampusVirtualConnectionStatus.NotConnected,
+            (await app.Read<CampusVirtualStatus>(await app.Get(student, "/me/campus-virtual"))).Status);
     }
 
     [PostgresFact]
-    public async Task A_token_Moodle_refuses_is_forgotten_and_the_student_is_asked_to_reconnect()
+    public async Task The_UPT_account_matches_by_its_exact_email_and_by_username_only_without_one()
+    {
+        using var app = new CampusVirtualApp(factory);
+
+        // Moodle's record has the UPT address (any case) while the username is something else: connected.
+        var byEmail = await app.UptStudent();
+        app.Moodle.Tokens[byEmail.MoodleToken] = (byEmail.MoodleUserId, "u" + byEmail.MoodleUserId, "Pop Ana");
+        app.Moodle.Emails[byEmail.MoodleUserId] = $"{byEmail.Username.ToUpperInvariant()}@Student.UPT.ro";
+        Assert.Equal(HttpStatusCode.OK, (await app.Connect(byEmail, byEmail.MoodleToken)).StatusCode);
+
+        // No email from Moodle: the username rule (the UPT address's local part).
+        var byUsername = await app.UptStudent();
+        app.Moodle.Emails[byUsername.MoodleUserId] = null;
+        Assert.Equal(HttpStatusCode.OK, (await app.Connect(byUsername, byUsername.MoodleToken)).StatusCode);
+
+        var neither = await app.UptStudent();
+        app.Moodle.Tokens[neither.MoodleToken] = (neither.MoodleUserId, "someone.else", "Else Some");
+        app.Moodle.Emails[neither.MoodleUserId] = null;
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-wrong-account"), await AccountsApp.Problem(await app.Connect(neither, neither.MoodleToken)));
+    }
+
+    [PostgresFact]
+    public async Task A_token_Moodle_refuses_is_dropped_and_the_refusal_remembered_until_the_student_connects_again()
     {
         using var app = new CampusVirtualApp(factory);
         var student = await app.ConnectedStudent();
@@ -228,12 +259,51 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
 
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-reconnect"), await AccountsApp.Problem(await app.Get(student, "/me/campus-virtual/deadlines")));
 
-        await using var db = factory.CreateDbContext();
-        Assert.False(await db.CampusVirtualConnections.AnyAsync(c => c.UserId == student.Id));
+        // The token is gone; the row says it was refused, and whose access it was.
+        await using (var db = factory.CreateDbContext())
+        {
+            var row = await db.CampusVirtualConnections.AsNoTracking().SingleAsync(c => c.UserId == student.Id);
+            Assert.Null(row.Ciphertext);
+            Assert.Null(row.Nonce);
+            Assert.Null(row.KeyVersion);
+            Assert.NotNull(row.RefusedAt);
+        }
+
         var calls = app.Moodle.Calls.Count;
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-reconnect"), await AccountsApp.Problem(await app.Get(student, "/me/campus-virtual/assignments")));
         Assert.Equal(calls, app.Moodle.Calls.Count); // nothing left to send
-        Assert.False((await app.Read<CampusVirtualStatus>(await app.Get(student, "/me/campus-virtual"))).Connected);
+        var status = await app.Read<CampusVirtualStatus>(await app.Get(student, "/me/campus-virtual"));
+        Assert.Equal((CampusVirtualConnectionStatus.Reconnect, false, student.Username), (status.Status, status.Connected, status.MoodleUser!.Username));
+        Assert.NotNull(status.RefusedAt);
+        Assert.Null(status.ConnectedAt);
+        Assert.Null(status.ExpiresAt);
+
+        // Connecting again (a new token, as Moodle makes once the old one expired) clears it.
+        var renewed = CampusVirtualApp.NewMoodleToken();
+        app.Moodle.Tokens[renewed] = (student.MoodleUserId, student.Username, "Pop Ana");
+        var again = await app.Read<CampusVirtualStatus>(await app.Connect(student, renewed));
+        Assert.Equal((CampusVirtualConnectionStatus.Connected, (DateTimeOffset?)null), (again.Status, again.RefusedAt));
+        Assert.Equal(HttpStatusCode.OK, (await app.Get(student, "/me/campus-virtual/deadlines")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Never_connected_and_disconnected_are_not_connected_not_reconnect()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var never = await app.UptStudent();
+
+        var status = await app.Read<CampusVirtualStatus>(await app.Get(never, "/me/campus-virtual"));
+        Assert.Equal(new CampusVirtualStatus(CampusVirtualConnectionStatus.NotConnected, false, null, null, null, null), status);
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-not-connected"), await AccountsApp.Problem(await app.Get(never, "/me/campus-virtual/deadlines")));
+
+        // Refused, then disconnected by the student: not connected, the refusal forgotten too.
+        var student = await app.ConnectedStudent();
+        app.Moodle.Tokens.Remove(student.MoodleToken);
+        await app.Get(student, "/me/campus-virtual/deadlines");
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Accounts.Send(HttpMethod.Delete, "/me/campus-virtual", bearer: student.AccessToken)).StatusCode);
+        Assert.Equal(CampusVirtualConnectionStatus.NotConnected, (await app.Read<CampusVirtualStatus>(await app.Get(student, "/me/campus-virtual"))).Status);
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-not-connected"), await AccountsApp.Problem(await app.Get(student, "/me/campus-virtual/deadlines")));
+        Assert.Contains("\"status\":\"notConnected\"", await (await app.Get(student, "/me/campus-virtual")).Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [PostgresFact]
@@ -258,8 +328,8 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-reconnect"), await AccountsApp.Problem(await app.Get(thief, "/me/campus-virtual/deadlines")));
         Assert.Equal(calls, app.Moodle.Calls.Count);
         await using var check = factory.CreateDbContext();
-        Assert.False(await check.CampusVirtualConnections.AnyAsync(c => c.UserId == thief.Id)); // forgotten
-        Assert.True(await check.CampusVirtualConnections.AnyAsync(c => c.UserId == victim.Id));
+        Assert.Null((await check.CampusVirtualConnections.AsNoTracking().SingleAsync(c => c.UserId == thief.Id)).Ciphertext); // dropped
+        Assert.NotNull((await check.CampusVirtualConnections.AsNoTracking().SingleAsync(c => c.UserId == victim.Id)).Ciphertext);
     }
 
     [PostgresFact]
@@ -415,9 +485,11 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
         // Parts that don't follow the contract.
         Assert.Equal((HttpStatusCode.BadRequest, "invalid-request"),
             await AccountsApp.Problem(await app.Save(student, Course, 5, files: [("x.pdf", pdf)], declared: """[{"name":"x.pdf","bytes":15},{"name":"y.pdf","bytes":1}]""")));
-        // Not multipart at all: routing refuses it, as it does a JSON endpoint's wrong content type.
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await app.Accounts.Send(HttpMethod.Put,
-            $"/me/campus-virtual/courses/{Course}/assignments/5/submission", new { text = "json" }, student.AccessToken)).StatusCode);
+        // Not multipart at all: a ProblemDetails, before Moodle is asked anything.
+        var before = app.Moodle.Calls.Count;
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid-request"), await AccountsApp.Problem(await app.Accounts.Send(HttpMethod.Put,
+            $"/me/campus-virtual/courses/{Course}/assignments/5/submission", new { text = "json" }, student.AccessToken)));
+        Assert.Equal(before, app.Moodle.Calls.Count);
     }
 
     [PostgresFact]
@@ -493,7 +565,8 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
 
         var disconnecting = await app.ConnectedStudent();
         Assert.Equal(HttpStatusCode.NoContent, (await app.Accounts.Send(HttpMethod.Delete, "/me/campus-virtual", bearer: disconnecting.AccessToken)).StatusCode);
-        Assert.False((await app.Read<CampusVirtualStatus>(await app.Get(disconnecting, "/me/campus-virtual"))).Connected);
+        Assert.Equal(CampusVirtualConnectionStatus.NotConnected,
+            (await app.Read<CampusVirtualStatus>(await app.Get(disconnecting, "/me/campus-virtual"))).Status);
 
         await using var check = factory.CreateDbContext();
         Assert.False(await check.CampusVirtualConnections.AnyAsync(c => c.UserId == unlinking.Id || c.UserId == deleting.Id || c.UserId == disconnecting.Id));

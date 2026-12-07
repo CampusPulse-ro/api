@@ -13,8 +13,8 @@ using Microsoft.OpenApi;
 namespace CampusPulse.Api.CampusVirtual;
 
 /// <summary>
-/// The body of <c>PUT /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/submission</c>, a
-/// <c>multipart/form-data</c> read in this order (documentation only: the endpoint streams it, <see cref="SubmissionForm"/>):
+/// The body of <c>PUT /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/submission</c> in the contract: a
+/// <c>multipart/form-data</c> read in this order (the endpoint streams it, <see cref="SubmissionForm"/>):
 /// <list type="bullet">
 /// <item><c>text</c> (optional): the new online text, plain text, one paragraph per line. Absent: the text stays as it
 /// is.</item>
@@ -22,31 +22,55 @@ namespace CampusPulse.Api.CampusVirtual;
 /// needed to save an assignment without drafts that has one (a save there submits).</item>
 /// <item><c>files</c> (optional): a JSON array <c>[{ "name": "report.pdf", "bytes": 12345 }]</c>, the files that will
 /// replace ALL submitted files (<c>[]</c> removes them). Absent: the files stay as they are.</item>
-/// <item><c>file</c>: one part per entry of <c>files</c>, in the same order, after the fields above, each with that
-/// entry's name as its filename and exactly its bytes.</item>
+/// <item><c>file</c>: one part per entry of <c>files</c>, in the same order, after the fields above, each exactly that
+/// entry's bytes.</item>
 /// </list>
+/// The endpoint declares no body type of its own (<c>Accepts</c> would make routing answer any other content type with
+/// a bare 415): the handler checks the content type and answers 400 <c>invalid-request</c>, and this describes the body.
 /// </summary>
 public sealed class SaveSubmissionForm
 {
-    public string? Text { get; set; }
+    public const string Schema = nameof(SaveSubmissionForm);
+    private const string Multipart = "multipart/form-data";
 
-    public bool? AcceptStatement { get; set; }
+    /// <summary>Marks the endpoint whose body is this form.</summary>
+    public static readonly SaveSubmissionForm Metadata = new();
 
-    public string? Files { get; set; }
-
-    public IReadOnlyList<string>? File { get; set; }
-
-    /// <summary>Describes the form in the contract: the fields, their order, and the file parts as binary.</summary>
-    public static OpenApiOptions AddSubmissionFormSchema(OpenApiOptions options) => options.AddDocumentTransformer((document, _, _) =>
+    private SaveSubmissionForm()
     {
-        if (document.Components?.Schemas is { } schemas && schemas.ContainsKey(nameof(SaveSubmissionForm)))
+    }
+
+    /// <summary>Puts the form in the contract: the request body of the marked endpoint (before the problem transformers,
+    /// which add the 400 and 413 of any operation with a body), and its schema.</summary>
+    public static OpenApiOptions AddSubmissionFormSchema(OpenApiOptions options)
+    {
+        options.AddOperationTransformer((operation, context, _) =>
         {
+            if (context.Description.ActionDescriptor.EndpointMetadata.Contains(Metadata))
+            {
+                operation.RequestBody = new OpenApiRequestBody
+                {
+                    Required = true,
+                    Content = new Dictionary<string, OpenApiMediaType>
+                    {
+                        [Multipart] = new() { Schema = new OpenApiSchemaReference(Schema, context.Document) },
+                    },
+                };
+            }
+
+            return Task.CompletedTask;
+        });
+        return options.AddDocumentTransformer((document, _, _) =>
+        {
+            document.Components ??= new OpenApiComponents();
+            document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
             static OpenApiSchema Field(JsonSchemaType type, string description) => new() { Type = type, Description = description };
-            schemas[nameof(SaveSubmissionForm)] = new OpenApiSchema
+            document.Components.Schemas[Schema] = new OpenApiSchema
             {
                 Type = JsonSchemaType.Object,
                 Description = "A submission save, multipart/form-data: the fields (any of them), then one file part per entry of files, in "
-                    + "its order. Everything is checked against the assignment before anything is written: 400 campus-virtual-invalid-input.",
+                    + "its order. Everything is checked against the assignment before anything is written: 400 campus-virtual-invalid-input. "
+                    + "Any other content type: 400 invalid-request.",
                 Properties = new Dictionary<string, IOpenApiSchema>
                 {
                     ["text"] = Field(JsonSchemaType.String, "The new online text, plain text, one paragraph per line. Absent: the text stays."),
@@ -63,10 +87,9 @@ public sealed class SaveSubmissionForm
                     },
                 },
             };
-        }
-
-        return Task.CompletedTask;
-    });
+            return Task.CompletedTask;
+        });
+    }
 }
 
 /// <summary>

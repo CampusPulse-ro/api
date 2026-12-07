@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using CampusPulse.Api.CampusVirtual;
 using CampusPulse.Domain.CampusVirtual;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -123,8 +124,20 @@ public sealed class CampusVirtualTokenTests
     [InlineData("a1b2c3d4e5f60718293a4b5c6d7e8f90")]
     public void A_malformed_payload_is_not_a_token(string decoded) => Assert.Null(CampusVirtualToken.Parse(Payload(decoded)));
 
+    /// <summary>Exactly by email when Moodle gives the account's own (case-insensitive), whatever the username.</summary>
     [Theory]
-    [InlineData("ana.pop", "ana.pop@student.upt.ro", true)] // cv.upt.ro: the local part of the UPT address
+    [InlineData("ana.pop", "Ana.Pop@Student.UPT.ro", "ana.pop@student.upt.ro", true)]
+    [InlineData("x123", "ana.pop@student.upt.ro", "ana.pop@student.upt.ro", true)] // the username doesn't matter then
+    [InlineData("ana.pop", "ana.pop@example.invalid", "ana.pop@example.invalid", true)]
+    [InlineData("ana.pop", "ana.popa@student.upt.ro", "ana.pop@student.upt.ro", false)] // the username matches, the email doesn't
+    [InlineData("ana.pop", "ana.pop@upt.ro", "ana.pop@student.upt.ro", false)]
+    [InlineData("ana.pop", "ana.pop@student.upt.ro", null, false)]
+    public void By_email_when_moodle_gives_one(string username, string moodleEmail, string? uptEmail, bool matches) =>
+        Assert.Equal(matches, CampusVirtualToken.IsUptAccount(username, moodleEmail, uptEmail));
+
+    /// <summary>Without an email from Moodle: the username is the UPT address's local part (cv.upt.ro), or the address.</summary>
+    [Theory]
+    [InlineData("ana.pop", "ana.pop@student.upt.ro", true)]
     [InlineData("Ana.Pop", "ana.pop@student.upt.ro", true)]
     [InlineData("ana.pop@student.upt.ro", "ana.pop@student.upt.ro", true)]
     [InlineData("ion.popescu", "ion.popescu@upt.ro", true)]
@@ -134,8 +147,11 @@ public sealed class CampusVirtualTokenTests
     [InlineData("ana.pop", "ana.pop@student.upt.ro.example.com", false)]
     [InlineData("", "ana.pop@student.upt.ro", false)]
     [InlineData("ana.pop", null, false)]
-    public void The_moodle_account_must_be_the_linked_UPT_account(string username, string? email, bool matches) =>
-        Assert.Equal(matches, CampusVirtualToken.IsUptAccount(username, email));
+    public void By_username_only_when_moodle_gives_no_email(string username, string? uptEmail, bool matches)
+    {
+        Assert.Equal(matches, CampusVirtualToken.IsUptAccount(username, null, uptEmail));
+        Assert.Equal(matches, CampusVirtualToken.IsUptAccount(username, " ", uptEmail));
+    }
 }
 
 /// <summary>The Moodle client: only the allow-listed functions go out, Moodle's answers are checked, and each call is
@@ -158,7 +174,7 @@ public sealed class MoodleClientTests
     [Theory]
     [InlineData("tool_mobile_call_external_functions")]
     [InlineData("tool_mobile_get_autologin_key")]
-    [InlineData("core_user_get_users_by_field")]
+    [InlineData("core_user_get_course_user_profiles")]
     [InlineData("core_user_update_users")]
     [InlineData("mod_assign_view_assign")]
     [InlineData("mod_quiz_start_attempt")]
@@ -185,6 +201,33 @@ public sealed class MoodleClientTests
             client.ReadAsync(Session, MoodleFunctions.SiteInfo, new MoodleParams().Add("wsfunction", "core_user_update_users"), CancellationToken.None));
 
         Assert.Empty(moodle.Calls);
+    }
+
+    /// <summary>core_user_get_users_by_field reads the token's own record only: field=id, one id. Any other lookup (by
+    /// email, username, several users) never goes out.</summary>
+    [Fact]
+    public async Task The_user_lookup_goes_out_only_for_one_id()
+    {
+        var (client, moodle, _) = Make();
+
+        foreach (var parameters in new[]
+                 {
+                     new MoodleParams().Add("field", "email").Add("values[0]", "ana.pop@student.upt.ro"),
+                     new MoodleParams().Add("field", "username").Add("values[0]", "ana.pop"),
+                     new MoodleParams().Add("field", "id").AddList("values", [3301, 3302]),
+                     new MoodleParams().Add("field", "id").Add("values[0]", "-1"),
+                     new MoodleParams(),
+                 })
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                client.ReadAsync(Session, MoodleFunctions.OwnUser, parameters, CancellationToken.None));
+        }
+
+        Assert.Empty(moodle.Calls);
+        Assert.Equal("ana.pop@student.upt.ro", await client.ReadOwnEmailAsync(Session, 3301, CancellationToken.None));
+        moodle.Emails[3301] = null;
+        Assert.Null(await client.ReadOwnEmailAsync(Session, 3301, CancellationToken.None));
+        Assert.Null(await client.ReadOwnEmailAsync(Session, 9999, CancellationToken.None)); // not its own: nothing comes back
     }
 
     [Fact]
@@ -457,9 +500,44 @@ public sealed class CampusVirtualRulesTests
     {
         var keys = CampusVirtualKeyRing.Ephemeral();
         var user = Guid.NewGuid();
-        var row = new CampusVirtualConnection(user, keys.Protect(user, "0123456789abcdef0123456789abcdef"), new MoodleAccount(5, "ana", "Ana"), null, Now);
-        Assert.Equal("0123456789abcdef0123456789abcdef", keys.Unprotect(user, new ProtectedToken(row.Ciphertext, row.Nonce, row.KeyVersion)));
+        var row = new CampusVirtualConnection(user, keys.Protect(user, "0123456789abcdef0123456789abcdef"), new MoodleAccount(5, "ana", "Ana"),
+            Now.AddDays(84), Now);
+        Assert.Equal("0123456789abcdef0123456789abcdef", keys.Unprotect(user, row.Token!));
         Assert.False(row.Used(Now.AddMinutes(1)));
         Assert.True(row.Used(Now.AddMinutes(6)));
+
+        // Refused: nothing of the token is left, the account it was stays; a new token clears the refusal.
+        row.Refused(Now.AddDays(2));
+        Assert.Null(row.Ciphertext);
+        Assert.Null(row.Nonce);
+        Assert.Null(row.KeyVersion);
+        Assert.Null(row.ExpiresAt);
+        Assert.Null(row.Token);
+        Assert.Equal((Now.AddDays(2), "ana"), (row.RefusedAt!.Value, row.MoodleUsername));
+        row.NewToken(keys.Protect(user, "fedcba9876543210fedcba9876543210"), new MoodleAccount(5, "ana", "Ana"), Now.AddDays(87), Now.AddDays(3));
+        Assert.Null(row.RefusedAt);
+        Assert.Equal(Now.AddDays(3), row.ConnectedAt);
+    }
+}
+
+/// <summary>How the app sets the Moodle client up, without a database.</summary>
+public sealed class CampusVirtualSetupTests
+{
+    /// <summary>The default proxy (<c>UseProxy</c> on, no <c>Proxy</c> of its own: on the Pi, <c>HTTPS_PROXY</c>), and at
+    /// most <c>CampusVirtual:MaxConnections</c> connections to Campus Virtual, so one environment's uploads can't take
+    /// every tunnel of the egress proxy stage and prod share.</summary>
+    [Fact]
+    public void The_Moodle_client_keeps_the_default_proxy_and_caps_its_connections()
+    {
+        using var app = new CampusPulseAppFactory();
+
+        var handler = app.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(nameof(MoodleClient));
+        while (handler is DelegatingHandler delegating)
+        {
+            handler = delegating.InnerHandler!;
+        }
+
+        var sockets = Assert.IsType<SocketsHttpHandler>(handler);
+        Assert.Equal((true, (System.Net.IWebProxy?)null, 24), (sockets.UseProxy, sockets.Proxy, sockets.MaxConnectionsPerServer));
     }
 }
