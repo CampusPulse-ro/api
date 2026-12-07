@@ -15606,6 +15606,7 @@
       "ChatEmailSource": {
         "enum": [
           "campusVirtual",
+          "staffPage",
           "courseText",
           null
         ]
@@ -15737,7 +15738,8 @@
           "email",
           "emailSource",
           "courses",
-          "conversationId"
+          "conversationId",
+          "staffPages"
         ],
         "type": "object",
         "properties": {
@@ -15771,6 +15773,12 @@
               "null",
               "string"
             ]
+          },
+          "staffPages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatStaffPage"
+            }
           }
         }
       },
@@ -15809,6 +15817,21 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ChatStaffPage": {
+        "required": [
+          "name",
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
           }
         }
       },

@@ -27,5 +27,6 @@ public static class TestLimits
         builder.UseSetting("CampusVirtual:MaxCallsPerSecond", "10000");
         // The Campus Virtual poller is driven by its own tests (CampusVirtualPolling), never in the background.
         builder.UseSetting("CampusVirtual:Poller:Enabled", "false");
+        builder.UseSetting("CampusVirtual:StaffDirectory:Enabled", "false");
     }
 }

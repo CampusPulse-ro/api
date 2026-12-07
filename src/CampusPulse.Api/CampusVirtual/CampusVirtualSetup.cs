@@ -117,6 +117,19 @@ public static class CampusVirtualSetup
             .ValidateOnStart();
         builder.Services.AddSingleton<CampusVirtualPoller>();
         builder.Services.AddHostedService(provider => provider.GetRequiredService<CampusVirtualPoller>());
+        builder.Services.AddOptions<StaffDirectoryOptions>().Bind(builder.Configuration.GetSection(StaffDirectoryOptions.Section))
+            .Validate(o => o.RefreshDays >= 1 && o.PageDelaySeconds >= 0 && o.MinEntries >= 1,
+                "CampusVirtual:StaffDirectory:RefreshDays and MinEntries must be at least 1, PageDelaySeconds at least 0.")
+            .ValidateOnStart();
+        builder.Services.AddHttpClient<StaffPageClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("CampusPulse", "1.0"));
+            client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("(staff directory; +https://github.com/CampusPulse-ro/api)"));
+        });
+        builder.Services.AddScoped<StaffDirectory>();
+        builder.Services.AddSingleton<StaffDirectoryRefresher>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<StaffDirectoryRefresher>());
         builder.Services.AddRequestTimeouts(options => options.AddPolicy(UploadTimeoutPolicy,
             Http.RequestLimits.TimeoutPolicy(TimeSpan.FromSeconds(settings.UploadTimeoutSeconds))));
         return configuration;

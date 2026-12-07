@@ -32,6 +32,18 @@ public static class SubmissionComments
 
     private static string Key(string name, string prefix) => prefix.Length == 0 ? name : name + "]";
 
+    /// <summary>The submission the comments hang on. On an assignment the student never opened, Moodle's first
+    /// <c>mod_assign_get_submission_status</c> answers without a submission and makes it meanwhile: the second has it
+    /// (measured on the lab, 2026-12-08), so it is read again once.</summary>
+    internal static async Task<SubmissionState> SubmissionAsync(MoodleClient moodle, OpenConnection open, long assignmentId,
+        CancellationToken cancellationToken)
+    {
+        var submission = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken);
+        return submission.SubmissionId is null
+            ? await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken)
+            : submission;
+    }
+
     /// <summary>Every comment (Moodle pages them by 15), oldest first.</summary>
     public static async Task<CampusVirtualComments> ReadAsync(MoodleClient moodle, CampusVirtualFiles files, OpenConnection open,
         CampusVirtualAssignment rules, SubmissionState submission, CancellationToken cancellationToken)
@@ -78,7 +90,7 @@ public static class SubmissionComments
                 return CampusVirtualEndpoints.NoAssignment();
             }
 
-            var submission = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken);
+            var submission = await SubmissionAsync(moodle, open, assignmentId, cancellationToken);
             return TypedResults.Ok(await ReadAsync(moodle, files, open, rules, submission, cancellationToken));
         }, cancellationToken);
 
@@ -96,7 +108,7 @@ public static class SubmissionComments
                 return CampusVirtualEndpoints.NoAssignment();
             }
 
-            var submission = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken);
+            var submission = await SubmissionAsync(moodle, open, assignmentId, cancellationToken);
             var before = await ReadAsync(moodle, files, open, rules, submission, cancellationToken);
             if (!before.Available || !before.CanPost)
             {
@@ -134,7 +146,7 @@ public static class SubmissionComments
                 return CampusVirtualEndpoints.NoAssignment();
             }
 
-            var submission = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken);
+            var submission = await SubmissionAsync(moodle, open, assignmentId, cancellationToken);
             var before = await ReadAsync(moodle, files, open, rules, submission, cancellationToken);
             if (before.Comments.FirstOrDefault(c => c.Id == commentId) is not { } comment)
             {

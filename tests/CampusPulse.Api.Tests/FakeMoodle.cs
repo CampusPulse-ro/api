@@ -56,12 +56,21 @@ public sealed class FakeMoodle : HttpMessageHandler
     /// <summary>Assignment id → the student's submission: status, online text (HTML), files.</summary>
     public Dictionary<long, Submission> Submissions { get; } = [];
 
+    /// <summary>Assignments the student never opened: the first status read answers without a submission.</summary>
+    public HashSet<long> NeverOpened { get; } = [];
+
     /// <summary>Draft area id → the files uploaded into it.</summary>
     public Dictionary<long, List<UploadedFile>> Drafts { get; } = [];
 
     /// <summary>Expo's push API, which the app's clients reach through this handler too (every message accepted by
     /// default).</summary>
     public StubPushHandler Expo { get; } = new();
+
+    /// <summary>UPT's staff pages (cs.upt.ro, www.aut.upt.ro) by absolute URL: their HTML, or a status of their own.</summary>
+    public Dictionary<string, (HttpStatusCode Status, string Html)> WebPages { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The staff page addresses asked for, in order.</summary>
+    public List<string> WebPagesAsked { get; } = [];
 
     private long _nextItemId = 600000000;
 
@@ -100,6 +109,18 @@ public sealed class FakeMoodle : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (request.RequestUri!.Host is "cs.upt.ro" or "www.aut.upt.ro")
+        {
+            lock (WebPagesAsked)
+            {
+                WebPagesAsked.Add(request.RequestUri.AbsoluteUri);
+            }
+
+            return WebPages.TryGetValue(request.RequestUri.AbsoluteUri, out var page)
+                ? new HttpResponseMessage(page.Status) { Content = new StringContent(page.Html, System.Text.Encoding.UTF8, "text/html") }
+                : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("<html>Not found</html>", System.Text.Encoding.UTF8, "text/html") };
+        }
+
         if (request.RequestUri!.Host == "exp.host")
         {
             using var expo = new HttpMessageInvoker(Expo, disposeHandler: false);
@@ -409,6 +430,31 @@ public sealed class FakeMoodle : HttpMessageHandler
 
     private HttpResponseMessage SubmissionStatus(long assignmentId)
     {
+        if (NeverOpened.Remove(assignmentId))
+        {
+            // As Moodle answers the first read of an assignment the student never opened: no submission yet (it makes one
+            // meanwhile, which the next read shows).
+            return Json(new JsonObject
+            {
+                ["lastattempt"] = new JsonObject
+                {
+                    ["submissiongroupmemberswhoneedtosubmit"] = new JsonArray(),
+                    ["submissionsenabled"] = true,
+                    ["locked"] = false,
+                    ["graded"] = false,
+                    ["canedit"] = true,
+                    ["caneditowner"] = true,
+                    ["cansubmit"] = false,
+                    ["extensionduedate"] = null,
+                    ["timelimit"] = 0,
+                    ["blindmarking"] = false,
+                    ["gradingstatus"] = "notgraded",
+                    ["usergroups"] = new JsonArray(),
+                },
+                ["warnings"] = new JsonArray(),
+            });
+        }
+
         var s = Submissions.TryGetValue(assignmentId, out var found) ? found : Submissions[assignmentId] = new Submission();
         return Json(new JsonObject
         {

@@ -72,6 +72,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<CampusVirtualPollState> CampusVirtualPollStates => Set<CampusVirtualPollState>();
 
+    public DbSet<StaffDirectoryEntry> StaffDirectory => Set<StaffDirectoryEntry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>(user =>
@@ -214,6 +216,21 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             state.ToTable("campus_virtual_poll_states");
             state.HasKey(s => s.UserId);
             state.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // UPT departments' public staff pages (no student's data): read weekly, a source's rows replaced at each refresh.
+        modelBuilder.Entity<StaffDirectoryEntry>(entry =>
+        {
+            entry.ToTable("staff_directory");
+            entry.HasKey(e => e.Id);
+            entry.Property(e => e.Id).ValueGeneratedNever();
+            entry.Property(e => e.Source).HasMaxLength(StaffDirectoryEntry.SourceMaxLength).IsRequired();
+            entry.Property(e => e.Name).HasMaxLength(StaffDirectoryEntry.NameMaxLength).IsRequired();
+            entry.Property(e => e.NameKey).HasMaxLength(StaffDirectoryEntry.NameMaxLength).IsRequired();
+            entry.Property(e => e.Email).HasMaxLength(StaffDirectoryEntry.EmailMaxLength).IsRequired();
+            entry.Property(e => e.PageUrl).HasMaxLength(StaffDirectoryEntry.PageUrlMaxLength).IsRequired();
+            entry.HasIndex(e => e.NameKey);
+            entry.HasIndex(e => e.Source);
         });
     }
 
