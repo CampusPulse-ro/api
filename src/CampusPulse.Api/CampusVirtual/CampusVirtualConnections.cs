@@ -60,7 +60,7 @@ public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, Ca
                 cancellationToken);
         }
 
-        return (new OpenConnection(new MoodleSession(userId, token), row), CampusVirtualConnectionStatus.Connected);
+        return (new OpenConnection(new MoodleSession(userId, token, row.MoodleUserId), row), CampusVirtualConnectionStatus.Connected);
     }
 
     /// <summary>The stored row and where it stands, without calling Campus Virtual: a token that can't be decrypted here is

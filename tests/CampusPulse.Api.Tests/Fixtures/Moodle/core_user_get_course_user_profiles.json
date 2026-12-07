@@ -1,0 +1,143 @@
+{
+  "function": "core_user_get_course_user_profiles",
+  "calls": [
+    {
+      "label": null,
+      "as": "student1",
+      "note": null,
+      "request": {
+        "userlist": [
+          {
+            "userid": 5,
+            "courseid": 3
+          },
+          {
+            "userid": 6,
+            "courseid": 3
+          }
+        ]
+      },
+      "response": [
+        {
+          "id": 6,
+          "firstname": "Radu",
+          "lastname": "Asistentescu",
+          "fullname": "Radu Asistentescu",
+          "initials": "RA",
+          "email": "ta1@example.invalid",
+          "firstaccess": 0,
+          "lastaccess": 0,
+          "suspended": false,
+          "timezone": "Europe/Bucharest",
+          "description": "<p>Teaching assistant for the labs (fictional).</p>",
+          "descriptionformat": 1,
+          "profileimageurlsmall": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f2",
+          "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+          "groups": [
+            {
+              "id": 1,
+              "name": "CTIEN4.1",
+              "description": "<div class=\"text_to_html\">Test lab group CTIEN4.1</div>",
+              "descriptionformat": 0
+            },
+            {
+              "id": 2,
+              "name": "CTIEN4.2",
+              "description": "<div class=\"text_to_html\">Test lab group CTIEN4.2</div>",
+              "descriptionformat": 0
+            }
+          ],
+          "roles": [
+            {
+              "roleid": 4,
+              "name": "",
+              "shortname": "teacher",
+              "sortorder": 0
+            }
+          ],
+          "enrolledcourses": [
+            {
+              "id": 5,
+              "fullname": "Human-computer interaction",
+              "shortname": "S2-L-AC-CTIEN4-HCI"
+            },
+            {
+              "id": 4,
+              "fullname": "Software testing and quality",
+              "shortname": "S1-L-AC-CTIEN4-O-STQ"
+            },
+            {
+              "id": 3,
+              "fullname": "Distributed systems and algorithms",
+              "shortname": "S1-L-AC-CTIEN4-DSA"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "firstname": "Teodora",
+          "lastname": "Testescu",
+          "fullname": "Teodora Testescu",
+          "initials": "TT",
+          "email": "teacher1@example.invalid",
+          "firstaccess": 0,
+          "lastaccess": 0,
+          "suspended": false,
+          "timezone": "Europe/Bucharest",
+          "description": "<p>Lecturer (fictional). Office hours: Tuesday 12:00-14:00, room T0.0.</p>",
+          "descriptionformat": 1,
+          "profileimageurlsmall": "http://localhost:8095/pluginfile.php/58/user/icon/boost/f2?rev=6064",
+          "profileimageurl": "http://localhost:8095/pluginfile.php/58/user/icon/boost/f1?rev=6064",
+          "groups": [
+            {
+              "id": 1,
+              "name": "CTIEN4.1",
+              "description": "<div class=\"text_to_html\">Test lab group CTIEN4.1</div>",
+              "descriptionformat": 0
+            }
+          ],
+          "roles": [
+            {
+              "roleid": 3,
+              "name": "",
+              "shortname": "editingteacher",
+              "sortorder": 0
+            }
+          ],
+          "enrolledcourses": [
+            {
+              "id": 2,
+              "fullname": "CampusPulse test course",
+              "shortname": "CPTEST"
+            },
+            {
+              "id": 6,
+              "fullname": "Programarea calculatoarelor",
+              "shortname": "S1-L-AC-CTIEN1-PC"
+            },
+            {
+              "id": 7,
+              "fullname": "Web programming",
+              "shortname": "S2-L-AC-CTIEN3-WP"
+            },
+            {
+              "id": 5,
+              "fullname": "Human-computer interaction",
+              "shortname": "S2-L-AC-CTIEN4-HCI"
+            },
+            {
+              "id": 4,
+              "fullname": "Software testing and quality",
+              "shortname": "S1-L-AC-CTIEN4-O-STQ"
+            },
+            {
+              "id": 3,
+              "fullname": "Distributed systems and algorithms",
+              "shortname": "S1-L-AC-CTIEN4-DSA"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

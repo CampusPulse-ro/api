@@ -113,6 +113,35 @@ public static partial class MoodleFunctions
     /// <see cref="MoodleClient"/> refuses any other component or area.</summary>
     public const string Comments = "core_comment_get_comments";
 
+    /// <summary>The student's conversations, a page at a time (last message, unread, starred, muted, members).</summary>
+    public const string Conversations = "core_message_get_conversations";
+
+    /// <summary>One conversation's header (members with their messaging state, starred, muted, can send).</summary>
+    public const string Conversation = "core_message_get_conversation";
+
+    /// <summary>A conversation's messages, newest first, a page at a time.</summary>
+    public const string ConversationMessages = "core_message_get_conversation_messages";
+
+    /// <summary>The private conversation with one person, if there is one (a person's card links to it).</summary>
+    public const string ConversationBetweenUsers = "core_message_get_conversation_between_users";
+
+    /// <summary>Unread conversations by kind (the Messages badge).</summary>
+    public const string UnreadConversationCounts = "core_message_get_unread_conversation_counts";
+
+    /// <summary>People who share a course with the student, by name (the new-message picker). Site-wide messaging is off
+    /// at UPT, so nobody else comes back.</summary>
+    public const string SearchUsers = "core_message_message_search_users";
+
+    /// <summary>The student's contacts.</summary>
+    public const string Contacts = "core_message_get_user_contacts";
+
+    /// <summary>Contact requests the student received.</summary>
+    public const string ContactRequests = "core_message_get_contact_requests";
+
+    /// <summary>A person's profile in courses the student shares with them (roles, groups, the email when its owner shows
+    /// it to course participants).</summary>
+    public const string CourseUserProfiles = "core_user_get_course_user_profiles";
+
     public const string UpdateCompletionManually = "core_completion_update_activity_completion_status_manually";
     public const string SaveSubmission = "mod_assign_save_submission";
     public const string SubmitForGrading = "mod_assign_submit_for_grading";
@@ -149,6 +178,70 @@ public static partial class MoodleFunctions
     /// <summary>Deletes the student's own comment, when <see cref="Comments"/> marks it deletable.</summary>
     public const string DeleteComments = "core_comment_delete_comments";
 
+    /// <summary>The first message to a person (it creates the private conversation), when Moodle says the student may
+    /// message them. Sent without a confirmation dialog (Sebastian's chat decision); text only, at most 4096 bytes.</summary>
+    public const string SendFirstMessage = "core_message_send_instant_messages";
+
+    /// <summary>A message in a conversation the student may write in (<c>cansendmessagetoconversation</c>).</summary>
+    public const string SendMessage = "core_message_send_messages_to_conversation";
+
+    /// <summary>Marks a conversation read: opening it does, as on the website (Sebastian's decision).</summary>
+    public const string MarkConversationRead = "core_message_mark_all_conversation_messages_as_read";
+
+    /// <summary>Stars a conversation (the student's own list only).</summary>
+    public const string StarConversation = "core_message_set_favourite_conversations";
+
+    public const string UnstarConversation = "core_message_unset_favourite_conversations";
+
+    /// <summary>Mutes a conversation's notifications (the student's own only).</summary>
+    public const string MuteConversation = "core_message_mute_conversations";
+
+    public const string UnmuteConversation = "core_message_unmute_conversations";
+
+    /// <summary>Deletes a conversation for the student only (the others keep their copy). Clients confirm it twice.</summary>
+    public const string DeleteConversation = "core_message_delete_conversations_by_id";
+
+    /// <summary>Asks a person to be a contact (they see the student's name).</summary>
+    public const string CreateContactRequest = "core_message_create_contact_request";
+
+    /// <summary>Accepts a contact request the student received.</summary>
+    public const string ConfirmContactRequest = "core_message_confirm_contact_request";
+
+    /// <summary>Declines a contact request the student received (the asker isn't told).</summary>
+    public const string DeclineContactRequest = "core_message_decline_contact_request";
+
+    /// <summary>Blocks a person from messaging the student, and unblocks them.</summary>
+    public const string BlockUser = "core_message_block_user";
+
+    public const string UnblockUser = "core_message_unblock_user";
+
+    /// <summary>Messaging functions that act as a user, and the parameter that names them: <see cref="MoodleClient"/> sends
+    /// it only as the token's own Moodle user (the session's), so no call can act for, or read the list of, someone
+    /// else.</summary>
+    public static readonly IReadOnlyDictionary<string, string> ActingUser = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [Conversations] = "userid",
+        [Conversation] = "userid",
+        [ConversationMessages] = "currentuserid",
+        [ConversationBetweenUsers] = "userid",
+        [UnreadConversationCounts] = "userid",
+        [SearchUsers] = "userid",
+        [Contacts] = "userid",
+        [ContactRequests] = "userid",
+        [MarkConversationRead] = "userid",
+        [StarConversation] = "userid",
+        [UnstarConversation] = "userid",
+        [MuteConversation] = "userid",
+        [UnmuteConversation] = "userid",
+        [DeleteConversation] = "userid",
+        [CreateContactRequest] = "userid",
+        [ConfirmContactRequest] = "requesteduserid",
+        [DeclineContactRequest] = "requesteduserid",
+        [BlockUser] = "userid",
+        [UnblockUser] = "userid",
+        [MemberInfo] = "referenceuserid",
+    };
+
     /// <summary>Not a web service function: Moodle's draft-area upload endpoint (<c>/webservice/upload.php</c>), named
     /// so the usage log and the lists cover it too. It only fills the student's private draft area; nothing is
     /// submitted until <see cref="SaveSubmission"/>, <see cref="AddDiscussion"/> or <see cref="AddPost"/>.</summary>
@@ -184,6 +277,15 @@ public static partial class MoodleFunctions
         ChoiceResults,
         ChoiceGroupOptions,
         Comments,
+        Conversations,
+        Conversation,
+        ConversationMessages,
+        ConversationBetweenUsers,
+        UnreadConversationCounts,
+        SearchUsers,
+        Contacts,
+        ContactRequests,
+        CourseUserProfiles,
     };
 
     public static readonly IReadOnlySet<string> Write = new HashSet<string>(StringComparer.Ordinal)
@@ -202,6 +304,19 @@ public static partial class MoodleFunctions
         DeleteChoiceGroup,
         AddComments,
         DeleteComments,
+        SendFirstMessage,
+        SendMessage,
+        MarkConversationRead,
+        StarConversation,
+        UnstarConversation,
+        MuteConversation,
+        UnmuteConversation,
+        DeleteConversation,
+        CreateContactRequest,
+        ConfirmContactRequest,
+        DeclineContactRequest,
+        BlockUser,
+        UnblockUser,
     };
 
     /// <summary>True for a function that must never be called, whatever list it ends up on: a mistake in a list must

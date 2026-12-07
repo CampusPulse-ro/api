@@ -1,0 +1,37 @@
+{
+  "function": "core_message_get_unread_conversation_counts",
+  "calls": [
+    {
+      "label": null,
+      "as": "student1",
+      "note": null,
+      "request": {
+        "userid": 3
+      },
+      "response": {
+        "favourites": 0,
+        "types": {
+          "1": 2,
+          "2": 1,
+          "3": 0
+        }
+      }
+    },
+    {
+      "label": "after marking read",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "userid": 3
+      },
+      "response": {
+        "favourites": 0,
+        "types": {
+          "1": 2,
+          "2": 1,
+          "3": 0
+        }
+      }
+    }
+  ]
+}

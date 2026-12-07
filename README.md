@@ -712,6 +712,30 @@ own). Nothing else reads a discussion's posts.
 | `POST …/comments` | `{ text }` (plain, 1 to 10 000 characters), when Moodle says the student may post. Clients send it without a confirmation dialog: the Send button names who reads it (Sebastian's chat decision) |
 | `DELETE …/comments/{commentId}` | deletes one of the student's own, when Moodle marks it deletable |
 
+**Messages and people** (`CampusVirtualChat`; Campus Virtual's own messaging, UX spec 08). The shapes name no Moodle
+concept (`ChatConversation`, `ChatMessage`, `ChatPerson`, text ids, `channel: campusVirtual`), so a CampusPulse chat can sit
+beside it later as a channel of its own, never mixed in one thread.
+
+| Endpoint | Answers |
+|---|---|
+| `GET /me/campus-virtual/conversations?filter=&kind=&page=` | 50 a page, the latest activity first (`filter` `unread` within the page, `starred`; `kind` `private`, `group`, `self`): title, the other members (`staffIn`: the student's courses where they teach), the last message, `unread`, `starred`, `muted`, `canSend`; `unread` counts by kind (the badge) |
+| `GET …/conversations/{id}?page=` | the conversation and 20 messages, oldest first (`page` 1 = the 20 before): `text` (as typed: one line break per break), sanitised `html`, `own`, time |
+| `POST …/conversations` | `{ userId, text }`: the first message to a person (makes the private conversation) |
+| `POST …/conversations/{id}/messages` | `{ text }`: sends; plain text, at most 4096 bytes of UTF-8 (Moodle's limit: `empty`, `tooLong`). **No confirmation dialog** in the clients: the Send button names the recipient (Sebastian's decision) |
+| `POST …/conversations/{id}/read` | **204**: marks it read on Campus Virtual; clients call it when they open the conversation (Sebastian's decision: opening marks read) |
+| `PUT`/`DELETE …/conversations/{id}/star`, `…/mute` | star, mute (the student's own list) |
+| `DELETE …/conversations/{id}` | **204**: deletes it for the student only (the others keep theirs) |
+| `GET /me/campus-virtual/people?q=` | people who share a course with the student (Moodle's search; site-wide messaging is off at UPT), teaching staff first, with their messaging state (`canMessage`, `requiresContact`, contact, blocked, requests) |
+| `GET …/people/{userId}` | a card: messaging state, the courses shared (their roles there), the private conversation, and **`email` where one can be found** (`emailSource`): their Campus Virtual profile when its owner shows it to course participants, else a shared course's own text naming them (an address on their line); Moodle hides most at UPT |
+| `PUT`/`DELETE …/people/{userId}/block` | block, unblock |
+| `GET …/contacts`, `GET …/contact-requests` | contacts; requests the student received |
+| `POST …/contact-requests` `{ userId }`, `POST …/contact-requests/{userId}/accept`, `…/decline` | ask (not a contact, none pending, Moodle lets the student); answer a request the student received |
+
+Every messaging function acts as the token's own user only: the parameter that names that user (`userid`,
+`currentuserid`, `referenceuserid`, or `requesteduserid` to answer a request) is checked against the connection's Moodle
+account at the call (`MoodleFunctions.ActingUser`). Not done, on purpose: teacher emails from UPT's public staff pages
+(the department sites publish them; using them needs Sebastian's decision and a privacy-notice line first).
+
 **The global cap:** every student's calls to Campus Virtual together (web service calls, uploads, file fetches) go at
 most `CampusVirtual__MaxCallsPerSecond` (8) a second; past it they wait their turn, within their own timeout (then
 `campus-virtual-unavailable`). Per process: stage and prod each have theirs.
@@ -787,15 +811,20 @@ read its email and cohort code: any other lookup is refused before it goes out, 
 `mod_forum_get_discussion_posts`, `mod_forum_get_discussion_post`, `core_group_get_activity_allowed_groups` only with the
 course module (the token's own user), `mod_choice_get_choices_by_courses`, `mod_choice_get_choice_options`,
 `mod_choice_get_choice_results`, `mod_choicegroup_get_choicegroup_options` only with the token's own user id, and
-`core_comment_get_comments` only for assignment submission comments) and writes
+`core_comment_get_comments` only for assignment submission comments, `core_message_get_conversations`, `_get_conversation`,
+`_get_conversation_messages`, `_get_conversation_between_users`, `_get_unread_conversation_counts`, `_message_search_users`,
+`_get_user_contacts`, `_get_contact_requests`, `core_user_get_course_user_profiles`) and writes
 (`core_completion_update_activity_completion_status_manually`, `mod_assign_save_submission`, `mod_assign_submit_for_grading`,
 the draft upload, `mod_forum_add_discussion`, `mod_forum_add_discussion_post`, `mod_forum_update_discussion_post`,
 `mod_forum_delete_post`, `mod_choice_submit_choice_response`, `mod_choice_delete_choice_responses`,
 `mod_choicegroup_submit_choicegroup_response`, `mod_choicegroup_delete_choicegroup_responses`, `core_comment_add_comments`
-only one submission comment at a time, `core_comment_delete_comments`). Never
+only one submission comment at a time, `core_comment_delete_comments`, `core_message_send_instant_messages`,
+`_send_messages_to_conversation`, `_mark_all_conversation_messages_as_read`, `_set_favourite_conversations`,
+`_unset_favourite_conversations`, `_mute_conversations`, `_unmute_conversations`, `_delete_conversations_by_id`,
+`_create_contact_request`, `_confirm_contact_request`, `_decline_contact_request`, `_block_user`, `_unblock_user`). Never
 `tool_mobile_call_external_functions` (it would call anything), `tool_mobile_get_autologin_key`, anything that changes
 the account, or any `*_view_*` function (they record views and completion): those are refused even if added to a list.
-Messages and people, the notifications inbox and poller, quizzes and the office-file converter come in later PRs.
+The notifications inbox, the poller and push, quizzes and the office-file converter come in later PRs.
 
 **Usage log:** every call is one Information line, `Campus Virtual <function> for <account id>: <outcome> in <n> ms`
 (outcomes: `ok`, `token-refused`, `error <moodle code>`, `refused`, `unreachable`, `timeout`, `http-<status>`,
