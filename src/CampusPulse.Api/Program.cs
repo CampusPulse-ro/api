@@ -5,6 +5,7 @@ using CampusPulse.Api;
 using CampusPulse.Api.Accounts;
 using CampusPulse.Api.Accounts.Email;
 using CampusPulse.Api.Auth;
+using CampusPulse.Api.CampusVirtual;
 using CampusPulse.Api.Deadlines;
 using CampusPulse.Api.Http;
 using CampusPulse.Api.Logging;
@@ -58,7 +59,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 
 // The contract describes the error bodies too (OpenApiProblems): every type, and each response's extension fields.
-builder.Services.AddOpenApi(options => options.AddBearerSecurity().AddProblemSchemas());
+builder.Services.AddOpenApi(options => SaveSubmissionForm.AddSubmissionFormSchema(options.AddBearerSecurity()).AddProblemSchemas());
 
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -82,6 +83,10 @@ var auth = builder.AddCampusPulseAuth();
 builder.AddCampusPulseEmail();
 builder.Services.AddSingleton<SignInCleanup>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<SignInCleanup>());
+
+// Campus Virtual through the API (CampusPulse-ro/api#86): each student's Moodle token, encrypted with the key file
+// CampusVirtual:KeyFile (a bad one fails the start), and the Moodle client with its allow-lists (see CampusVirtualSetup).
+var campusVirtual = builder.AddCampusPulseCampusVirtual();
 
 // Behind nginx: the client's address and scheme from nginx's X-Forwarded-* headers, trusted from loopback only.
 builder.Services.AddCampusPulseProxyHeaders();
@@ -132,6 +137,15 @@ if (!writingOpenApiDocument)
     else if (auth.OwnTokensEphemeral)
     {
         app.Logger.LogWarning("Development: Auth__SigningKey is not set, so access tokens are signed with a key that dies with this process.");
+    }
+
+    if (campusVirtual.Keys is null)
+    {
+        app.Logger.LogWarning("CampusVirtual__KeyFile is NOT set: Campus Virtual can't be connected, and /me/campus-virtual answers 503.");
+    }
+    else if (campusVirtual.Ephemeral)
+    {
+        app.Logger.LogWarning("Development: CampusVirtual__KeyFile is not set, so Campus Virtual tokens are kept with a key that dies with this process.");
     }
 }
 
@@ -256,6 +270,7 @@ api.MapDeadlines();
 api.MapPush();
 api.MapTimetable();
 api.MapReminders();
+api.MapCampusVirtual();
 
 app.Run();
 return 0;

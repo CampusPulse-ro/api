@@ -254,7 +254,8 @@ public static partial class MeEndpoint
     }
 
     /// <summary>Unlinks the account's UPT Microsoft account: 204, also when none was linked. 409
-    /// <c>last-sign-in-method</c> when the account has no verified email, since it couldn't sign in again. The unlink is
+    /// <c>last-sign-in-method</c> when the account has no verified email, since it couldn't sign in again. The Campus
+    /// Virtual connection, made as that UPT account, is forgotten with it. The unlink is
     /// remembered (<see cref="UnlinkedIdentity"/>): that UPT account is never linked to an account by itself again; signing
     /// in with it asks the student to reconnect it or to make a new account.</summary>
     internal static async Task<Results<NoContent, ProblemHttpResult>> UnlinkUpt(ClaimsPrincipal principal, CampusPulseDbContext db,
@@ -293,6 +294,12 @@ public static partial class MeEndpoint
         else
         {
             db.UnlinkedIdentities.Add(new UnlinkedIdentity(UserIdentity.UptMicrosoft, subject, user.Id, now));
+        }
+
+        // Campus Virtual was connected as that UPT account (CampusPulse-ro/api#86): its token goes with it.
+        if (await db.CampusVirtualConnections.FindAsync([user.Id], cancellationToken) is { } campusVirtual)
+        {
+            db.CampusVirtualConnections.Remove(campusVirtual);
         }
 
         user.UnlinkUpt();

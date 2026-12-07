@@ -59,11 +59,26 @@ public static class ProblemTypes
         new("invalid-deadline", [400], "A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099)."),
         new("deadline-limit", [409], "The student has the most deadlines allowed."),
 
+        // Campus Virtual (CampusPulse-ro/api#86).
+        new("campus-virtual-not-configured", [503], "This server can't keep Campus Virtual connections (no key)."),
+        new("campus-virtual-reconnect", [409], "No usable Campus Virtual connection: never made, removed, or Campus Virtual no longer accepts "
+            + "its token (it was forgotten). Run the launch flow and PUT /me/campus-virtual."),
+        new("campus-virtual-token-invalid", [422], "PUT /me/campus-virtual: not a token, or one Campus Virtual refuses."),
+        new("campus-virtual-needs-upt", [409], "PUT /me/campus-virtual: the account has no UPT account linked: link it first."),
+        new("campus-virtual-wrong-account", [409], "PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account."),
+        new("campus-virtual-unavailable", [502], "Campus Virtual can't be reached, or didn't answer as Moodle does."),
+        new("campus-virtual-error", [502], "Campus Virtual answered with an error: its code in moodleError, its message in detail."),
+        new("campus-virtual-not-allowed", [409], "A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says "
+            + "why when it is an assignment's."),
+        new("campus-virtual-invalid-input", [400], "What was sent breaks the activity's rules (inputProblems), so nothing was written."),
+        new("campus-virtual-write-refused", [422], "Campus Virtual answered the write but didn't make it: its reasons in reasons."),
+
         // Problems written without a type of their own: ASP.NET links the status's section of RFC 9110. Read title and
         // detail for which one.
         new(Rfc9110 + "15.5.1", [400], "A 400 without a type of its own (a study group, subject offer, reminder time, push token or date "
             + "range that isn't valid)."),
-        new(Rfc9110 + "15.5.5", [404], "A 404 without a type of its own (no such deadline, subject, room or study group; no timetable)."),
+        new(Rfc9110 + "15.5.5", [404], "A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no "
+            + "such Campus Virtual assignment or activity)."),
         new(Rfc9110 + "15.6.1", [500], "An unexpected error (logged with requestId)."),
         new(Rfc9110 + "15.6.3", [502], "The push service couldn't be reached."),
         new(Rfc9110 + "15.6.5", [504], "The request took too long and was cancelled."),

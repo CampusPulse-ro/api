@@ -1,3 +1,4 @@
+using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Domain.Deadlines;
 using CampusPulse.Domain.Push;
 using CampusPulse.Domain.Reminders;
@@ -57,6 +58,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<SentClassReminder> SentClassReminders => Set<SentClassReminder>();
 
+    public DbSet<CampusVirtualConnection> CampusVirtualConnections => Set<CampusVirtualConnection>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>(user =>
@@ -113,6 +116,23 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
         OnTimetableCreating(modelBuilder);
         OnRemindersCreating(modelBuilder);
         OnAccountsCreating(modelBuilder);
+        OnCampusVirtualCreating(modelBuilder);
+    }
+
+    /// <summary>Campus Virtual (CampusPulse-ro/api#86): a student's encrypted Moodle token, one per account, deleted with
+    /// it. Only ciphertext is stored; the key is a file outside the database and its backups.</summary>
+    private static void OnCampusVirtualCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<CampusVirtualConnection>(connection =>
+        {
+            connection.ToTable("campus_virtual_connections");
+            connection.HasKey(c => c.UserId);
+            connection.HasOne<User>().WithOne().HasForeignKey<CampusVirtualConnection>(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
+            connection.Property(c => c.Ciphertext).IsRequired();
+            connection.Property(c => c.Nonce).IsRequired();
+            connection.Property(c => c.MoodleUsername).HasMaxLength(CampusVirtualConnection.UsernameMaxLength).IsRequired();
+            connection.Property(c => c.MoodleFullName).HasMaxLength(CampusVirtualConnection.FullNameMaxLength).IsRequired();
+        });
     }
 
     /// <summary>Accounts (CampusPulse-ro/api#63): sign-in methods linked to an account, email sign-in codes, refresh

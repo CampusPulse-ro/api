@@ -61,7 +61,7 @@ public static class RequestLimits
         return builder;
     }
 
-    private static RequestTimeoutPolicy TimeoutPolicy(TimeSpan timeout) => new()
+    internal static RequestTimeoutPolicy TimeoutPolicy(TimeSpan timeout) => new()
     {
         Timeout = timeout,
         TimeoutStatusCode = StatusCodes.Status504GatewayTimeout,

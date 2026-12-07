@@ -3,3 +3,4 @@
 ^login\.microsoftonline\.com:443$
 ^exp\.host:443$
 ^api\.resend\.com:443$
+^cv\.upt\.ro:443$

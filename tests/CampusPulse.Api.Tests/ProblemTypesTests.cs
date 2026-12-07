@@ -239,7 +239,8 @@ public sealed partial class ProblemTypesTests(CampusPulseAppFactory factory) : I
     public async Task Every_error_response_is_documented()
     {
         var doc = await Document();
-        string[] known = ["ProblemDetails", "EmailHintProblem", "AccountUsesAnotherEmailProblem", "WrongCodesProblem"];
+        string[] known = ["ProblemDetails", "EmailHintProblem", "AccountUsesAnotherEmailProblem", "WrongCodesProblem", "CampusVirtualErrorProblem",
+            "CampusVirtualNotAllowedProblem", "CampusVirtualInvalidInputProblem", "CampusVirtualWriteRefusedProblem"];
 
         foreach (var path in doc.GetProperty("paths").EnumerateObject())
         {

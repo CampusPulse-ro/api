@@ -97,7 +97,8 @@ goes through **tinyproxy** on `127.0.0.1:8899` ([`tinyproxy.conf`](tinyproxy.con
 port 443) only, default-deny, to hosts listed in [`egress-allow`](egress-allow) as `^host:443$`
 (`FilterURLs On`: plain-HTTP requests never match, so they're refused too). Today that's
 `login.microsoftonline.com` (sign-in metadata and keys), `exp.host` (Expo's push API: sending
-notifications and reading their receipts) and `api.resend.com` (sign-in codes by email). The env files set
+notifications and reading their receipts), `api.resend.com` (sign-in codes by email) and `cv.upt.ro` (Campus Virtual,
+with each student's token: #86). The env files set
 `HTTPS_PROXY=http://127.0.0.1:8899` and `NO_PROXY=127.0.0.1,localhost`. On Linux, .NET's `HttpClient.DefaultProxy` is read from exactly these
 variables, and the API's clients don't set a proxy of their own (a test checks the push client keeps the
 default). Anything that bypassed the proxy would be refused by the guard and fail loudly.
@@ -113,9 +114,41 @@ the same PR as the feature, then on the Pi `sudo install -m 644 deploy/pi/egress
 
 The proxy itself is confined by the guard too (user `tinyproxy`: DNS on Tailscale's resolver and HTTPS to
 public addresses only), and logs every tunnel as `CONNECT host:443`. Known limits: stage and prod share
-one proxy (20 connections), so a misbehaving stage could slow prod's key refresh; and the guard can't
+one proxy (20 connections), so a misbehaving stage could slow prod's key refresh (Campus Virtual uploads hold a
+connection for as long as they take); and the guard can't
 tell the Pi's own public IP from any other public address, so the allow-list is what keeps the proxy
 off the hairpin path.
+
+## Campus Virtual key
+
+The API keeps each student's Campus Virtual token encrypted with a key of its own (main README, *Campus Virtual*; #86):
+one file per environment, readable only by that environment's service, **in no backup and no repository**. Losing it
+costs nothing but every student connecting again once, so it has no copy anywhere.
+
+- **Where:** `/srv/campuspulse/.config/campuspulse/campus-virtual-keys/{stage,prod}.keys`, root-only (folder 0700, files
+  0600). The folder holds a `.nobackup` file: the Pi's nightly backup (`pibackup`, restic `--exclude-if-present
+  .nobackup`) skips it, while the env files beside it stay backed up.
+- **How the app gets it:** each unit loads it as a systemd credential and points the API at it:
+  `LoadCredential=campus-virtual-keys:/srv/…/campus-virtual-keys/<env>.keys` and
+  `Environment=CampusVirtual__KeyFile=%d/campus-virtual-keys`. systemd reads the file as root before dropping privileges
+  and gives the service a private copy (`/run/credentials/<unit>/`, mode 0400, its user only), so the app user never needs
+  `.config` and no other unit sees it. **A unit with this line doesn't start without the file**: create the files first.
+- **Format:** one line per key, `<version>=<base64 of 32 random bytes>`; `#` comments. The highest version encrypts, every
+  listed one decrypts.
+- **Create (once per environment, before installing the units):**
+
+  ```bash
+  sudo install -d -m 700 -o root -g root /srv/campuspulse/.config/campuspulse/campus-virtual-keys
+  sudo touch /srv/campuspulse/.config/campuspulse/campus-virtual-keys/.nobackup
+  for env in stage prod; do
+    sudo sh -c "umask 077; printf '1=%s\n' \"\$(openssl rand -base64 32)\" > /srv/campuspulse/.config/campuspulse/campus-virtual-keys/$env.keys"
+  done
+  ```
+- **Rotate:** append `2=<new key>` to the file and restart the service. Rows move to version 2 as they are used; after 12
+  weeks (every token has expired or moved) the `1=` line can go. A file without a row's version only makes that student
+  connect again.
+- **Check:** after a restart `/me/campus-virtual` answers (not 503 `campus-virtual-not-configured`), and the start logs no
+  `CampusVirtual__KeyFile is NOT set`.
 
 ## Request ids
 
@@ -159,7 +192,8 @@ connection.
   stay inside the unit's writable `BindPaths` folder or the API refuses to start); secrets stay in the
   env files.
 - nginx: [`nginx-campuspulse.conf`](nginx-campuspulse.conf) (both names; DNS: CNAMEs to `thorsp.net`; TLS by
-  certbot, cert `campuspulse`) and [`nginx-campuspulse-request-id.conf`](nginx-campuspulse-request-id.conf) in
+  certbot, cert `campuspulse`; bodies up to 1 MB, except a Campus Virtual submission's, up to 105 MB, which has its own
+  `location`) and [`nginx-campuspulse-request-id.conf`](nginx-campuspulse-request-id.conf) in
   `/etc/nginx/conf.d/`.
 - tinyproxy: write [`tinyproxy.conf`](tinyproxy.conf) to `/etc/tinyproxy/` and [`egress-allow`](egress-allow) to
   `/etc/tinyproxy/campuspulse-allow` BEFORE `apt install tinyproxy -o Dpkg::Options::=--force-confold` (its
