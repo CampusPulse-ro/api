@@ -171,6 +171,30 @@ internal static class MoodleJson
         };
     }
 
+    /// <summary>A decimal number, as a number or as Moodle's text in either decimal separator ("0,50", "7.25"); null
+    /// when absent or empty.</summary>
+    public static double? Real(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetDouble(out var d) && double.IsFinite(d) => d,
+            JsonValueKind.String => RealText(value.GetString()),
+            _ => null,
+        };
+    }
+
+    /// <summary>"0,50" or "7.25" (no thousands separators: Moodle writes none in marks) as a number.</summary>
+    public static double? RealText(string? text) =>
+        double.TryParse((text ?? "").Trim().Replace(',', '.'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)
+            ? d
+            : null;
+
     /// <summary>A non-empty string, else null.</summary>
     public static string? String(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String

@@ -1,0 +1,190 @@
+{
+  "function": "mod_quiz_get_attempt_access_information",
+  "calls": [
+    {
+      "label": "alltypes",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 1
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "onepage",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 2
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "sequential",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 3
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "timed",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 4
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "password",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 5
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "interactive",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 6
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "immediate",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 7
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "twoattempts",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 8
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "closed",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 10
+      },
+      "response": {
+        "isfinished": true,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "notopen",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 11
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "essayfiles",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 12
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "securewindow",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 14
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "timed before start",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 4
+      },
+      "response": {
+        "isfinished": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "timed during",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 4,
+        "attemptid": 103
+      },
+      "response": {
+        "endtime": 1796658180,
+        "isfinished": false,
+        "ispreflightcheckrequired": false,
+        "preventnewattemptreasons": [],
+        "warnings": []
+      }
+    }
+  ]
+}

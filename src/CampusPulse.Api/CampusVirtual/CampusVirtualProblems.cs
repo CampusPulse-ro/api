@@ -32,6 +32,9 @@ public static class CampusVirtualProblems
     public static ProblemHttpResult Error(MoodleErrorException e) => Problems.Of(StatusCodes.Status502BadGateway, "campus-virtual-error",
         "Campus Virtual refused the request", e.MoodleMessage, new Dictionary<string, object?> { ["moodleError"] = e.ErrorCode });
 
+    public static ProblemHttpResult ReviewUnavailable() => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-review-unavailable",
+        "The review isn't open", "The quiz's review options don't show this attempt's review now.");
+
     public static ProblemHttpResult NotAllowed(CampusVirtualNotEditable? reason) => Problems.Of(StatusCodes.Status409Conflict,
         "campus-virtual-not-allowed", "Campus Virtual doesn't allow this now",
         "A fresh read of Campus Virtual says it wouldn't accept this change, so nothing was sent.",

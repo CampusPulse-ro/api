@@ -1,0 +1,177 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+
+namespace CampusPulse.Api.CampusVirtual;
+
+/// <summary>A quiz found by its course module: its course and its settings as Moodle lists them.</summary>
+public sealed record QuizRef(long Cmid, long Id, long CourseId, JsonElement Settings);
+
+/// <summary>
+/// Quizzes through the API (CampusPulse-ro/api#86, UX spec 06, first version): the quiz panel's data and a finished
+/// attempt's review. Reads only; nothing here starts, saves or views an attempt (no <c>*_view_*</c> function, so no view is
+/// logged and no completion changes). Where an attempt is taken follows the teacher's settings: the secure window and Safe
+/// Exam Browser keep it on Campus Virtual (Sebastian's decision, 2026-12-07).
+/// </summary>
+public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options)
+{
+    private static readonly HashSet<string> NotFoundCodes = new(StringComparer.Ordinal)
+    {
+        "invalidrecord", "invalidcoursemodule", "invalidparameter", "requireloginerror", "nopermissions", "errorcoursecontextnotvalid",
+        "invalidrecordunknown",
+    };
+
+    /// <summary>The in-app attempt isn't built yet (it comes with the next part of #86): until then every attempt opens on
+    /// Campus Virtual.</summary>
+    public static bool InAppAttempts => false;
+
+    private string Site => options.Value.BaseUrl.TrimEnd('/');
+
+    /// <summary>The quiz at <paramref name="cmid"/>, or 404 (another kind of activity, hidden, or not the student's).</summary>
+    public async Task<QuizRef> FindAsync(OpenConnection open, long cmid, CancellationToken cancellationToken)
+    {
+        JsonElement? cm;
+        try
+        {
+            cm = MoodleJson.Object(await moodle.ReadAsync(open.Session, MoodleFunctions.CourseModule, new MoodleParams().Add("cmid", cmid),
+                cancellationToken), "cm");
+        }
+        catch (MoodleErrorException e) when (NotFoundCodes.Contains(e.ErrorCode))
+        {
+            throw new CampusVirtualNotFoundException();
+        }
+
+        if (cm is not { } module || MoodleJson.String(module, "modname") != "quiz" || MoodleJson.Number(module, "course") is not { } courseId)
+        {
+            throw new CampusVirtualNotFoundException();
+        }
+
+        var quizzes = await moodle.ReadAsync(open.Session, MoodleFunctions.QuizzesByCourses, new MoodleParams().AddList("courseids", [courseId]),
+            cancellationToken);
+        var settings = MoodleJson.Array(quizzes, "quizzes").FirstOrDefault(q => MoodleJson.Number(q, "coursemodule") == cmid);
+        return settings.ValueKind == JsonValueKind.Object && MoodleJson.Number(settings, "id") is { } id
+            ? new QuizRef(cmid, id, courseId, settings)
+            : throw new CampusVirtualNotFoundException();
+    }
+
+    private MoodleParams Quiz(QuizRef quiz) => new MoodleParams().Add("quizid", quiz.Id);
+
+    public async Task<CampusVirtualQuiz> QuizAsync(OpenConnection open, QuizRef quiz, CancellationToken cancellationToken)
+    {
+        var session = open.Session;
+        var settings = quiz.Settings;
+        var now = time.GetUtcNow();
+        var opens = MoodleJson.Time(settings, "timeopen");
+        var closes = MoodleJson.Time(settings, "timeclose");
+        var state = QuizRules.StateOf(opens, closes, now);
+
+        var access = await moodle.ReadAsync(session, MoodleFunctions.QuizAccessInformation, Quiz(quiz), cancellationToken);
+        var active = MoodleJson.Array(access, "activerulenames").Select(r => r.GetString()).OfType<string>().ToList();
+        var rules = QuizRules.Rules(settings, active);
+        var attemptAccess = await moodle.ReadAsync(session, MoodleFunctions.QuizAttemptAccessInformation, Quiz(quiz), cancellationToken);
+        var prevent = MoodleJson.Array(access, "preventaccessreasons").Concat(MoodleJson.Array(attemptAccess, "preventnewattemptreasons"))
+            .Select(r => MoodleText.Plain(r.GetString() ?? "")).Where(r => r.Length > 0).Distinct().ToList();
+        var canStart = MoodleJson.Bool(access, "canattempt") == true && prevent.Count == 0;
+
+        var types = await moodle.ReadAsync(session, MoodleFunctions.QuizRequiredQtypes, Quiz(quiz), cancellationToken);
+        var unsupported = MoodleJson.Array(types, "questiontypes").Select(t => t.GetString()).OfType<string>()
+            .Where(t => !QuizRules.InAppTypes.Contains(t)).Order(StringComparer.Ordinal).ToList();
+        CampusVirtualQuizAttemptReason? reason = rules.SecureWindow ? CampusVirtualQuizAttemptReason.SecureWindow
+            : rules.SafeExamBrowser ? CampusVirtualQuizAttemptReason.SafeExamBrowser
+            : unsupported.Count > 0 ? CampusVirtualQuizAttemptReason.UnsupportedTypes
+            : InAppAttempts ? null
+            : CampusVirtualQuizAttemptReason.NotInAppYet;
+
+        var maxGrade = MoodleJson.Real(settings, "grade");
+        var sumGrades = MoodleJson.Real(settings, "sumgrades");
+        var canReview = MoodleJson.Bool(access, "canreviewmyattempts") == true;
+        var reviewBits = (int?)MoodleJson.Number(settings, "reviewattempt");
+        var raw = await moodle.ReadAsync(session, MoodleFunctions.QuizUserAttempts, Quiz(quiz).Add("userid", open.Row.MoodleUserId)
+            .Add("status", "all").Add("includepreviews", false), cancellationToken);
+        var attempts = MoodleJson.Array(raw, "attempts").Select(a =>
+        {
+            if (MoodleJson.Number(a, "id") is not { } id || QuizRules.AttemptStateOf(MoodleJson.String(a, "state")) is not { } attemptState)
+            {
+                return null;
+            }
+
+            var finished = attemptState is CampusVirtualQuizAttemptState.Finished ? MoodleJson.Time(a, "timefinish") : null;
+            var (reviewNow, reviewOpens) = QuizRules.Review(reviewBits, canReview, finished, closes, now);
+            return new CampusVirtualQuizAttempt(id, (int)(MoodleJson.Number(a, "attempt") ?? 0), attemptState, MoodleJson.Time(a, "timestart"), finished,
+                Scaled(MoodleJson.Real(a, "sumgrades"), sumGrades, maxGrade), reviewNow, reviewOpens);
+        }).OfType<CampusVirtualQuizAttempt>().OrderBy(a => a.Number).ToList();
+
+        var best = await moodle.ReadAsync(session, MoodleFunctions.QuizBestGrade, Quiz(quiz).Add("userid", open.Row.MoodleUserId), cancellationToken);
+        var bestGrade = MoodleJson.Bool(best, "hasgrade") == true ? MoodleJson.Real(best, "grade") : null;
+        string? feedback = null;
+        if (bestGrade is { } grade && MoodleJson.Number(settings, "hasfeedback") is null or > 0)
+        {
+            var answer = await moodle.ReadAsync(session, MoodleFunctions.QuizFeedbackForGrade,
+                Quiz(quiz).Add("grade", grade.ToString(CultureInfo.InvariantCulture)), cancellationToken);
+            feedback = MoodleJson.String(answer, "feedbacktext") is { } text ? files.CleanHtml(session.UserId, quiz.CourseId, text) : null;
+        }
+
+        var intro = files.CleanHtml(session.UserId, quiz.CourseId, MoodleJson.String(settings, "intro"));
+        await files.SaveAsync(cancellationToken);
+        return new CampusVirtualQuiz(quiz.Cmid, quiz.Id, quiz.CourseId, MoodleText.Formatted(MoodleJson.String(settings, "name") ?? ""), intro, opens, closes,
+            state, maxGrade, rules, reason is null ? CampusVirtualQuizAttemptMode.InApp : CampusVirtualQuizAttemptMode.CampusVirtual, reason, unsupported,
+            canStart, prevent, [.. MoodleJson.Array(access, "accessrules").Select(r => MoodleText.Plain(r.GetString() ?? "")).Where(r => r.Length > 0)],
+            attempts, bestGrade, string.IsNullOrEmpty(feedback) ? null : feedback, $"{Site}/mod/quiz/view.php?id={quiz.Cmid}");
+    }
+
+    private static double? Scaled(double? sum, double? quizSum, double? maxGrade) =>
+        sum is { } s && quizSum is > 0 && maxGrade is { } max ? Math.Round(s / quizSum.Value * max, 2) : null;
+
+    /// <summary>A finished attempt's review (404 for an attempt that isn't this quiz's; 409 <c>campus-virtual-not-allowed</c>
+    /// when the review isn't open).</summary>
+    public async Task<CampusVirtualQuizReview?> ReviewAsync(OpenConnection open, QuizRef quiz, long attemptId, CancellationToken cancellationToken)
+    {
+        var session = open.Session;
+        JsonElement body;
+        try
+        {
+            body = await moodle.ReadAsync(session, MoodleFunctions.QuizAttemptReview, new MoodleParams().Add("attemptid", attemptId).Add("page", -1),
+                cancellationToken);
+        }
+        catch (MoodleErrorException e) when (e.ErrorCode is "noreview" or "noreviewattempt" or "noreviewuntil" or "attemptclosed")
+        {
+            return null;
+        }
+        catch (MoodleErrorException e) when (NotFoundCodes.Contains(e.ErrorCode) || e.ErrorCode is "notyourattempt" or "invalidattemptid")
+        {
+            throw new CampusVirtualNotFoundException();
+        }
+
+        if (MoodleJson.Object(body, "attempt") is not { } attempt || MoodleJson.Number(attempt, "quiz") != quiz.Id)
+        {
+            throw new CampusVirtualNotFoundException();
+        }
+
+        var maxGrade = MoodleJson.Real(quiz.Settings, "grade");
+        var questions = new List<CampusVirtualQuizReviewQuestion>();
+        foreach (var q in MoodleJson.Array(body, "questions"))
+        {
+            var type = MoodleJson.String(q, "type") ?? "";
+            var (text, response, feedback, rightAnswer) = QuizReviewHtml.Parse(type, MoodleJson.String(q, "html") ?? "",
+                html => files.CleanHtml(session.UserId, quiz.CourseId, html));
+            var attachments = MoodleJson.Array(q, "responsefileareas").SelectMany(area => MoodleJson.Array(area, "files"))
+                .Select(f => MoodleJson.String(f, "fileurl") is { } url
+                    ? files.Register(session.UserId, quiz.CourseId, url, MoodleJson.String(f, "filename"), MoodleJson.String(f, "mimetype"),
+                        MoodleJson.Number(f, "filesize"), MoodleJson.Time(f, "timemodified"))
+                    : null)
+                .OfType<CampusVirtualFileRef>().ToList();
+            var number = MoodleJson.String(q, "questionnumber") ?? (MoodleJson.Number(q, "number") is { } n ? n.ToString(CultureInfo.InvariantCulture) : null);
+            questions.Add(new CampusVirtualQuizReviewQuestion((int)(MoodleJson.Number(q, "slot") ?? 0), number, type, (int)(MoodleJson.Number(q, "page") ?? 0),
+                QuizRules.QuestionStateOf(MoodleJson.String(q, "state")), MoodleJson.Real(q, "mark"), MoodleJson.Real(q, "maxmark") ?? 0,
+                MoodleJson.Bool(q, "flagged") == true, text, response, feedback, rightAnswer, attachments));
+        }
+
+        await files.SaveAsync(cancellationToken);
+        // Moodle gives the attempt's grade unrounded (1.2173913…): as the quiz shows it, to its decimal points.
+        var decimals = (int)Math.Clamp(MoodleJson.Number(quiz.Settings, "decimalpoints") ?? 2, 0, 5);
+        var grade = MoodleJson.Real(body, "grade") is { } raw ? Math.Round(raw, decimals)
+            : Scaled(MoodleJson.Real(attempt, "sumgrades"), MoodleJson.Real(quiz.Settings, "sumgrades"), maxGrade);
+        return new CampusVirtualQuizReview(quiz.Cmid, attemptId, (int)(MoodleJson.Number(attempt, "attempt") ?? 0), MoodleJson.Time(attempt, "timestart"),
+            MoodleJson.Time(attempt, "timefinish"), grade, maxGrade, [.. questions.OrderBy(q => q.Slot)]);
+    }
+}

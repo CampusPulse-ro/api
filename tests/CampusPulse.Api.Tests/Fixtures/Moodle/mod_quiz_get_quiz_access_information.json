@@ -1,0 +1,280 @@
+{
+  "function": "mod_quiz_get_quiz_access_information",
+  "calls": [
+    {
+      "label": "alltypes",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 1
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [],
+        "activerulenames": [
+          "quizaccess_openclosedate"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "onepage",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 2
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [],
+        "activerulenames": [
+          "quizaccess_openclosedate"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "sequential",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 3
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [],
+        "activerulenames": [
+          "quizaccess_openclosedate"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "timed",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 4
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [
+          "Limită de timp: 5 min"
+        ],
+        "activerulenames": [
+          "quizaccess_openclosedate",
+          "quizaccess_timelimit"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "password",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 5
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [
+          "Pentru a putea răspunde la acest test aveţi nevoie de parolă"
+        ],
+        "activerulenames": [
+          "quizaccess_openclosedate",
+          "quizaccess_password"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "interactive",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 6
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [],
+        "activerulenames": [
+          "quizaccess_openclosedate"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "immediate",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 7
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [],
+        "activerulenames": [
+          "quizaccess_openclosedate"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "twoattempts",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 8
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [
+          "Încercări permise: 2"
+        ],
+        "activerulenames": [
+          "quizaccess_numattempts",
+          "quizaccess_openclosedate"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "closed",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 10
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [
+          "Încercări permise: 1"
+        ],
+        "activerulenames": [
+          "quizaccess_numattempts",
+          "quizaccess_openclosedate"
+        ],
+        "preventaccessreasons": [
+          "Acest test nu este disponibil acum."
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "label": "notopen",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 11
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [
+          "Încercări permise: 1"
+        ],
+        "activerulenames": [
+          "quizaccess_numattempts",
+          "quizaccess_openclosedate"
+        ],
+        "preventaccessreasons": [
+          "Acest test nu este disponibil acum."
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "label": "essayfiles",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 12
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [],
+        "activerulenames": [
+          "quizaccess_openclosedate"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    },
+    {
+      "label": "securewindow",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 14
+      },
+      "response": {
+        "canattempt": true,
+        "canmanage": false,
+        "canpreview": false,
+        "canreviewmyattempts": true,
+        "canviewreports": false,
+        "accessrules": [
+          "Limită de timp: 10 min"
+        ],
+        "activerulenames": [
+          "quizaccess_openclosedate",
+          "quizaccess_securewindow",
+          "quizaccess_timelimit"
+        ],
+        "preventaccessreasons": [],
+        "warnings": []
+      }
+    }
+  ]
+}

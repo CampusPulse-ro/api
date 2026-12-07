@@ -1,0 +1,17 @@
+{
+  "function": "mod_quiz_get_user_best_grade",
+  "calls": [
+    {
+      "label": "closed",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "quizid": 10
+      },
+      "response": {
+        "hasgrade": false,
+        "warnings": []
+      }
+    }
+  ]
+}
