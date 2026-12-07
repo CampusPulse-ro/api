@@ -37,6 +37,9 @@ public sealed class CampusVirtualOptions
     /// calls, uploads, file fetches): UPT's server isn't ours to load. Calls past it wait their turn
     /// (<see cref="CampusVirtualRateCap"/>).</summary>
     public int MaxCallsPerSecond { get; set; } = 8;
+
+    /// <summary>How long a file link (<see cref="CampusVirtualFileLinks"/>) works, in minutes (1 to 60).</summary>
+    public int FileLinkMinutes { get; set; } = 10;
 }
 
 /// <summary>Whether Campus Virtual can be used here: a key ring when configured (<see cref="Keys"/>), and whether it is
@@ -58,11 +61,12 @@ public static class CampusVirtualSetup
         var settings = section.Get<CampusVirtualOptions>() ?? new CampusVirtualOptions();
         if (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var baseUrl) || baseUrl.Scheme is not ("https" or "http")
             || settings.TokenLifetimeDays < 1 || settings.CallTimeoutSeconds < 1 || settings.UploadTimeoutSeconds < 1
-            || settings.MaxSubmissionBytes < 1 || settings.MaxConnections < 1 || settings.MaxCallsPerSecond < 1)
+            || settings.MaxSubmissionBytes < 1 || settings.MaxConnections < 1 || settings.MaxCallsPerSecond < 1
+            || settings.FileLinkMinutes is < 1 or > 60)
         {
-            throw new InvalidOperationException("CampusVirtual__BaseUrl must be an http(s) URL, and CampusVirtual__TokenLifetimeDays, "
+            throw new InvalidOperationException("CampusVirtual__BaseUrl must be an http(s) URL, CampusVirtual__TokenLifetimeDays, "
                 + "__CallTimeoutSeconds, __UploadTimeoutSeconds, __MaxSubmissionBytes, __MaxConnections and __MaxCallsPerSecond at "
-                + "least 1.");
+                + "least 1, and __FileLinkMinutes 1 to 60.");
         }
 
         CampusVirtualConfiguration configuration;
@@ -99,6 +103,7 @@ public static class CampusVirtualSetup
         builder.Services.AddScoped<CampusVirtualConnections>();
         builder.Services.AddScoped<CampusVirtualFiles>();
         builder.Services.AddScoped<CampusVirtualCourses>();
+        builder.Services.AddSingleton<CampusVirtualFileLinks>();
         builder.Services.AddRequestTimeouts(options => options.AddPolicy(UploadTimeoutPolicy,
             Http.RequestLimits.TimeoutPolicy(TimeSpan.FromSeconds(settings.UploadTimeoutSeconds))));
         return configuration;

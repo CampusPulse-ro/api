@@ -135,6 +135,14 @@ public sealed class CampusVirtualKeyRing
         return Encoding.UTF8.GetString(plain);
     }
 
+    /// <summary>A key of its own for <paramref name="purpose"/> from each key in the file (HKDF-SHA256, the purpose as
+    /// <c>info</c>), by version: what one purpose signs tells nothing about another's keys or the tokens'.</summary>
+    public IReadOnlyDictionary<int, byte[]> DeriveKeys(string purpose)
+    {
+        var info = Encoding.UTF8.GetBytes("CampusPulse " + purpose);
+        return _keys.ToDictionary(k => k.Key, k => HKDF.DeriveKey(HashAlgorithmName.SHA256, k.Value, KeyBytes, salt: [], info));
+    }
+
     /// <summary>The account id as text (<c>D</c> format), UTF-8: the same in any language that reads these rows.</summary>
     private static byte[] AssociatedData(Guid userId) => Encoding.UTF8.GetBytes(userId.ToString("D"));
 }

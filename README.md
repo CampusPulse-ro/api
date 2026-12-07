@@ -40,7 +40,7 @@ Environment variables only:
 | `Push__Expo__AccessToken` | optional: an Expo access token, sent as `Authorization: Bearer` to Expo's push API. Needed only once "enhanced security for push notifications" is turned on for the Expo project |
 | `Reminders__Enabled` | `false` stops sending class reminders (see [Class reminders](#class-reminders)); default `true`. The tests turn it off |
 | `RateLimits__Enabled` | `false` turns the rate limits off (load tests, an emergency); default `true`. See [Rate limits](#rate-limits) |
-| `RateLimits__<bucket>__Burst`, `RateLimits__<bucket>__PerMinute` | the token buckets: `SignedIn` (per student) 100 / 100, `Anonymous` (per client IP) 300 / 300, `Writes` 30 / 30, `Auth` (`/auth/*`, per client IP) 60 / 60, `Account` (`POST`/`DELETE /me`, linking UPT) 10 / 1, `CampusVirtual` (`/me/campus-virtual*`, per student) 60 / 30, `CampusVirtualFiles` (`/me/campus-virtual/files/*`, per student, instead of `CampusVirtual`) 120 / 120. A value below 1 fails the start |
+| `RateLimits__<bucket>__Burst`, `RateLimits__<bucket>__PerMinute` | the token buckets: `SignedIn` (per student) 100 / 100, `Anonymous` (per client IP) 300 / 300, `Writes` 30 / 30, `Auth` (`/auth/*`, per client IP) 60 / 60, `Account` (`POST`/`DELETE /me`, linking UPT) 10 / 1, `CampusVirtual` (`/me/campus-virtual*`, per student) 60 / 30, `CampusVirtualFiles` (`/me/campus-virtual/files/*` per student, file links per client IP; instead of `CampusVirtual`) 120 / 120. A value below 1 fails the start |
 | `RateLimits__EmailStart__Limit`, `RateLimits__EmailStart__WindowMinutes` | `POST /auth/email/start` per client IP: 20 an hour by default. Raise it for an event where many students share one network (a lab, the dorms); the per-address limits stay |
 | `TimetableCache__VersionCheckSeconds` | how often, at most, the cached timetable asks the database whether an import ran; default `10` (see [Timetable cache](#timetable-cache)) |
 | `Limits__MaxRequestBodyBytes` | the largest request body Kestrel takes; default `16384` (16 KiB). Larger is a 413 ProblemDetails. A Campus Virtual submission has its own (`CampusVirtual__MaxSubmissionBytes`) |
@@ -53,6 +53,7 @@ Environment variables only:
 | `CampusVirtual__CallTimeoutSeconds`, `CampusVirtual__UploadTimeoutSeconds` | one web service call's timeout, default `20`; a submission with files (the request and each upload), default `300` |
 | `CampusVirtual__MaxSubmissionBytes` | the largest submission request, files and fields together; default `110100480` (105 MiB: UPT allows 100 MB a file) |
 | `CampusVirtual__MaxCallsPerSecond` | the most calls this process makes to Campus Virtual a second, every student's together (web service calls, uploads, file fetches); default `8`. Past it calls wait their turn within their own timeout (see [Campus Virtual](#campus-virtual)) |
+| `CampusVirtual__FileLinkMinutes` | how long a file link works (see [Campus Virtual](#campus-virtual)), 1 to 60 minutes; default `10` |
 | `CampusVirtual__MaxConnections` | the most connections one process opens to Campus Virtual at once (more calls wait); default `24`. On the Pi each is a tunnel of the egress proxy stage and prod share, sized for both (`MaxClients` in [`deploy/pi/tinyproxy.conf`](deploy/pi/tinyproxy.conf)) |
 
 ## Sign-in
@@ -647,7 +648,10 @@ in meaning):
 | `GET /me/campus-virtual/search?q=&course=` | the names CampusPulse kept (courses, sections, activities, files) and labels' text, every word a prefix, diacritics and case ignored ("masurari" finds "Măsurări"); at most 50, `more` when there were more. No call to Campus Virtual: a course is searchable once its page was opened |
 | `GET /me/campus-virtual/history`, `GET …/history/{courseId}` | the courses Campus Virtual no longer gives (UPT unenrols past years in the autumn) that CampusPulse kept: their structure and the student's grades, read-only. Files open only if the device saved them |
 | `DELETE /me/campus-virtual/history/{courseId}`, `DELETE /me/campus-virtual/history` | **204**: deletes what CampusPulse kept (a course still enrolled is kept again the next time its page opens) |
-| `GET /me/campus-virtual/files/{fileId}` | the file's bytes, streamed from Campus Virtual: `Range` (206), `If-None-Match` (304), `ETag`, `Last-Modified`; `?download=true` as an attachment; its name from Campus Virtual's listing (UTF-8 `filename*`). **404** for a file id the student wasn't given |
+| `GET /me/campus-virtual/files/{fileId}` | the file's bytes, streamed from Campus Virtual: `Range` (206), `If-None-Match` (304), `ETag`, `Last-Modified`; `?download=true` as an attachment; its name from Campus Virtual's listing (UTF-8 `filename*`); `private, no-cache`. **404** for a file id the student wasn't given |
+| `POST /me/campus-virtual/files/{fileId}/link` | `{ fileId, url, expiresAt }`: a **file link**, `/campus-virtual/files/{fileId}?exp=…&sig=…` (relative to the API), that works **without a bearer** for `CampusVirtual__FileLinkMinutes` (10), for where a page can't attach a token: `<img>`, `<video>` (seeking), pdf.js, a download (add `&download=true`). **404** for a file id the student wasn't given |
+| `POST /me/campus-virtual/files/links` | `{ "fileIds": [...] }` (1 to 100) → `{ links: [...] }`: the same for many files in one request (a page's images, a folder); ids the student wasn't given are left out. One request instead of one write each (the `Writes` bucket is 30 a minute) |
+| `GET /campus-virtual/files/{fileId}?exp=&sig=` | no bearer: the file, as the route above serves it, with the same student's connection. **404** for a link this server didn't sign or one altered (file, expiry or signature), **403** `campus-virtual-link-expired` past `exp` (ask for a new one) |
 
 A course Campus Virtual no longer gives answers **410** `campus-virtual-no-access` with `historyAvailable`. **Files:** every
 file a response names (course files, folder files, a page's or a label's images, staff photos, the course image) is
@@ -656,7 +660,12 @@ at `/me/campus-virtual/files/{fileId}` (relative: fetch it from the API with the
 a student whose own listing named it, only from Campus Virtual's own `/webservice/pluginfile.php` (never another host:
 the token goes with the request; bare `/pluginfile.php` URLs in HTML are rewritten), and checks Campus Virtual's answer
 (a refused token comes as HTTP 200 JSON). The token travels in the query string, as Moodle wants it; the Moodle client
-logs no URLs (its HTTP client has no loggers; a test reads every log line down to Trace). Campus Virtual's HTML
+logs no URLs (its HTTP client has no loggers; a test reads every log line down to Trace). **File links** carry
+`sig`, an HMAC-SHA256 over the account id, the file id and `exp` with a key derived (HKDF) from the Campus Virtual key
+file, checked in constant time: a link signed with an older key works while that key is in the file. The request log
+has paths only, never query strings, so `sig` isn't logged by the API (nginx's access log has it until it expires).
+A file answer carries the API's headers like any other (`default-src 'none'` CSP, `nosniff`, `no-referrer`), so an
+HTML or SVG file opened from a link runs nothing. Campus Virtual's HTML
 (labels, pages, summaries, feedback) is sanitised (no scripts, event handlers, frames or `javascript:` links).
 
 **The global cap:** every student's calls to Campus Virtual together (web service calls, uploads, file fetches) go at
@@ -894,7 +903,7 @@ ASP.NET Core's rate limiter with token buckets in memory (`RateLimitSetup`). A b
 | `Auth` | client IP | 60 / 60 | every `/auth/*` request, first (instead of `Writes`: signing in is anonymous, and a shared network shouldn't share 30 a minute) |
 | `Account` | student | 10 / 1 | `POST /me`, `DELETE /me`, `POST`/`DELETE /me/identities/upt-microsoft`, as well |
 | `CampusVirtual` | student | 60 / 30 | every `/me/campus-virtual*` request, as well: each calls cv.upt.ro |
-| `CampusVirtualFiles` | student | 120 / 120 | `GET /me/campus-virtual/files/*`, instead of `CampusVirtual`: a viewer reads a PDF or a video in many ranges |
+| `CampusVirtualFiles` | student; client IP for file links | 120 / 120 | `/me/campus-virtual/files/*` and `GET /campus-virtual/files/*`, instead of `CampusVirtual`: a viewer reads a PDF or a video in many ranges |
 
 `POST /auth/email/start` is also limited to **20 an hour per client IP** (a fixed window, `RateLimits:EmailStart`), and
 each address to **3 codes per 15 minutes and 10 a day**: that limit is in the database (an address's row in
@@ -960,6 +969,10 @@ classes. A request only turns weeks into dates.
 - A student's own data (`/me…`): `private, no-store`, so a browser never writes it to its disk cache (a shared lab PC
   keeps nothing after sign-out). It still carries its `ETag`: a client that keeps its own copy can send
   `If-None-Match` and get a 304.
+- Campus Virtual files (`/me/campus-virtual/files/{id}`, file links): `private, no-cache` with Campus Virtual's `ETag`,
+  so a browser may keep a file and asks again before using it (a 304 when it hasn't changed). File ids are per student,
+  so one browser shared by two students never answers one with the other's copy; the files do stay in that browser's
+  cache after sign-out.
 - Everything else (writes, errors, health): `no-store`.
 
 ### Compression
@@ -981,7 +994,9 @@ credentialed requests mixing attacker input with a secret, and this API takes be
 - CORS allows only `Cors__AllowedOrigins__<n>`. Checked on the Pi (2026-11-23): prod `https://campuspulse.thorsp.net`
   and `https://campuspulse-web.pages.dev`; stage the staging and preview Pages sites and the local dev servers
   (`localhost:5173`, `:8081`). Browsers may reuse a preflight for 2 hours (`Access-Control-Max-Age`): every call carries
-  `Authorization`, so every call would otherwise need an `OPTIONS` first.
+  `Authorization`, so every call would otherwise need an `OPTIONS` first. Scripts may read `X-Request-Id`,
+  `Retry-After`, `ETag`, and for Campus Virtual files `Accept-Ranges`, `Content-Range` and `Content-Disposition` (pdf.js
+  reads a file in ranges only when it can see them).
 
 ### Database
 

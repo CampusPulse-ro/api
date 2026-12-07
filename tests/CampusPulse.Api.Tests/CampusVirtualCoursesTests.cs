@@ -425,6 +425,108 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
         Assert.Equal(6, await db.CampusVirtualCourses.CountAsync(c => c.UserId == student.Id));
     }
 
+    private static async Task<CampusVirtualFileRef> LecturePdf(LabApp lab, CampusVirtualApp.Student student)
+    {
+        var contents = await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        return CourseContents.Leaves(contents.Sections).Single(i => i.Cmid == 48).Files.Single();
+    }
+
+    [PostgresFact]
+    public async Task A_file_link_works_without_a_bearer_with_ranges_until_it_expires()
+    {
+        var logs = new CollectingLoggerProvider();
+        using var lab = new LabApp(factory, logs);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        var pdf = await LecturePdf(lab, student);
+
+        var link = await lab.App.Read<CampusVirtualFileLink>(
+            await lab.App.Accounts.Post($"/me/campus-virtual/files/{pdf.FileId}/link", new { }, student.AccessToken));
+
+        Assert.Equal(pdf.FileId, link.FileId);
+        Assert.StartsWith($"/campus-virtual/files/{pdf.FileId}?exp=", link.Url, StringComparison.Ordinal);
+        Assert.Equal(lab.App.Accounts.Clock.GetUtcNow().ToUnixTimeSeconds() + 600, link.ExpiresAt.ToUnixTimeSeconds());
+        var client = lab.App.Accounts.Client;
+        var whole = await client.GetAsync(link.Url);
+        Assert.Equal(HttpStatusCode.OK, whole.StatusCode);
+        Assert.Equal(Pdf, await whole.Content.ReadAsByteArrayAsync());
+        Assert.Equal(("application/pdf", "inline"), (whole.Content.Headers.ContentType?.MediaType, whole.Content.Headers.ContentDisposition?.DispositionType));
+        Assert.True(whole.Headers.CacheControl is { Private: true, NoCache: true, NoStore: false }, $"{whole.Headers.CacheControl}");
+
+        // Seeking, as a <video> or pdf.js does; a download link; the browser asking again with the ETag.
+        var part = new HttpRequestMessage(HttpMethod.Get, link.Url + "&download=true");
+        part.Headers.Range = new RangeHeaderValue(100, 199);
+        var partial = await client.SendAsync(part);
+        Assert.Equal(HttpStatusCode.PartialContent, partial.StatusCode);
+        Assert.Equal(Pdf[100..200], await partial.Content.ReadAsByteArrayAsync());
+        Assert.Equal("attachment", partial.Content.Headers.ContentDisposition?.DispositionType);
+        var again = new HttpRequestMessage(HttpMethod.Get, link.Url);
+        again.Headers.TryAddWithoutValidation("If-None-Match", whole.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.NotModified, (await client.SendAsync(again)).StatusCode);
+
+        // Past its expiry: 403, and nothing is asked of Campus Virtual. A new link works again.
+        var fetches = lab.App.Moodle.CallsOf("webservice_pluginfile").Count();
+        lab.App.Accounts.Clock.Advance(TimeSpan.FromMinutes(10));
+        var (status, type, _) = await CampusVirtualApp.ProblemOf(await client.GetAsync(link.Url));
+        Assert.Equal((HttpStatusCode.Forbidden, "campus-virtual-link-expired"), (status, type));
+        Assert.Equal(fetches, lab.App.Moodle.CallsOf("webservice_pluginfile").Count());
+        var fresh = await lab.App.Read<CampusVirtualFileLink>(
+            await lab.App.Accounts.Post($"/me/campus-virtual/files/{pdf.FileId}/link", new { }, student.AccessToken));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(fresh.Url)).StatusCode);
+
+        // The student's token went to Campus Virtual; the link's signature is in no log line (the request log has no query).
+        Assert.All(lab.App.Moodle.CallsOf("webservice_pluginfile"), c => Assert.Equal(student.MoodleToken, c.Token));
+        var sig = link.Url[(link.Url.IndexOf("sig=", StringComparison.Ordinal) + 4)..];
+        Assert.DoesNotContain(logs.Entries, e => e.Message.Contains(sig, StringComparison.Ordinal)
+            || e.Message.Contains(student.MoodleToken, StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
+    public async Task A_file_link_is_only_made_for_the_students_own_file_and_an_altered_one_is_refused()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        var other = await lab.App.ConnectedStudent(moodleUserId: 3);
+        var pdf = await LecturePdf(lab, student);
+        var otherPdf = await LecturePdf(lab, other); // the same file on Campus Virtual, the other student's own id
+        Assert.NotEqual(pdf.FileId, otherPdf.FileId);
+        var accounts = lab.App.Accounts;
+
+        // Another student can't have a link made to this student's file id, one at a time or in a batch.
+        Assert.Equal(HttpStatusCode.NotFound, (await accounts.Post($"/me/campus-virtual/files/{pdf.FileId}/link", new { }, other.AccessToken)).StatusCode);
+        var batch = await lab.App.Read<CampusVirtualFileLinkList>(await accounts.Post("/me/campus-virtual/files/links",
+            new { fileIds = new[] { pdf.FileId, otherPdf.FileId, Guid.NewGuid(), otherPdf.FileId } }, other.AccessToken));
+        Assert.Equal([otherPdf.FileId], batch.Links.Select(l => l.FileId));
+        Assert.Equal(HttpStatusCode.OK, (await accounts.Client.GetAsync(batch.Links.Single().Url)).StatusCode);
+        foreach (var count in new[] { 0, CampusVirtualFileLinks.MaxBatch + 1 })
+        {
+            var ids = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
+            Assert.Equal(HttpStatusCode.BadRequest, (await accounts.Post("/me/campus-virtual/files/links", new { fileIds = ids }, other.AccessToken)).StatusCode);
+        }
+
+        // Altered links are 404 (never "expired"), and nothing is asked of Campus Virtual.
+        var link = await lab.App.Read<CampusVirtualFileLink>(
+            await accounts.Post($"/me/campus-virtual/files/{pdf.FileId}/link", new { }, student.AccessToken));
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri("https://api.test" + link.Url).Query);
+        var (exp, sig) = (long.Parse(query["exp"]!, System.Globalization.CultureInfo.InvariantCulture), query["sig"].ToString());
+        var fetches = lab.App.Moodle.CallsOf("webservice_pluginfile").Count();
+        foreach (var altered in new[]
+                 {
+                     $"/campus-virtual/files/{pdf.FileId}?exp={exp}&sig={(sig[0] == 'A' ? 'B' : 'A')}{sig[1..]}",
+                     $"/campus-virtual/files/{pdf.FileId}?exp={exp + 3600}&sig={sig}",
+                     $"/campus-virtual/files/{otherPdf.FileId}?exp={exp}&sig={sig}",
+                     $"/campus-virtual/files/{Guid.NewGuid()}?exp={exp}&sig={sig}",
+                     $"/campus-virtual/files/{pdf.FileId}?exp={exp}",
+                     $"/campus-virtual/files/{pdf.FileId}?exp=soon&sig={sig}",
+                     $"/campus-virtual/files/{pdf.FileId}",
+                 })
+        {
+            Assert.True((await accounts.Client.GetAsync(altered)).StatusCode == HttpStatusCode.NotFound, altered);
+        }
+
+        Assert.Equal(fetches, lab.App.Moodle.CallsOf("webservice_pluginfile").Count());
+        Assert.Equal(HttpStatusCode.OK, (await accounts.Client.GetAsync(link.Url)).StatusCode);
+    }
+
     [PostgresFact]
     public async Task A_course_comes_with_its_staff_and_whether_they_can_be_messaged()
     {
@@ -460,6 +562,7 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
         Assert.Equal(("inline", "Lecture 1 - Introduction.pdf"), (whole.Content.Headers.ContentDisposition?.DispositionType,
             whole.Content.Headers.ContentDisposition?.FileNameStar));
         var etag = whole.Headers.ETag!.Tag;
+        Assert.True(whole.Headers.CacheControl is { Private: true, NoCache: true, NoStore: false }, $"{whole.Headers.CacheControl}");
 
         var request = new HttpRequestMessage(HttpMethod.Get, $"/me/campus-virtual/files/{pdf.FileId}?download=true");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);

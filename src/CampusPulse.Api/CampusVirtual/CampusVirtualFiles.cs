@@ -143,6 +143,16 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
     public Task<CampusVirtualFile?> FindAsync(Guid userId, Guid fileId, CancellationToken cancellationToken) =>
         db.CampusVirtualFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fileId && f.UserId == userId, cancellationToken);
 
+    /// <summary>The file with this id, whoever's it is, or null: for a file link, whose signature then says whether it is
+    /// that student's.</summary>
+    public Task<CampusVirtualFile?> FindAsync(Guid fileId, CancellationToken cancellationToken) =>
+        db.CampusVirtualFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fileId, cancellationToken);
+
+    /// <summary>Which of these ids are the student's own files.</summary>
+    public async Task<HashSet<Guid>> OwnAsync(Guid userId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken) =>
+        [.. await db.CampusVirtualFiles.AsNoTracking().Where(f => f.UserId == userId && fileIds.Contains(f.Id)).Select(f => f.Id)
+            .ToListAsync(cancellationToken)];
+
     /// <summary>
     /// Campus Virtual's HTML (a label, a page, a summary) as clients may show it: sanitised (no scripts, event handlers,
     /// frames, forms or <c>javascript:</c> links), and every Campus Virtual file it points at (images, links) registered

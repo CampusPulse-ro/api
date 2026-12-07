@@ -11,6 +11,94 @@ using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.Tests;
 
+/// <summary>File links (CampusPulse-ro/api#86): one student's file until <c>exp</c>, signed with a key derived from the key
+/// file.</summary>
+public sealed class CampusVirtualFileLinkTests
+{
+    private static string KeyLine(int version) => $"{version}={Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))}";
+
+    private static CampusVirtualFileLinks Links(CampusVirtualKeyRing? keys, TimeProvider time) =>
+        new(new CampusVirtualConfiguration(keys, Ephemeral: false), Options.Create(new CampusVirtualOptions()), time);
+
+    private static (long Exp, string Sig) Parts(CampusVirtualFileLink link)
+    {
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri("https://api.test" + link.Url).Query);
+        return (long.Parse(query["exp"]!, System.Globalization.CultureInfo.InvariantCulture), query["sig"]!);
+    }
+
+    [Fact]
+    public void A_link_works_for_its_student_and_file_until_it_expires()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var links = Links(CampusVirtualKeyRing.Parse([KeyLine(1)], "test"), clock);
+        var (user, file) = (Guid.NewGuid(), Guid.NewGuid());
+
+        var link = links.Create(user, file);
+        var (exp, sig) = Parts(link);
+
+        Assert.StartsWith($"/campus-virtual/files/{file}?exp=", link.Url, StringComparison.Ordinal);
+        Assert.Equal(clock.GetUtcNow().ToUnixTimeSeconds() + 600, exp);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(exp), link.ExpiresAt);
+        Assert.Equal(43, sig.Length); // HMAC-SHA256, base64url
+        Assert.Equal(CampusVirtualLinkCheck.Valid, links.Check(user, file, exp, sig));
+        clock.Advance(TimeSpan.FromSeconds(599));
+        Assert.Equal(CampusVirtualLinkCheck.Valid, links.Check(user, file, exp, sig));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(CampusVirtualLinkCheck.Expired, links.Check(user, file, exp, sig));
+    }
+
+    [Fact]
+    public void An_altered_link_or_one_for_another_student_or_file_is_invalid()
+    {
+        var keys = CampusVirtualKeyRing.Parse([KeyLine(1)], "test");
+        var links = Links(keys, TimeProvider.System);
+        var (user, file) = (Guid.NewGuid(), Guid.NewGuid());
+        var (exp, sig) = Parts(links.Create(user, file));
+        var flipped = (sig[0] == 'A' ? "B" : "A") + sig[1..];
+
+        Assert.Equal(CampusVirtualLinkCheck.Invalid, links.Check(user, file, exp, flipped));
+        Assert.Equal(CampusVirtualLinkCheck.Invalid, links.Check(user, file, exp + 3600, sig)); // a later expiry isn't signed
+        Assert.Equal(CampusVirtualLinkCheck.Invalid, links.Check(user, file, exp - 3600, sig)); // nor an earlier one: not "expired"
+        Assert.Equal(CampusVirtualLinkCheck.Invalid, links.Check(Guid.NewGuid(), file, exp, sig));
+        Assert.Equal(CampusVirtualLinkCheck.Invalid, links.Check(user, Guid.NewGuid(), exp, sig));
+        Assert.All(new string?[] { null, "", "abc", sig[..42], sig + "A", "!" + sig[1..], Convert.ToBase64String(new byte[31]) },
+            bad => Assert.Equal(CampusVirtualLinkCheck.Invalid, links.Check(user, file, exp, bad)));
+        // Another server's key, and a server without one, accept nothing.
+        Assert.Equal(CampusVirtualLinkCheck.Invalid, Links(CampusVirtualKeyRing.Parse([KeyLine(1)], "test"), TimeProvider.System).Check(user, file, exp, sig));
+        Assert.Equal(CampusVirtualLinkCheck.Invalid, Links(null, TimeProvider.System).Check(user, file, exp, sig));
+    }
+
+    [Fact]
+    public void Links_are_signed_with_the_current_key_and_older_ones_verify_while_their_key_is_in_the_file()
+    {
+        var (line1, line2) = (KeyLine(1), KeyLine(2));
+        var (user, file) = (Guid.NewGuid(), Guid.NewGuid());
+        var (oldExp, oldSig) = Parts(Links(CampusVirtualKeyRing.Parse([line1], "test"), TimeProvider.System).Create(user, file));
+
+        var rotated = Links(CampusVirtualKeyRing.Parse([line1, line2], "test"), TimeProvider.System);
+        var (newExp, newSig) = Parts(rotated.Create(user, file));
+
+        Assert.Equal(CampusVirtualLinkCheck.Valid, rotated.Check(user, file, oldExp, oldSig));
+        var onlyNew = Links(CampusVirtualKeyRing.Parse([line2], "test"), TimeProvider.System);
+        Assert.Equal(CampusVirtualLinkCheck.Valid, onlyNew.Check(user, file, newExp, newSig));
+        Assert.Equal(CampusVirtualLinkCheck.Invalid, onlyNew.Check(user, file, oldExp, oldSig));
+    }
+
+    [Fact]
+    public void A_purpose_key_is_not_the_token_key_and_differs_by_purpose()
+    {
+        var line = KeyLine(1);
+        var keys = CampusVirtualKeyRing.Parse([line], "test");
+
+        var links = keys.DeriveKeys("campus-virtual file links v1")[1];
+
+        Assert.Equal(32, links.Length);
+        Assert.NotEqual(Convert.FromBase64String(line[2..]), links);
+        Assert.NotEqual(links, keys.DeriveKeys("something else")[1]);
+        Assert.Equal(links, CampusVirtualKeyRing.Parse([line], "again").DeriveKeys("campus-virtual file links v1")[1]);
+    }
+}
+
 /// <summary>The token's encryption (CampusPulse-ro/api#86): AES-256-GCM under the key file's current version, the account
 /// id as associated data.</summary>
 public sealed class CampusVirtualKeyTests
