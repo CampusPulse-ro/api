@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using CampusPulse.Api.Auth;
+using CampusPulse.Api.CampusVirtual;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
@@ -81,8 +82,10 @@ public sealed class RateLimitOptions
     /// a few at once (the deadlines and each course's completion).</summary>
     public TokenBucket CampusVirtual { get; set; } = new() { Burst = 60, PerMinute = 30 };
 
-    /// <summary><c>GET /me/campus-virtual/files/{id}</c>, per student, instead of <see cref="CampusVirtual"/>: a viewer reads a
-    /// PDF or a video in many ranges. The global cap on calls to Campus Virtual still applies.</summary>
+    /// <summary>A student's Campus Virtual files, instead of <see cref="CampusVirtual"/>: <c>/me/campus-virtual/files/*</c>
+    /// and file links (counted as the link's student when its signature holds; one that fails has only
+    /// <see cref="Anonymous"/>), because a viewer reads a PDF or a video in many ranges. The global cap on calls to Campus
+    /// Virtual still applies.</summary>
     public TokenBucket CampusVirtualFiles { get; set; } = new() { Burst = 120, PerMinute = 120 };
 
     internal IEnumerable<(string Name, TokenBucket Bucket)> Buckets() =>
@@ -164,8 +167,11 @@ public static class RateLimitSetup
         limiter.AddPolicy(AccountPolicy, context => RateLimitPartition.GetTokenBucketLimiter(ClientKey(context), _ => settings.Account.Options()));
         limiter.AddPolicy(CampusVirtualPolicy, context =>
             RateLimitPartition.GetTokenBucketLimiter("cv:" + ClientKey(context), _ => settings.CampusVirtual.Options()));
-        limiter.AddPolicy(CampusVirtualFilesPolicy, context =>
-            RateLimitPartition.GetTokenBucketLimiter("cvf:" + ClientKey(context), _ => settings.CampusVirtualFiles.Options()));
+        // A student's files, by bearer or by link, share one bucket. A request no student is counted for (a file link whose
+        // signature fails) has only the per-address Anonymous bucket of the global limiter: generous, and enough against abuse.
+        limiter.AddPolicy(CampusVirtualFilesPolicy, context => ClientKey(context) is var key && key.StartsWith(UserPrefix, StringComparison.Ordinal)
+            ? RateLimitPartition.GetTokenBucketLimiter("cvf:" + key, _ => settings.CampusVirtualFiles.Options())
+            : RateLimitPartition.GetNoLimiter("cvf:unsigned"));
         limiter.AddPolicy(EmailStartPolicy, context =>
             RateLimitPartition.GetFixedWindowLimiter(AddressKey(context.Connection.RemoteIpAddress), _ => settings.EmailStart.Options()));
         limiter.OnRejected = async (rejected, cancellationToken) =>
@@ -190,10 +196,12 @@ public static class RateLimitSetup
         };
     }
 
-    /// <summary>Who a request is counted as: <c>user:&lt;account id&gt;</c> for one of our tokens,
-    /// <c>user:upt:&lt;oid&gt;</c> for a UPT Entra token (installed app versions; resolving its account would cost a
-    /// query per request), else <c>ip:&lt;address&gt;</c>, the client's address as <c>ForwardedHeaders</c> found it behind
-    /// nginx. An invalid token never gets this far signed in, so made-up ids can't open new buckets.</summary>
+    /// <summary>Who a request is counted as: <c>user:&lt;account id&gt;</c> for one of our tokens, and for a Campus Virtual
+    /// file link whose signature holds (its student, so a class behind one campus address doesn't share a bucket;
+    /// <see cref="CampusVirtualFileLinks.SignedUserOf"/>), <c>user:upt:&lt;oid&gt;</c> for a UPT Entra token (installed app
+    /// versions; resolving its account would cost a query per request), else <c>ip:&lt;address&gt;</c>, the client's address
+    /// as <c>ForwardedHeaders</c> found it behind nginx. An invalid token or link signature never counts as a student, so
+    /// made-up ids can't open new buckets.</summary>
     public static string ClientKey(HttpContext context)
     {
         if (context.User.Identity?.IsAuthenticated == true)
@@ -207,6 +215,11 @@ public static class RateLimitSetup
             {
                 return UserPrefix + "upt:" + oid;
             }
+        }
+
+        if (CampusVirtualFileLinks.SignedUserOf(context) is { } linkUser)
+        {
+            return UserPrefix + linkUser.ToString("D");
         }
 
         return "ip:" + AddressKey(context.Connection.RemoteIpAddress);

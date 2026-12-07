@@ -378,10 +378,15 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
 
     private sealed class LabApp : IDisposable
     {
-        public LabApp(PostgresAppFactory factory, CollectingLoggerProvider? logs = null)
+        public LabApp(PostgresAppFactory factory, CollectingLoggerProvider? logs = null, Dictionary<string, string>? settings = null)
         {
             // With a log collector, everything down to Trace: a URL with the token would show there.
-            var settings = logs is null ? null : new Dictionary<string, string> { ["Logging:LogLevel:Default"] = "Trace" };
+            settings ??= [];
+            if (logs is not null)
+            {
+                settings["Logging:LogLevel:Default"] = "Trace";
+            }
+
             App = new CampusVirtualApp(factory, settings: settings, logs: logs, baseUrl: LabFixtures.Site);
             Contents = LabFixtures.ContentsLabels.ToDictionary(c => c.Key, c => LabFixtures.Response("core_course_get_contents", c.Value));
             LabFixtures.Use(App.Moodle, Contents);
@@ -443,16 +448,16 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
             await lab.App.Accounts.Post($"/me/campus-virtual/files/{pdf.FileId}/link", new { }, student.AccessToken));
 
         Assert.Equal(pdf.FileId, link.FileId);
-        Assert.StartsWith($"/campus-virtual/files/{pdf.FileId}?exp=", link.Url, StringComparison.Ordinal);
+        Assert.StartsWith($"/campus-virtual/files/{pdf.FileId}?user={student.Id:D}&exp=", link.Url, StringComparison.Ordinal);
         Assert.Equal(lab.App.Accounts.Clock.GetUtcNow().ToUnixTimeSeconds() + 600, link.ExpiresAt.ToUnixTimeSeconds());
         var client = lab.App.Accounts.Client;
         var whole = await client.GetAsync(link.Url);
         Assert.Equal(HttpStatusCode.OK, whole.StatusCode);
         Assert.Equal(Pdf, await whole.Content.ReadAsByteArrayAsync());
         Assert.Equal(("application/pdf", "inline"), (whole.Content.Headers.ContentType?.MediaType, whole.Content.Headers.ContentDisposition?.DispositionType));
-        Assert.True(whole.Headers.CacheControl is { Private: true, NoCache: true, NoStore: false }, $"{whole.Headers.CacheControl}");
+        Assert.True(whole.Headers.CacheControl is { Private: true, NoStore: true }, $"{whole.Headers.CacheControl}");
 
-        // Seeking, as a <video> or pdf.js does; a download link; the browser asking again with the ETag.
+        // Seeking, as a <video> or pdf.js does; a download link; a client that kept a copy asking with the ETag.
         var part = new HttpRequestMessage(HttpMethod.Get, link.Url + "&download=true");
         part.Headers.Range = new RangeHeaderValue(100, 199);
         var partial = await client.SendAsync(part);
@@ -507,16 +512,20 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
         var link = await lab.App.Read<CampusVirtualFileLink>(
             await accounts.Post($"/me/campus-virtual/files/{pdf.FileId}/link", new { }, student.AccessToken));
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri("https://api.test" + link.Url).Query);
-        var (exp, sig) = (long.Parse(query["exp"]!, System.Globalization.CultureInfo.InvariantCulture), query["sig"].ToString());
+        var (exp, sig, user) = (long.Parse(query["exp"]!, System.Globalization.CultureInfo.InvariantCulture), query["sig"].ToString(), student.Id);
         var fetches = lab.App.Moodle.CallsOf("webservice_pluginfile").Count();
         foreach (var altered in new[]
                  {
-                     $"/campus-virtual/files/{pdf.FileId}?exp={exp}&sig={(sig[0] == 'A' ? 'B' : 'A')}{sig[1..]}",
-                     $"/campus-virtual/files/{pdf.FileId}?exp={exp + 3600}&sig={sig}",
-                     $"/campus-virtual/files/{otherPdf.FileId}?exp={exp}&sig={sig}",
-                     $"/campus-virtual/files/{Guid.NewGuid()}?exp={exp}&sig={sig}",
-                     $"/campus-virtual/files/{pdf.FileId}?exp={exp}",
-                     $"/campus-virtual/files/{pdf.FileId}?exp=soon&sig={sig}",
+                     $"/campus-virtual/files/{pdf.FileId}?user={user}&exp={exp}&sig={(sig[0] == 'A' ? 'B' : 'A')}{sig[1..]}",
+                     $"/campus-virtual/files/{pdf.FileId}?user={user}&exp={exp + 3600}&sig={sig}",
+                     $"/campus-virtual/files/{otherPdf.FileId}?user={user}&exp={exp}&sig={sig}",
+                     $"/campus-virtual/files/{pdf.FileId}?user={other.Id}&exp={exp}&sig={sig}",
+                     $"/campus-virtual/files/{otherPdf.FileId}?user={other.Id}&exp={exp}&sig={sig}",
+                     $"/campus-virtual/files/{Guid.NewGuid()}?user={user}&exp={exp}&sig={sig}",
+                     $"/campus-virtual/files/{pdf.FileId}?exp={exp}&sig={sig}",
+                     $"/campus-virtual/files/{pdf.FileId}?user=someone&exp={exp}&sig={sig}",
+                     $"/campus-virtual/files/{pdf.FileId}?user={user}&exp={exp}",
+                     $"/campus-virtual/files/{pdf.FileId}?user={user}&exp=soon&sig={sig}",
                      $"/campus-virtual/files/{pdf.FileId}",
                  })
         {
@@ -525,6 +534,57 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
 
         Assert.Equal(fetches, lab.App.Moodle.CallsOf("webservice_pluginfile").Count());
         Assert.Equal(HttpStatusCode.OK, (await accounts.Client.GetAsync(link.Url)).StatusCode);
+    }
+
+    /// <summary>A class behind one campus address: each student's links take from their own files bucket (shared with
+    /// their bearer requests), and links whose signature fails only from the address's Anonymous bucket.</summary>
+    [PostgresFact]
+    public async Task File_links_are_counted_per_student_not_per_address()
+    {
+        using var lab = new LabApp(factory, settings: new Dictionary<string, string>
+        {
+            ["RateLimits:CampusVirtualFiles:Burst"] = "3",
+            ["RateLimits:CampusVirtualFiles:PerMinute"] = "1",
+            ["RateLimits:Anonymous:Burst"] = "6",
+            ["RateLimits:Anonymous:PerMinute"] = "1",
+        });
+        var accounts = lab.App.Accounts;
+        var students = new List<(CampusVirtualApp.Student Student, CampusVirtualFileRef Pdf)>();
+        for (var i = 0; i < 3; i++)
+        {
+            var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+            students.Add((student, await LecturePdf(lab, student)));
+        }
+
+        async Task<string> LinkOf(int i) => (await lab.App.Read<CampusVirtualFileLink>(await accounts.Post(
+            $"/me/campus-virtual/files/{students[i].Pdf.FileId}/link", new { }, students[i].Student.AccessToken))).Url;
+
+        // The first student uses up their bucket (a link, two reads), by link and by bearer alike.
+        var first = await LinkOf(0);
+        Assert.Equal(HttpStatusCode.OK, (await accounts.Client.GetAsync(first)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await accounts.Client.GetAsync(first)).StatusCode);
+        Assert.Equal((HttpStatusCode.TooManyRequests, "rate-limited"), await AccountsApp.Problem(await accounts.Client.GetAsync(first)));
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await lab.App.Get(students[0].Student, $"/me/campus-virtual/files/{students[0].Pdf.FileId}")).StatusCode);
+
+        // The second, from the same address, isn't touched.
+        var second = await LinkOf(1);
+        Assert.Equal(HttpStatusCode.OK, (await accounts.Client.GetAsync(second)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await accounts.Client.GetAsync(second)).StatusCode);
+
+        // Links whose signature fails: the address's Anonymous bucket holds them (6 here, some already taken by the
+        // students' sign-ins, which are anonymous too).
+        var forged = $"/campus-virtual/files/{students[2].Pdf.FileId}?user={students[2].Student.Id}&exp=4102444800&sig={new string('A', 43)}";
+        var statuses = new List<HttpStatusCode>();
+        while (statuses.Count < 7 && statuses.LastOrDefault() != HttpStatusCode.TooManyRequests)
+        {
+            statuses.Add((await accounts.Client.GetAsync(forged)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+        Assert.All(statuses[..^1], status => Assert.Equal(HttpStatusCode.NotFound, status));
+
+        // Signed links from that address still work: they never count against it.
+        Assert.Equal(HttpStatusCode.OK, (await accounts.Client.GetAsync(await LinkOf(2))).StatusCode);
     }
 
     [PostgresFact]
@@ -562,7 +622,7 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
         Assert.Equal(("inline", "Lecture 1 - Introduction.pdf"), (whole.Content.Headers.ContentDisposition?.DispositionType,
             whole.Content.Headers.ContentDisposition?.FileNameStar));
         var etag = whole.Headers.ETag!.Tag;
-        Assert.True(whole.Headers.CacheControl is { Private: true, NoCache: true, NoStore: false }, $"{whole.Headers.CacheControl}");
+        Assert.True(whole.Headers.CacheControl is { Private: true, NoStore: true }, $"{whole.Headers.CacheControl}");
 
         var request = new HttpRequestMessage(HttpMethod.Get, $"/me/campus-virtual/files/{pdf.FileId}?download=true");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);

@@ -1395,6 +1395,13 @@
             }
           },
           {
+            "name": "user",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "exp",
             "in": "query",
             "schema": {

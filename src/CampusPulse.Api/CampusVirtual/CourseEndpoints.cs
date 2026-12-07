@@ -67,7 +67,8 @@ public static partial class CourseEndpoints
             .RequireRateLimiting(RateLimitSetup.CampusVirtualFilesPolicy).WithTags("CampusVirtual").WithName("CreateCampusVirtualFileLinks")
             .ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .Produces(StatusCodes.Status401Unauthorized);
-        // No bearer: the link's signature says whose file it is. Counted per client address, as every anonymous request.
+        // No bearer: the link's signature says whose file it is. The rate limiter counts it as that student's when the
+        // signature holds (RateLimitSetup.ClientKey), else per client address.
         app.MapGet("/campus-virtual/files/{fileId:guid}", LinkedFile).AllowAnonymous()
             .RequireRateLimiting(RateLimitSetup.CampusVirtualFilesPolicy).WithTags("CampusVirtual").WithName("GetCampusVirtualLinkedFile")
             .WithFileResponses().ProducesProblem(StatusCodes.Status403Forbidden);
@@ -263,7 +264,8 @@ public static partial class CourseEndpoints
     /// logged URL): <c>Range</c> and <c>If-None-Match</c> passed through (206, 304), <c>ETag</c>, <c>Last-Modified</c>,
     /// <c>Content-Range</c> back; <c>?download=true</c> as an attachment. The name comes from Campus Virtual's listing
     /// (its own header mangles diacritics). 404 for a file id the student wasn't given or that Campus Virtual no longer
-    /// has. <c>private, no-cache</c>: a browser may keep it but asks again (a 304 when it hasn't changed).
+    /// has. <c>private, no-store</c>, like the student's other data; a client that keeps its own copy asks with
+    /// <c>If-None-Match</c> (a 304 when it hasn't changed).
     /// </summary>
     internal static async Task<IResult> File(Guid fileId, bool? download, HttpContext http, ClaimsPrincipal principal, CampusPulseDbContext db,
         CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualFiles files, MoodleClient moodle,
@@ -334,10 +336,11 @@ public static partial class CourseEndpoints
 
     /// <summary>
     /// A file through a link from <c>POST /me/campus-virtual/files/{fileId}/link</c>: no bearer; served as
-    /// <c>GET /me/campus-virtual/files/{fileId}</c> serves it, with the same student's connection. 404 for a link this server
-    /// didn't sign (or an altered one), 403 <c>campus-virtual-link-expired</c> for one past its expiry.
+    /// <c>GET /me/campus-virtual/files/{fileId}</c> serves it, with the same student's connection. The signature is checked
+    /// first, without the database. 404 for a link this server didn't sign (or an altered one), 403
+    /// <c>campus-virtual-link-expired</c> for one past its expiry.
     /// </summary>
-    internal static async Task<IResult> LinkedFile(Guid fileId, string? exp, string? sig, bool? download, HttpContext http,
+    internal static async Task<IResult> LinkedFile(Guid fileId, string? user, string? exp, string? sig, bool? download, HttpContext http,
         CampusVirtualConfiguration configuration, CampusVirtualFileLinks links, CampusVirtualConnections connections, CampusVirtualFiles files,
         MoodleClient moodle, CancellationToken cancellationToken)
     {
@@ -346,18 +349,16 @@ public static partial class CourseEndpoints
             return CampusVirtualProblems.NotConfigured();
         }
 
-        if (!long.TryParse(exp, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var expiry)
-            || await files.FindAsync(fileId, cancellationToken) is not { } file)
+        switch (links.Check(fileId, user, exp, sig, out var userId))
         {
-            return CampusVirtualProblems.NotFound();
+            case CampusVirtualLinkCheck.Expired:
+                return CampusVirtualProblems.LinkExpired();
+            case CampusVirtualLinkCheck.Invalid:
+                return CampusVirtualProblems.NotFound();
         }
 
-        return links.Check(file.UserId, fileId, expiry, sig) switch
-        {
-            CampusVirtualLinkCheck.Valid => await ServeAsync(file, download == true, http, connections, moodle, cancellationToken),
-            CampusVirtualLinkCheck.Expired => CampusVirtualProblems.LinkExpired(),
-            _ => CampusVirtualProblems.NotFound(),
-        };
+        var file = await files.FindAsync(userId, fileId, cancellationToken);
+        return file is null ? CampusVirtualProblems.NotFound() : await ServeAsync(file, download == true, http, connections, moodle, cancellationToken);
     }
 
     /// <summary>Streams one of a student's files from Campus Virtual with that student's token.</summary>
@@ -431,9 +432,9 @@ public static partial class CourseEndpoints
                     response.Headers.ContentRange = contentRange.ToString();
                 }
 
-                // The student's own data, so private (no shared cache); a browser may keep it, but asks each time with the ETag.
-                // File ids are per student, so one browser used by two students never answers one with the other's copy.
-                response.Headers.CacheControl = "private, no-cache";
+                // The student's own data: never in a browser's HTTP cache, which a page can't clear at sign-out (a shared lab PC).
+                // A client keeps its own copies (the web app in Cache Storage, cleared at sign-out) and asks with the ETag.
+                response.Headers.CacheControl = "private, no-store";
                 if (answer.StatusCode == System.Net.HttpStatusCode.NotModified)
                 {
                     return;

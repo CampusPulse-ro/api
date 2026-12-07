@@ -36,7 +36,7 @@ public sealed class CampusVirtualFileLinkTests
         var link = links.Create(user, file);
         var (exp, sig) = Parts(link);
 
-        Assert.StartsWith($"/campus-virtual/files/{file}?exp=", link.Url, StringComparison.Ordinal);
+        Assert.StartsWith($"/campus-virtual/files/{file}?user={user:D}&exp=", link.Url, StringComparison.Ordinal);
         Assert.Equal(clock.GetUtcNow().ToUnixTimeSeconds() + 600, exp);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(exp), link.ExpiresAt);
         Assert.Equal(43, sig.Length); // HMAC-SHA256, base64url
@@ -66,6 +66,39 @@ public sealed class CampusVirtualFileLinkTests
         // Another server's key, and a server without one, accept nothing.
         Assert.Equal(CampusVirtualLinkCheck.Invalid, Links(CampusVirtualKeyRing.Parse([KeyLine(1)], "test"), TimeProvider.System).Check(user, file, exp, sig));
         Assert.Equal(CampusVirtualLinkCheck.Invalid, Links(null, TimeProvider.System).Check(user, file, exp, sig));
+    }
+
+    [Fact]
+    public void A_links_query_is_read_strictly_and_the_rate_limiter_counts_it_as_its_student_only_when_signed()
+    {
+        var links = Links(CampusVirtualKeyRing.Parse([KeyLine(1)], "test"), TimeProvider.System);
+        var (user, file) = (Guid.NewGuid(), Guid.NewGuid());
+        var url = links.Create(user, file).Url;
+        var (exp, sig) = Parts(links.Create(user, file));
+        var e = exp.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(CampusVirtualLinkCheck.Valid, links.Check(file, user.ToString("D"), e, sig, out var read));
+        Assert.Equal(user, read);
+        Assert.All(new (string?, string?)[] { (null, e), ("not-a-guid", e), (user.ToString("N"), e), (user.ToString("D"), null),
+                (user.ToString("D"), "-1"), (user.ToString("D"), "1e9"), (user.ToString("D"), e + "x") },
+            bad => Assert.Equal(CampusVirtualLinkCheck.Invalid, links.Check(file, bad.Item1, bad.Item2, sig, out _)));
+
+        var services = new ServiceCollection().AddSingleton(links).BuildServiceProvider();
+        Guid? CountedAs(string pathAndQuery)
+        {
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
+            var parts = pathAndQuery.Split('?', 2);
+            context.Request.Path = parts[0];
+            context.Request.QueryString = new Microsoft.AspNetCore.Http.QueryString(parts.Length > 1 ? "?" + parts[1] : "");
+            return CampusVirtualFileLinks.SignedUserOf(context);
+        }
+
+        Assert.Equal(user, CountedAs(url));
+        Assert.Null(CountedAs(url.Replace($"user={user:D}", $"user={Guid.NewGuid():D}", StringComparison.Ordinal)));
+        Assert.Null(CountedAs(url.Replace(file.ToString(), Guid.NewGuid().ToString(), StringComparison.Ordinal)));
+        Assert.Null(CountedAs(url.Replace("/campus-virtual/files/", "/me/campus-virtual/files/", StringComparison.Ordinal)));
+        Assert.Null(CountedAs($"/campus-virtual/files/{file}/x?{url.Split('?')[1]}"));
+        Assert.Null(CountedAs("/health"));
     }
 
     [Fact]
