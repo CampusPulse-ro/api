@@ -68,8 +68,9 @@ public sealed class CorsHttpTests
         Assert.False(refused.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
+    /// <summary>The request id, and what a viewer reading a file in ranges (pdf.js) and a client keeping copies need.</summary>
     [Fact]
-    public async Task An_allowed_origin_can_read_the_request_id()
+    public async Task An_allowed_origin_can_read_the_request_id_and_the_file_headers()
     {
         using var factory = new Factory();
         var request = new HttpRequestMessage(HttpMethod.Get, "/health");
@@ -78,7 +79,8 @@ public sealed class CorsHttpTests
         var response = await factory.CreateClient().SendAsync(request);
 
         var exposed = response.Headers.GetValues("Access-Control-Expose-Headers").SelectMany(v => v.Split(',', StringSplitOptions.TrimEntries));
-        Assert.Contains("X-Request-Id", exposed);
+        Assert.Superset(new HashSet<string>(["X-Request-Id", "Retry-After", "ETag", "Accept-Ranges", "Content-Range", "Content-Disposition"]),
+            exposed.ToHashSet());
     }
 
     /// <summary>Every call carries Authorization, so every call needs a preflight: the browser may reuse one for 2

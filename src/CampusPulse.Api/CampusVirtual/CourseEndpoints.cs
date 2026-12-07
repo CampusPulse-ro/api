@@ -54,19 +54,35 @@ public static partial class CourseEndpoints
         cv.MapDelete("/history", ForgetAll).WithName("DeleteCampusVirtualHistory")
             .ProducesProblem(StatusCodes.Status404NotFound).Produces(StatusCodes.Status401Unauthorized);
 
-        // Files have their own bucket: a viewer reads a PDF or a video in many ranges.
+        // Files have their own bucket: a viewer reads a PDF or a video in many ranges. Making links calls nothing on Campus
+        // Virtual, so it takes from that bucket too, not from CampusVirtual's.
         app.MapGet("/me/campus-virtual/files/{fileId:guid}", File).RequireAuthorization().RequireRateLimiting(RateLimitSetup.CampusVirtualFilesPolicy)
-            .WithTags("CampusVirtual").WithName("GetCampusVirtualFile")
-            .Produces(StatusCodes.Status200OK, contentType: "application/octet-stream")
-            .Produces(StatusCodes.Status206PartialContent, contentType: "application/octet-stream")
-            .Produces(StatusCodes.Status304NotModified)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblemWith(StatusCodes.Status502BadGateway, OpenApiProblems.CampusVirtualErrorProblem)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .WithTags("CampusVirtual").WithName("GetCampusVirtualFile").WithFileResponses()
             .Produces(StatusCodes.Status401Unauthorized);
+        app.MapPost("/me/campus-virtual/files/{fileId:guid}/link", Link).RequireAuthorization()
+            .RequireRateLimiting(RateLimitSetup.CampusVirtualFilesPolicy).WithTags("CampusVirtual").WithName("CreateCampusVirtualFileLink")
+            .ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .Produces(StatusCodes.Status401Unauthorized);
+        app.MapPost("/me/campus-virtual/files/links", Links).RequireAuthorization()
+            .RequireRateLimiting(RateLimitSetup.CampusVirtualFilesPolicy).WithTags("CampusVirtual").WithName("CreateCampusVirtualFileLinks")
+            .ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .Produces(StatusCodes.Status401Unauthorized);
+        // No bearer: the link's signature says whose file it is. The rate limiter counts it as that student's when the
+        // signature holds (RateLimitSetup.ClientKey), else per client address.
+        app.MapGet("/campus-virtual/files/{fileId:guid}", LinkedFile).AllowAnonymous()
+            .RequireRateLimiting(RateLimitSetup.CampusVirtualFilesPolicy).WithTags("CampusVirtual").WithName("GetCampusVirtualLinkedFile")
+            .WithFileResponses().ProducesProblem(StatusCodes.Status403Forbidden);
         return app;
     }
+
+    private static RouteHandlerBuilder WithFileResponses(this RouteHandlerBuilder builder) => builder
+        .Produces(StatusCodes.Status200OK, contentType: "application/octet-stream")
+        .Produces(StatusCodes.Status206PartialContent, contentType: "application/octet-stream")
+        .Produces(StatusCodes.Status304NotModified)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblemWith(StatusCodes.Status502BadGateway, OpenApiProblems.CampusVirtualErrorProblem)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
     private static RouteHandlerBuilder WithCourseReads(this RouteHandlerBuilder builder) => builder
         .ProducesProblem(StatusCodes.Status404NotFound)
@@ -248,11 +264,12 @@ public static partial class CourseEndpoints
     /// logged URL): <c>Range</c> and <c>If-None-Match</c> passed through (206, 304), <c>ETag</c>, <c>Last-Modified</c>,
     /// <c>Content-Range</c> back; <c>?download=true</c> as an attachment. The name comes from Campus Virtual's listing
     /// (its own header mangles diacritics). 404 for a file id the student wasn't given or that Campus Virtual no longer
-    /// has. Per-student data: <c>private, no-store</c>.
+    /// has. <c>private, no-store</c>, like the student's other data; a client that keeps its own copy asks with
+    /// <c>If-None-Match</c> (a 304 when it hasn't changed).
     /// </summary>
     internal static async Task<IResult> File(Guid fileId, bool? download, HttpContext http, ClaimsPrincipal principal, CampusPulseDbContext db,
         CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualFiles files, MoodleClient moodle,
-        ILoggerFactory loggers, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
         {
@@ -265,11 +282,90 @@ public static partial class CourseEndpoints
         }
 
         var file = await files.FindAsync(userId, fileId, cancellationToken);
-        if (file is null)
+        return file is null ? CampusVirtualProblems.NotFound() : await ServeAsync(file, download == true, http, connections, moodle, cancellationToken);
+    }
+
+    /// <summary>A link to one of the student's files that works without a bearer for <c>CampusVirtual__FileLinkMinutes</c>
+    /// (<see cref="CampusVirtualFileLinks"/>), for where a page can't attach a token: <c>&lt;img&gt;</c>, <c>&lt;video&gt;</c>,
+    /// a download link (add <c>&amp;download=true</c>), pdf.js. 404 for a file id the student wasn't given.</summary>
+    internal static async Task<Results<Ok<CampusVirtualFileLink>, ProblemHttpResult>> Link(Guid fileId, ClaimsPrincipal principal,
+        CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualFiles files, CampusVirtualFileLinks links,
+        CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
         {
-            return CampusVirtualProblems.NotFound();
+            return MeEndpoint.NoAccount();
         }
 
+        if (configuration.Keys is null)
+        {
+            return CampusVirtualProblems.NotConfigured();
+        }
+
+        return await files.FindAsync(userId, fileId, cancellationToken) is null
+            ? CampusVirtualProblems.NotFound()
+            : TypedResults.Ok(links.Create(userId, fileId));
+    }
+
+    /// <summary>Links for many files at once (a page with images, a folder): as <c>POST …/files/{fileId}/link</c> for each,
+    /// in one request. An id the student wasn't given is left out. 400 for no ids or more than 100.</summary>
+    internal static async Task<Results<Ok<CampusVirtualFileLinkList>, ProblemHttpResult>> Links(CampusVirtualFileLinksRequest request,
+        ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualFiles files,
+        CampusVirtualFileLinks links, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        if (configuration.Keys is null)
+        {
+            return CampusVirtualProblems.NotConfigured();
+        }
+
+        if (request.FileIds is not { Count: > 0 and <= CampusVirtualFileLinks.MaxBatch })
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Not a list of files",
+                detail: $"fileIds lists 1 to {CampusVirtualFileLinks.MaxBatch} file ids.");
+        }
+
+        var ids = request.FileIds.Distinct().ToList();
+        var own = await files.OwnAsync(userId, ids, cancellationToken);
+        return TypedResults.Ok(new CampusVirtualFileLinkList([.. ids.Where(own.Contains).Select(id => links.Create(userId, id))]));
+    }
+
+    /// <summary>
+    /// A file through a link from <c>POST /me/campus-virtual/files/{fileId}/link</c>: no bearer; served as
+    /// <c>GET /me/campus-virtual/files/{fileId}</c> serves it, with the same student's connection. The signature is checked
+    /// first, without the database. 404 for a link this server didn't sign (or an altered one), 403
+    /// <c>campus-virtual-link-expired</c> for one past its expiry.
+    /// </summary>
+    internal static async Task<IResult> LinkedFile(Guid fileId, string? user, string? exp, string? sig, bool? download, HttpContext http,
+        CampusVirtualConfiguration configuration, CampusVirtualFileLinks links, CampusVirtualConnections connections, CampusVirtualFiles files,
+        MoodleClient moodle, CancellationToken cancellationToken)
+    {
+        if (configuration.Keys is null)
+        {
+            return CampusVirtualProblems.NotConfigured();
+        }
+
+        switch (links.Check(fileId, user, exp, sig, out var userId))
+        {
+            case CampusVirtualLinkCheck.Expired:
+                return CampusVirtualProblems.LinkExpired();
+            case CampusVirtualLinkCheck.Invalid:
+                return CampusVirtualProblems.NotFound();
+        }
+
+        var file = await files.FindAsync(userId, fileId, cancellationToken);
+        return file is null ? CampusVirtualProblems.NotFound() : await ServeAsync(file, download == true, http, connections, moodle, cancellationToken);
+    }
+
+    /// <summary>Streams one of a student's files from Campus Virtual with that student's token.</summary>
+    private static async Task<IResult> ServeAsync(CampusVirtualFile file, bool download, HttpContext http, CampusVirtualConnections connections,
+        MoodleClient moodle, CancellationToken cancellationToken)
+    {
+        var userId = file.UserId;
         var (connection, status) = await connections.OpenAsync(userId, cancellationToken);
         if (connection is not { } open)
         {
@@ -302,7 +398,7 @@ public static partial class CourseEndpoints
             return CampusVirtualProblems.Error(e);
         }
 
-        return new FileProxyResult(answer, file, download == true);
+        return new FileProxyResult(answer, file, download);
     }
 
     [GeneratedRegex(@"^bytes=\d*-\d*(?:,\s*\d*-\d*){0,9}$")]
@@ -336,6 +432,8 @@ public static partial class CourseEndpoints
                     response.Headers.ContentRange = contentRange.ToString();
                 }
 
+                // The student's own data: never in a browser's HTTP cache, which a page can't clear at sign-out (a shared lab PC).
+                // A client keeps its own copies (the web app in Cache Storage, cleared at sign-out) and asks with the ETag.
                 response.Headers.CacheControl = "private, no-store";
                 if (answer.StatusCode == System.Net.HttpStatusCode.NotModified)
                 {
