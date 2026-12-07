@@ -102,6 +102,10 @@ public static class ChatEndpoints
             {
                 return e.Input is { } input ? CampusVirtualProblems.InvalidInput([input]) : CampusVirtualProblems.NotAllowed(e.Reason);
             }
+            catch (ChatStaffNotBlockableException)
+            {
+                return CampusVirtualProblems.CannotBlockStaff();
+            }
         }, cancellationToken);
 
     private static ProblemHttpResult NoPerson() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such person",
@@ -160,6 +164,9 @@ public static class ChatEndpoints
         var result = await Use(principal, db, configuration, connections, loggers, async open =>
         {
             await chat.MarkReadAsync(open, conversationId, cancellationToken);
+            // The Messages badge (GET /me/campus-virtual/unread) follows at once, not at the next poll.
+            await NotificationEndpoints.SetUnreadMessagesAsync(db, open.Session.UserId, (await chat.UnreadCountsAsync(open, cancellationToken)).Total,
+                cancellationToken);
             return true;
         }, cancellationToken);
         return result.Result is ProblemHttpResult problem ? problem : TypedResults.NoContent();

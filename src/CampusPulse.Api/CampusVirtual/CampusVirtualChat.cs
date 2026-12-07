@@ -11,6 +11,10 @@ public sealed class ChatRefusedException(CampusVirtualNotEditable? reason, Campu
     public CampusVirtualInputProblem? Input { get; } = input;
 }
 
+/// <summary>Moodle never blocks teaching staff (they may message anyone, <c>canmessageevenifblocked</c>): it answers a block
+/// as done and changes nothing, so the API doesn't send one.</summary>
+public sealed class ChatStaffNotBlockableException() : Exception("Teaching staff can't be blocked on Campus Virtual.");
+
 /// <summary>
 /// Campus Virtual's messaging through the API (CampusPulse-ro/api#86, UX spec 08): conversations, messages, sending
 /// (no confirmation dialog: the Send button names the recipient, Sebastian's decision), marking read (opening a
@@ -105,12 +109,17 @@ public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualFiles fi
         var me = open.Row.MoodleUserId;
         var list = raw.Take(PageSize).Select(c => Chats.Conversation(c, me, files, open.Session.UserId, staff.ByPerson))
             .Where(c => filter != "unread" || c.Unread > 0).ToList();
-        var counts = await moodle.ReadAsync(open.Session, MoodleFunctions.UnreadConversationCounts, Me(open), cancellationToken);
-        var types = MoodleJson.Object(counts, "types") ?? default;
-        int Count(string name) => (int)(MoodleJson.Number(types, name) ?? 0);
+        var unread = await UnreadCountsAsync(open, cancellationToken);
         await files.SaveAsync(cancellationToken);
-        return new ChatConversationPage(list, raw.Count > PageSize,
-            new ChatUnreadCounts(Count("1"), Count("2"), Count("3"), (int)(MoodleJson.Number(counts, "favourites") ?? 0)));
+        return new ChatConversationPage(list, raw.Count > PageSize, unread);
+    }
+
+    /// <summary>Unread conversations by kind, as Campus Virtual counts them (exact right after a conversation is marked
+    /// read: measured on the lab).</summary>
+    public async Task<ChatUnreadCounts> UnreadCountsAsync(OpenConnection open, CancellationToken cancellationToken)
+    {
+        var counts = await moodle.ReadAsync(open.Session, MoodleFunctions.UnreadConversationCounts, Me(open), cancellationToken);
+        return Chats.UnreadCounts(counts);
     }
 
     private async Task<JsonElement> RawConversationAsync(OpenConnection open, long conversationId, CancellationToken cancellationToken) =>
@@ -332,11 +341,23 @@ public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualFiles fi
         return new ChatPersonDetail(person, email, source, courses, conversationId, staffPages);
     }
 
+    /// <summary>Blocks or unblocks a person. Teaching staff can't be blocked (Moodle answers as done and changes nothing):
+    /// refused before anything is sent, and a block Moodle didn't make is refused too.</summary>
     public async Task<ChatPersonDetail> BlockAsync(OpenConnection open, long userId, bool on, CancellationToken cancellationToken)
     {
-        await PersonRawAsync(open, userId, cancellationToken);
+        var person = await PersonRawAsync(open, userId, cancellationToken);
+        if (on && MoodleJson.Bool(person, "canmessageevenifblocked") == true)
+        {
+            throw new ChatStaffNotBlockableException();
+        }
+
         await moodle.WriteAsync(open.Session, on ? MoodleFunctions.BlockUser : MoodleFunctions.UnblockUser,
             Me(open).Add(on ? "blockeduserid" : "unblockeduserid", userId), cancellationToken);
+        if (on && MoodleJson.Bool(await PersonRawAsync(open, userId, cancellationToken), "isblocked") != true)
+        {
+            throw new ChatStaffNotBlockableException();
+        }
+
         return await PersonAsync(open, userId, cancellationToken);
     }
 

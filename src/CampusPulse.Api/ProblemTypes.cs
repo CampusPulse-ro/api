@@ -76,6 +76,8 @@ public static class ProblemTypes
             + "choose another."),
         new("campus-virtual-review-unavailable", [409], "A quiz attempt's review isn't open now (the quiz's review options; the "
             + "quiz's attempts say whether and when it opens: reviewAvailable, reviewOpensAt)."),
+        new("campus-virtual-cannot-block-staff", [409], "PUT /me/campus-virtual/people/{userId}/block: the person is teaching staff, "
+            + "whom Campus Virtual never blocks (they may message anyone); nothing was sent."),
         new("campus-virtual-invalid-input", [400], "What was sent breaks the activity's rules (inputProblems), so nothing was written."),
         new("campus-virtual-write-refused", [422], "Campus Virtual answered the write but didn't make it: its reasons in reasons."),
         new("campus-virtual-no-access", [410], "Campus Virtual no longer gives this student access to the course (UPT unenrols past years); "

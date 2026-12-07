@@ -118,6 +118,10 @@ public static class NotificationEndpoints
             WHERE campus_virtual_poll_states.active_at IS NULL OR campus_virtual_poll_states.active_at < EXCLUDED.active_at - interval '1 minute'
             """, cancellationToken);
 
+    /// <summary>Sets the Messages badge from Campus Virtual's own count (after a conversation is read).</summary>
+    public static Task SetUnreadMessagesAsync(CampusPulseDbContext db, Guid userId, int unread, CancellationToken cancellationToken) =>
+        db.CampusVirtualPollStates.Where(s => s.UserId == userId).ExecuteUpdateAsync(u => u.SetProperty(s => s.UnreadMessages, unread), cancellationToken);
+
     private static NotificationItem Item(Notification n) => new(n.Id, n.Kind, n.CourseId, n.Title, n.Body, n.Target, n.CreatedAt, n.ReadAt is not null);
 
     internal static async Task<Results<Ok<NotificationPage>, ProblemHttpResult>> Inbox(Guid? before, ClaimsPrincipal principal,
