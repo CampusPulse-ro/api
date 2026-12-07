@@ -4,3 +4,5 @@
 ^exp\.host:443$
 ^api\.resend\.com:443$
 ^cv\.upt\.ro:443$
+^cs\.upt\.ro:443$
+^www\.aut\.upt\.ro:443$

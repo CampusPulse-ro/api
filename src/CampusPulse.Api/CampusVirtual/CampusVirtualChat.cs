@@ -19,7 +19,7 @@ public sealed class ChatRefusedException(CampusVirtualNotEditable? reason, Campu
 /// conversation takes messages, the person may be messaged or asked, a request exists to answer), and every function
 /// acting as a user is pinned to the student's own (<see cref="MoodleFunctions.ActingUser"/>).
 /// </summary>
-public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualFiles files)
+public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualFiles files, StaffDirectory directory)
 {
     public const int PageSize = 50;
     public const int MessagePageSize = 20;
@@ -266,6 +266,7 @@ public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualFiles fi
         var courses = new List<ChatSharedCourse>();
         string? email = null;
         ChatEmailSource? source = null;
+        IReadOnlyList<ChatStaffPage> staffPages = [];
         if (staff.Courses.Count > 0)
         {
             var parameters = new MoodleParams();
@@ -295,10 +296,23 @@ public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualFiles fi
             }
 
             source = email is null ? null : ChatEmailSource.CampusVirtual;
+            // Teaching staff: a course contact, or a teacher (editing or not) in a course they share, never a classmate.
+            var teaches = person.StaffIn.Count > 0 || courses.Any(c => c.Roles.Any(r => r is "editingteacher" or "teacher" or "manager"));
+            if (email is null && teaches && await directory.FindAsync(person.FullName, cancellationToken) is { } listed)
+            {
+                (email, source) = (listed.Email, ChatEmailSource.StaffPage);
+                staffPages = [new ChatStaffPage(StaffPages.Sources.FirstOrDefault(s => s.Id == listed.Source)?.Name ?? listed.Source, listed.PageUrl)];
+            }
+
             if (email is null && person.StaffIn.Count > 0
                 && Chats.EmailInCourseText(person.FullName, staff.Courses.Where(c => person.StaffIn.Contains(c.ShortName)).Select(c => c.Summary)) is { } found)
             {
                 (email, source) = (found, ChatEmailSource.CourseText);
+            }
+
+            if (email is null && teaches)
+            {
+                staffPages = StaffDirectory.Pages;
             }
         }
 
@@ -315,7 +329,7 @@ public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualFiles fi
         }
 
         await files.SaveAsync(cancellationToken);
-        return new ChatPersonDetail(person, email, source, courses, conversationId);
+        return new ChatPersonDetail(person, email, source, courses, conversationId, staffPages);
     }
 
     public async Task<ChatPersonDetail> BlockAsync(OpenConnection open, long userId, bool on, CancellationToken cancellationToken)

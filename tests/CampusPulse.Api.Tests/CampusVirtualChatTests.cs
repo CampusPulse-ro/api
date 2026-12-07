@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using CampusPulse.Api.CampusVirtual;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -321,6 +323,46 @@ public sealed class CampusVirtualChatApiTests(PostgresAppFactory factory) : ICla
         Assert.Equal(("teodora.testescu@example.invalid", (ChatEmailSource?)ChatEmailSource.CourseText), (teacher.Email, teacher.EmailSource));
         Assert.Equal((null, (ChatEmailSource?)null), (noEmail.Email, noEmail.EmailSource));
         Assert.Equal(HttpStatusCode.NotFound, (await lab.App.Get(student, "/me/campus-virtual/people/999")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task A_teachers_card_takes_the_address_of_their_staff_page_on_an_exact_unique_name_match()
+    {
+        using var lab = new Lab(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        foreach (var profile in lab.Profiles.AsArray())
+        {
+            profile!.AsObject().Remove("email"); // Moodle hides them, as at UPT
+        }
+
+        StaffPagesFixture.Serve(lab.App.Moodle);
+        await using (var scope = lab.App.Accounts.App.Services.CreateAsyncScope())
+        {
+            var refresher = scope.ServiceProvider.GetRequiredService<StaffDirectoryRefresher>();
+            Assert.Equal(["cs", "aut"], await refresher.RefreshDueAsync(CancellationToken.None));
+        }
+
+        try
+        {
+            // "Teodora Testescu" on Campus Virtual is "Teodora TESTESCU" on cs.upt.ro, with one address.
+            var teacher = await lab.App.Read<ChatPersonDetail>(await lab.App.Get(student, "/me/campus-virtual/people/5"));
+            Assert.Equal(("teodora.testescu@cs.upt.ro", (ChatEmailSource?)ChatEmailSource.StaffPage), (teacher.Email, teacher.EmailSource));
+            Assert.Equal([new ChatStaffPage(StaffPages.Cs.Name, "https://cs.upt.ro/people/profile/teodora-testescu")], teacher.StaffPages);
+
+            // The TA is on both sites with two addresses: none, and the pages to look him up on.
+            var ta = await lab.App.Read<ChatPersonDetail>(await lab.App.Get(student, "/me/campus-virtual/people/6"));
+            Assert.Equal((null, (ChatEmailSource?)null), (ta.Email, ta.EmailSource));
+            Assert.Equal(["https://cs.upt.ro/people/academic-staff", "https://www.aut.upt.ro/cadre_titulare.php"], ta.StaffPages.Select(p => p.Url));
+
+            // A classmate is never looked up.
+            var classmate = await lab.App.Read<ChatPersonDetail>(await lab.App.Get(student, "/me/campus-virtual/people/4"));
+            Assert.Equal((null, 0), (classmate.Email, classmate.StaffPages.Count));
+        }
+        finally
+        {
+            await using var db = factory.CreateDbContext();
+            await db.StaffDirectory.ExecuteDeleteAsync(); // the directory is shared by every test of this class
+        }
     }
 
     [PostgresFact]

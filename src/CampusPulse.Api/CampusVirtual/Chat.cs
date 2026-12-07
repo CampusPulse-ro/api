@@ -62,11 +62,13 @@ public sealed record ChatSend(string Text);
 /// <summary>The first message to a person: their id (a person's <see cref="ChatPerson.Id"/>) and the text.</summary>
 public sealed record ChatStart(string UserId, string Text);
 
-/// <summary>Where a teacher's email address was found: their Campus Virtual profile (shown to course participants), or the
-/// text of a course the student shares with them.</summary>
+/// <summary>Where a teacher's email address was found: their Campus Virtual profile (shown to course participants), their
+/// department's public staff page (an exact name match with one address), or the text of a course the student shares with
+/// them.</summary>
 public enum ChatEmailSource
 {
     CampusVirtual,
+    StaffPage,
     CourseText,
 }
 
@@ -74,9 +76,11 @@ public enum ChatEmailSource
 public sealed record ChatSharedCourse(long CourseId, string ShortName, string FullName, IReadOnlyList<string> Roles);
 
 /// <summary>A person's card: their messaging state, the email where one can be found (<see cref="EmailSource"/>; Moodle
-/// hides most), the courses shared with the student, and the private conversation with them, if any.</summary>
+/// hides most), the courses shared with the student, and the private conversation with them, if any.
+/// <see cref="StaffPages"/>, for teaching staff only: the staff page the address came from, or, with no address, the
+/// departments' pages to look them up on.</summary>
 public sealed record ChatPersonDetail(ChatPerson Person, string? Email, ChatEmailSource? EmailSource, IReadOnlyList<ChatSharedCourse> Courses,
-    string? ConversationId);
+    string? ConversationId, IReadOnlyList<ChatStaffPage> StaffPages);
 
 /// <summary>People found by name, staff of the student's courses first.</summary>
 public sealed record ChatPeople(IReadOnlyList<ChatPerson> People);

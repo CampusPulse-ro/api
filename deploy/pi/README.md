@@ -97,8 +97,9 @@ goes through **tinyproxy** on `127.0.0.1:8899` ([`tinyproxy.conf`](tinyproxy.con
 port 443) only, default-deny, to hosts listed in [`egress-allow`](egress-allow) as `^host:443$`
 (`FilterURLs On`: plain-HTTP requests never match, so they're refused too). Today that's
 `login.microsoftonline.com` (sign-in metadata and keys), `exp.host` (Expo's push API: sending
-notifications and reading their receipts), `api.resend.com` (sign-in codes by email) and `cv.upt.ro` (Campus Virtual,
-with each student's token: #86). The env files set
+notifications and reading their receipts), `api.resend.com` (sign-in codes by email), `cv.upt.ro` (Campus Virtual,
+with each student's token: #86), and `cs.upt.ro` / `www.aut.upt.ro` (the AC departments' public staff pages, read weekly
+for teachers' work addresses: #86). The env files set
 `HTTPS_PROXY=http://127.0.0.1:8899` and `NO_PROXY=127.0.0.1,localhost`. On Linux, .NET's `HttpClient.DefaultProxy` is read from exactly these
 variables, and the API's clients don't set a proxy of their own (a test checks the push client keeps the
 default). Anything that bypassed the proxy would be refused by the guard and fail loudly.

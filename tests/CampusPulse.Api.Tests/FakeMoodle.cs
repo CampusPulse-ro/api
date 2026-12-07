@@ -63,6 +63,12 @@ public sealed class FakeMoodle : HttpMessageHandler
     /// default).</summary>
     public StubPushHandler Expo { get; } = new();
 
+    /// <summary>UPT's staff pages (cs.upt.ro, www.aut.upt.ro) by absolute URL: their HTML, or a status of their own.</summary>
+    public Dictionary<string, (HttpStatusCode Status, string Html)> WebPages { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The staff page addresses asked for, in order.</summary>
+    public List<string> WebPagesAsked { get; } = [];
+
     private long _nextItemId = 600000000;
 
     public sealed class Submission
@@ -100,6 +106,18 @@ public sealed class FakeMoodle : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (request.RequestUri!.Host is "cs.upt.ro" or "www.aut.upt.ro")
+        {
+            lock (WebPagesAsked)
+            {
+                WebPagesAsked.Add(request.RequestUri.AbsoluteUri);
+            }
+
+            return WebPages.TryGetValue(request.RequestUri.AbsoluteUri, out var page)
+                ? new HttpResponseMessage(page.Status) { Content = new StringContent(page.Html, System.Text.Encoding.UTF8, "text/html") }
+                : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("<html>Not found</html>", System.Text.Encoding.UTF8, "text/html") };
+        }
+
         if (request.RequestUri!.Host == "exp.host")
         {
             using var expo = new HttpMessageInvoker(Expo, disposeHandler: false);

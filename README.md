@@ -413,6 +413,10 @@ When you write a problem:
   `users`; history is deleted by the student or with the account.
 - `campus_virtual_discussion_reads`: when a student last opened each forum discussion in CampusPulse (ids and a time):
   what is "new" where Moodle doesn't track read posts for them. In the cascade tree under `users`.
+- `notifications`, `notification_settings`, `campus_virtual_poll_states`: a student's inbox (who and where, never a
+  message's text; 90 days), which kinds are pushed, and the poller's state. In the cascade tree under `users`.
+- `staff_directory`: **no student's data.** The names, work addresses (`@…upt.ro` only) and page links the AC
+  departments publish on their staff pages, read weekly (see [Campus Virtual](#campus-virtual) → teachers' addresses).
 - `campus_virtual_connections`: a student's Campus Virtual token, encrypted (ciphertext, nonce, key version), the Moodle
   account it belongs to (id, username, name), when it was connected, the latest it expires and when it was last used; or,
   once Campus Virtual refused it, none of the token and when it was refused. In the cascade tree under `users`; also
@@ -726,15 +730,38 @@ beside it later as a channel of its own, never mixed in one thread.
 | `PUT`/`DELETE …/conversations/{id}/star`, `…/mute` | star, mute (the student's own list) |
 | `DELETE …/conversations/{id}` | **204**: deletes it for the student only (the others keep theirs) |
 | `GET /me/campus-virtual/people?q=` | people who share a course with the student (Moodle's search; site-wide messaging is off at UPT), teaching staff first, with their messaging state (`canMessage`, `requiresContact`, contact, blocked, requests) |
-| `GET …/people/{userId}` | a card: messaging state, the courses shared (their roles there), the private conversation, and **`email` where one can be found** (`emailSource`): their Campus Virtual profile when its owner shows it to course participants, else a shared course's own text naming them (an address on their line); Moodle hides most at UPT |
+| `GET …/people/{userId}` | a card: messaging state, the courses shared (their roles there), the private conversation, and **`email` where one can be found** (`emailSource`): their Campus Virtual profile when its owner shows it to course participants, else their department's staff page (`staffPage`, below), else a shared course's own text naming them (an address on their line); Moodle hides most at UPT. `staffPages`, for teaching staff only: the page the address came from, or with none found, the departments' pages to look them up on |
 | `PUT`/`DELETE …/people/{userId}/block` | block, unblock |
 | `GET …/contacts`, `GET …/contact-requests` | contacts; requests the student received |
 | `POST …/contact-requests` `{ userId }`, `POST …/contact-requests/{userId}/accept`, `…/decline` | ask (not a contact, none pending, Moodle lets the student); answer a request the student received |
 
 Every messaging function acts as the token's own user only: the parameter that names that user (`userid`,
 `currentuserid`, `referenceuserid`, or `requesteduserid` to answer a request) is checked against the connection's Moodle
-account at the call (`MoodleFunctions.ActingUser`). Not done, on purpose: teacher emails from UPT's public staff pages
-(the department sites publish them; using them needs Sebastian's decision and a privacy-notice line first).
+account at the call (`MoodleFunctions.ActingUser`).
+
+**Teachers' addresses from the staff pages** (`StaffDirectory.cs`; Sebastian's decision, 2026-12-07: store them, the
+departments publish them and teachers give them out anyway). A background service reads the AC faculty's two public
+staff pages, `cs.upt.ro/people/academic-staff` (paged; addresses written `first.last (at) cs.upt.ro`) and
+`www.aut.upt.ro/cadre_titulare.php` (`mailto:` links), into `staff_directory`. Their robots.txt allows both pages.
+- **When:** at start and then hourly it checks each site, and reads one again once its rows are a week old
+  (`CampusVirtual__StaffDirectory__RefreshDays`). Pages are read one at a time, 5 s apart (`PageDelaySeconds`); a
+  refresh is 6 requests, as `CampusPulse/1.0 (staff directory; +https://github.com/CampusPulse-ro/api)`.
+- **A bad read changes nothing:** a page that fails, or a site that yields under 10 people (`MinEntries`) or under half
+  of what is stored, keeps the stored rows. Otherwise the site's rows are replaced in one transaction.
+- **Kept:** the name as written, a match key, the address (only `@…upt.ro`; a private address on the page is skipped),
+  the teacher's profile page (cs) or the list (aut), when it was read. Logs say counts only.
+- **Matching:** only for teaching staff of the student's courses (a course contact, or a teacher in a course they
+  share), never classmates. The key is the name's words without
+  diacritics (ș/ş, ț/ţ alike), titles, ranks, initials or case, in alphabetical order, so "Prof.dr.ing. Daniel CURIAC"
+  and Campus Virtual's "Daniel Curiac" match, and "Ana-Maria Popescu" is "Ana Maria POPESCU". The card shows the address
+  only when the key matches entries with **one** address; with none or several, `staffPages` links the departments'
+  pages instead.
+- **Privacy notice** (the clients' privacy page carries this line): *"Teachers' work email addresses shown in
+  CampusPulse come from the public staff pages of UPT's Computer and Information Technology and Automation and Applied
+  Informatics departments (cs.upt.ro, aut.upt.ro), refreshed weekly. An address is shown only when a teacher's name
+  matches exactly one entry. To have an address corrected or removed, write to campuspulse@thorsp.net."*
+- On the Pi the two hosts are in the egress allow-list (`deploy/pi/egress-allow`); installing it is the manual step in
+  `deploy/pi/README.md`.
 
 **Notifications** (CampusPulse's own inbox, UX spec 09; `Notifications.cs`, `CampusVirtualPolling.cs`). A background
 service polls each connected student's Campus Virtual and turns what is new into inbox items, pushed to their phones
