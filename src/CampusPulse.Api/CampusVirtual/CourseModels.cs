@@ -35,10 +35,11 @@ public enum CampusVirtualSemesterState
 /// <see cref="Staff"/>: the course's contacts by name. <see cref="Progress"/>: Campus Virtual's completion percentage,
 /// when it tracks one. <see cref="NextDueAt"/> and <see cref="DueCount"/>: the soonest open deadline and how many fall in
 /// the next 14 days. <see cref="NewCount"/>: items added or changed since the student's last visit (from what CampusPulse
-/// kept; 0 before the course page was opened once).</summary>
+/// kept; 0 before the course page was opened once). <see cref="LastVisitAt"/>: when the student last left the course page
+/// (<c>POST …/visits</c>; "new since Tuesday"), null before the first.</summary>
 public sealed record CampusVirtualCourseSummary(long Id, string ShortName, string FullName, CampusVirtualCourseCode Code,
     string? CategoryName, DateTimeOffset? StartDate, CampusVirtualCourseAccess Access, IReadOnlyList<string> Staff, double? Progress,
-    DateTimeOffset? NextDueAt, int DueCount, int NewCount, string CvUrl);
+    DateTimeOffset? NextDueAt, int DueCount, int NewCount, string CvUrl, DateTimeOffset? LastVisitAt = null);
 
 /// <summary>One group of the courses list, in the order the list shows them. <see cref="Year"/> for year groups,
 /// <see cref="Semester"/> and <see cref="SemesterState"/> for the student's own year, <see cref="AcademicYear"/> for past

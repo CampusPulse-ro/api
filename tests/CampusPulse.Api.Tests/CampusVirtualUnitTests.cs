@@ -295,7 +295,7 @@ public sealed class MoodleClientTests
     [Theory]
     [InlineData("tool_mobile_call_external_functions")]
     [InlineData("tool_mobile_get_autologin_key")]
-    [InlineData("core_user_get_course_user_profiles")]
+    [InlineData("core_user_get_users")]
     [InlineData("core_user_update_users")]
     [InlineData("mod_assign_view_assign")]
     [InlineData("mod_quiz_start_attempt")]

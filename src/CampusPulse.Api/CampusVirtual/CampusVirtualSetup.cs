@@ -106,6 +106,7 @@ public static class CampusVirtualSetup
         builder.Services.AddSingleton<CampusVirtualFileLinks>();
         builder.Services.AddScoped<CampusVirtualForums>();
         builder.Services.AddScoped<CampusVirtualChoices>();
+        builder.Services.AddScoped<CampusVirtualChat>();
         builder.Services.AddRequestTimeouts(options => options.AddPolicy(UploadTimeoutPolicy,
             Http.RequestLimits.TimeoutPolicy(TimeSpan.FromSeconds(settings.UploadTimeoutSeconds))));
         return configuration;

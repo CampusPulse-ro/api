@@ -1,0 +1,400 @@
+{
+  "function": "core_message_get_conversations",
+  "calls": [
+    {
+      "label": null,
+      "as": "student1",
+      "note": "Omit type/favourites for 'all' (an empty value is invalidparameter).",
+      "request": {
+        "userid": 3,
+        "limitfrom": 0,
+        "limitnum": 51,
+        "mergeself": 1
+      },
+      "response": {
+        "conversations": [
+          {
+            "id": 8,
+            "name": "",
+            "subname": null,
+            "imageurl": null,
+            "type": 1,
+            "membercount": 2,
+            "ismuted": false,
+            "isfavourite": true,
+            "isread": true,
+            "unreadcount": null,
+            "members": [
+              {
+                "id": 6,
+                "fullname": "Radu Asistentescu",
+                "initials": "RA",
+                "profileurl": "http://localhost:8095/user/profile.php?id=6",
+                "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+                "profileimageurlsmall": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f2",
+                "isonline": null,
+                "showonlinestatus": false,
+                "isblocked": false,
+                "iscontact": false,
+                "isdeleted": false,
+                "canmessageevenifblocked": true,
+                "canmessage": true,
+                "requirescontact": false,
+                "cancreatecontact": true,
+                "contactrequests": []
+              }
+            ],
+            "messages": [
+              {
+                "id": 95,
+                "useridfrom": 3,
+                "text": "<p>Legacy API message to the TA</p>",
+                "timecreated": 1796657672
+              }
+            ],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          },
+          {
+            "id": 7,
+            "name": "",
+            "subname": null,
+            "imageurl": null,
+            "type": 1,
+            "membercount": 2,
+            "ismuted": false,
+            "isfavourite": false,
+            "isread": false,
+            "unreadcount": 2,
+            "members": [
+              {
+                "id": 5,
+                "fullname": "Teodora Testescu",
+                "initials": "TT",
+                "profileurl": "http://localhost:8095/user/profile.php?id=5",
+                "profileimageurl": "http://localhost:8095/pluginfile.php/58/user/icon/boost/f1?rev=6064",
+                "profileimageurlsmall": "http://localhost:8095/pluginfile.php/58/user/icon/boost/f2?rev=6064",
+                "isonline": false,
+                "showonlinestatus": true,
+                "isblocked": false,
+                "iscontact": true,
+                "isdeleted": false,
+                "canmessageevenifblocked": true,
+                "canmessage": true,
+                "requirescontact": false,
+                "cancreatecontact": true,
+                "contactrequests": []
+              }
+            ],
+            "messages": [
+              {
+                "id": 93,
+                "useridfrom": 3,
+                "text": "",
+                "timecreated": 1796657671
+              }
+            ],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          },
+          {
+            "id": 5,
+            "name": "CTIEN4.1",
+            "subname": "S1-L-AC-CTIEN4-DSA",
+            "imageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/g/g1",
+            "type": 2,
+            "membercount": 4,
+            "ismuted": false,
+            "isfavourite": false,
+            "isread": false,
+            "unreadcount": 2,
+            "members": [
+              {
+                "id": 3,
+                "fullname": "Test Student",
+                "initials": "TS",
+                "profileurl": "http://localhost:8095/user/profile.php?id=3",
+                "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+                "profileimageurlsmall": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f2",
+                "isonline": false,
+                "showonlinestatus": true,
+                "isblocked": false,
+                "iscontact": false,
+                "isdeleted": false,
+                "canmessageevenifblocked": null,
+                "canmessage": null,
+                "requirescontact": null,
+                "cancreatecontact": true,
+                "contactrequests": []
+              }
+            ],
+            "messages": [
+              {
+                "id": 94,
+                "useridfrom": 3,
+                "text": "<p>Hi group 👋</p>",
+                "timecreated": 1796657671
+              }
+            ],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          },
+          {
+            "id": 9,
+            "name": "",
+            "subname": null,
+            "imageurl": null,
+            "type": 1,
+            "membercount": 2,
+            "ismuted": false,
+            "isfavourite": false,
+            "isread": false,
+            "unreadcount": 1,
+            "members": [
+              {
+                "id": 4,
+                "fullname": "Șerban Testoiu",
+                "initials": "ȘT",
+                "profileurl": "http://localhost:8095/user/profile.php?id=4",
+                "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+                "profileimageurlsmall": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f2",
+                "isonline": null,
+                "showonlinestatus": false,
+                "isblocked": false,
+                "iscontact": true,
+                "isdeleted": false,
+                "canmessageevenifblocked": false,
+                "canmessage": true,
+                "requirescontact": false,
+                "cancreatecontact": true,
+                "contactrequests": []
+              }
+            ],
+            "messages": [
+              {
+                "id": 7,
+                "useridfrom": 4,
+                "text": "<p>Do you want to team up for the project?</p>",
+                "timecreated": 1796654554
+              }
+            ],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          },
+          {
+            "id": 6,
+            "name": "Team A",
+            "subname": "S2-L-AC-CTIEN4-HCI",
+            "imageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/g/g1",
+            "type": 2,
+            "membercount": 2,
+            "ismuted": false,
+            "isfavourite": false,
+            "isread": true,
+            "unreadcount": null,
+            "members": [],
+            "messages": [],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          },
+          {
+            "id": 1,
+            "name": "",
+            "subname": null,
+            "imageurl": null,
+            "type": 3,
+            "membercount": 1,
+            "ismuted": false,
+            "isfavourite": true,
+            "isread": true,
+            "unreadcount": null,
+            "members": [
+              {
+                "id": 3,
+                "fullname": "Test Student",
+                "initials": "TS",
+                "profileurl": "http://localhost:8095/user/profile.php?id=3",
+                "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+                "profileimageurlsmall": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f2",
+                "isonline": false,
+                "showonlinestatus": true,
+                "isblocked": false,
+                "iscontact": false,
+                "isdeleted": false,
+                "canmessageevenifblocked": null,
+                "canmessage": null,
+                "requirescontact": null,
+                "cancreatecontact": true,
+                "contactrequests": []
+              }
+            ],
+            "messages": [],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          }
+        ]
+      }
+    },
+    {
+      "label": "group conversations only",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "userid": 3,
+        "type": 2
+      },
+      "response": {
+        "conversations": [
+          {
+            "id": 5,
+            "name": "CTIEN4.1",
+            "subname": "S1-L-AC-CTIEN4-DSA",
+            "imageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/g/g1",
+            "type": 2,
+            "membercount": 4,
+            "ismuted": false,
+            "isfavourite": false,
+            "isread": false,
+            "unreadcount": 2,
+            "members": [
+              {
+                "id": 3,
+                "fullname": "Test Student",
+                "initials": "TS",
+                "profileurl": "http://localhost:8095/user/profile.php?id=3",
+                "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+                "profileimageurlsmall": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f2",
+                "isonline": false,
+                "showonlinestatus": true,
+                "isblocked": false,
+                "iscontact": false,
+                "isdeleted": false,
+                "canmessageevenifblocked": null,
+                "canmessage": null,
+                "requirescontact": null,
+                "cancreatecontact": true,
+                "contactrequests": []
+              }
+            ],
+            "messages": [
+              {
+                "id": 94,
+                "useridfrom": 3,
+                "text": "<p>Hi group 👋</p>",
+                "timecreated": 1796657671
+              }
+            ],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          },
+          {
+            "id": 6,
+            "name": "Team A",
+            "subname": "S2-L-AC-CTIEN4-HCI",
+            "imageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/g/g1",
+            "type": 2,
+            "membercount": 2,
+            "ismuted": false,
+            "isfavourite": false,
+            "isread": true,
+            "unreadcount": null,
+            "members": [],
+            "messages": [],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          }
+        ]
+      }
+    },
+    {
+      "label": "favourites only",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "userid": 3,
+        "favourites": 1
+      },
+      "response": {
+        "conversations": [
+          {
+            "id": 8,
+            "name": "",
+            "subname": null,
+            "imageurl": null,
+            "type": 1,
+            "membercount": 2,
+            "ismuted": false,
+            "isfavourite": true,
+            "isread": true,
+            "unreadcount": null,
+            "members": [
+              {
+                "id": 6,
+                "fullname": "Radu Asistentescu",
+                "initials": "RA",
+                "profileurl": "http://localhost:8095/user/profile.php?id=6",
+                "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+                "profileimageurlsmall": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f2",
+                "isonline": null,
+                "showonlinestatus": false,
+                "isblocked": false,
+                "iscontact": false,
+                "isdeleted": false,
+                "canmessageevenifblocked": true,
+                "canmessage": true,
+                "requirescontact": false,
+                "cancreatecontact": true,
+                "contactrequests": []
+              }
+            ],
+            "messages": [
+              {
+                "id": 95,
+                "useridfrom": 3,
+                "text": "<p>Legacy API message to the TA</p>",
+                "timecreated": 1796657672
+              }
+            ],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          },
+          {
+            "id": 1,
+            "name": "",
+            "subname": null,
+            "imageurl": null,
+            "type": 3,
+            "membercount": 1,
+            "ismuted": false,
+            "isfavourite": true,
+            "isread": true,
+            "unreadcount": null,
+            "members": [
+              {
+                "id": 3,
+                "fullname": "Test Student",
+                "initials": "TS",
+                "profileurl": "http://localhost:8095/user/profile.php?id=3",
+                "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+                "profileimageurlsmall": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f2",
+                "isonline": false,
+                "showonlinestatus": true,
+                "isblocked": false,
+                "iscontact": false,
+                "isdeleted": false,
+                "canmessageevenifblocked": null,
+                "canmessage": null,
+                "requirescontact": null,
+                "cancreatecontact": true,
+                "contactrequests": []
+              }
+            ],
+            "messages": [],
+            "candeletemessagesforallusers": false,
+            "cansendmessagetoconversation": true
+          }
+        ]
+      }
+    }
+  ]
+}

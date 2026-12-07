@@ -1,0 +1,97 @@
+{
+  "function": "core_message_message_search_users",
+  "calls": [
+    {
+      "label": null,
+      "as": "student1",
+      "note": null,
+      "request": {
+        "userid": 3,
+        "search": "Testescu"
+      },
+      "response": {
+        "contacts": [
+          {
+            "id": 5,
+            "fullname": "Teodora Testescu",
+            "initials": "TT",
+            "profileurl": "http://localhost:8095/user/profile.php?id=5",
+            "profileimageurl": "http://localhost:8095/pluginfile.php/58/user/icon/boost/f1?rev=6064",
+            "profileimageurlsmall": "http://localhost:8095/pluginfile.php/58/user/icon/boost/f2?rev=6064",
+            "isonline": false,
+            "showonlinestatus": true,
+            "isblocked": false,
+            "iscontact": true,
+            "isdeleted": false,
+            "canmessageevenifblocked": null,
+            "canmessage": null,
+            "requirescontact": null,
+            "cancreatecontact": true,
+            "contactrequests": [],
+            "conversations": [
+              {
+                "id": 7,
+                "type": 1,
+                "name": null,
+                "timecreated": 1796654553
+              },
+              {
+                "id": 5,
+                "type": 2,
+                "name": "CTIEN4.1",
+                "timecreated": 1796654343
+              }
+            ]
+          }
+        ],
+        "noncontacts": []
+      }
+    },
+    {
+      "label": "TA",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "userid": 3,
+        "search": "Radu"
+      },
+      "response": {
+        "contacts": [],
+        "noncontacts": [
+          {
+            "id": 6,
+            "fullname": "Radu Asistentescu",
+            "initials": "RA",
+            "profileurl": "http://localhost:8095/user/profile.php?id=6",
+            "profileimageurl": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f1",
+            "profileimageurlsmall": "http://localhost:8095/theme/image.php/boost/core/1796656215/u/f2",
+            "isonline": null,
+            "showonlinestatus": false,
+            "isblocked": false,
+            "iscontact": false,
+            "isdeleted": false,
+            "canmessageevenifblocked": null,
+            "canmessage": null,
+            "requirescontact": null,
+            "cancreatecontact": true,
+            "contactrequests": [],
+            "conversations": [
+              {
+                "id": 8,
+                "type": 1,
+                "name": null,
+                "timecreated": 1796654553
+              },
+              {
+                "id": 5,
+                "type": 2,
+                "name": "CTIEN4.1",
+                "timecreated": 1796654343
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

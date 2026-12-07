@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace CampusPulse.Api.CampusVirtual;
 
 /// <summary>One student's use of Campus Virtual: who (for the usage log) and their token (never logged).</summary>
-public sealed record MoodleSession(Guid UserId, string Token)
+public sealed record MoodleSession(Guid UserId, string Token, long? SiteUserId = null)
 {
     public override string ToString() => $"MoodleSession {{ UserId = {UserId} }}"; // never the token
 }
@@ -257,6 +257,14 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
     private async Task<JsonElement> CallAsync(MoodleSession session, string function, MoodleParams? parameters, bool write,
         CancellationToken cancellationToken)
     {
+        // Functions that act as a user take that user's id: only ever the token's own (MoodleFunctions.ActingUser).
+        if (MoodleFunctions.ActingUser.TryGetValue(function, out var own)
+            && (session.SiteUserId is not { } me || parameters?.Pairs.FirstOrDefault(p => p.Key == own).Value
+                != me.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+        {
+            throw new InvalidOperationException($"{function} is allowed only with {own} = the token's own user.");
+        }
+
         var fields = new List<KeyValuePair<string, string>>();
         foreach (var pair in parameters?.Pairs ?? [])
         {
@@ -478,6 +486,12 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
     /// of what was made (<c>core_comment_add_comments</c> answers the new comments) is a success.</summary>
     private static MoodleWriteRefusedException? WriteRefusal(JsonElement body)
     {
+        // A function that returns nothing (core_message_mark_all_conversation_messages_as_read) answers null: done.
+        if (body.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return null;
+        }
+
         if (body.ValueKind == JsonValueKind.Array)
         {
             var listed = body.EnumerateArray().Where(IsWarning).ToList();

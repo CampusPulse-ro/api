@@ -153,7 +153,8 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
                 : null;
             var due = events.Where(e => e.Course?.Id == row.CourseId && e.DueAt >= now).OrderBy(e => e.DueAt).ToList();
             return new CampusVirtualCourseSummary(row.CourseId, row.ShortName, row.FullName, codes[row.CourseId], row.CategoryName, row.StartDate, access,
-                staff, progress, due.FirstOrDefault()?.DueAt, due.Count(e => e.DueAt <= now + DueWindow), NewCount(row), CourseUrl(row.CourseId));
+                staff, progress, due.FirstOrDefault()?.DueAt, due.Count(e => e.DueAt <= now + DueWindow), NewCount(row), CourseUrl(row.CourseId),
+                row.LastVisitAt);
         }
 
         var current = new List<(CampusVirtualCourse Row, CampusVirtualCourseAccess Access)>();

@@ -277,6 +277,7 @@ api.MapCampusVirtual();
 api.MapCampusVirtualCourses();
 api.MapCampusVirtualForums();
 api.MapCampusVirtualChoices();
+api.MapCampusVirtualChat();
 
 app.Run();
 return 0;

@@ -36,6 +36,9 @@ public sealed class FakeMoodle : HttpMessageHandler
     /// through.</summary>
     public Dictionary<string, Func<IReadOnlyDictionary<string, string>, JsonNode?>> Answers { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Functions answered with a JSON <c>null</c>, as Moodle answers one that returns nothing.</summary>
+    public HashSet<string> NullAnswers { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Site path of a file (<c>/webservice/pluginfile.php/…</c>, its query included) → its bytes and type.</summary>
     public Dictionary<string, (byte[] Bytes, string ContentType)> FileBytes { get; } = new(StringComparer.Ordinal);
 
@@ -149,6 +152,12 @@ public sealed class FakeMoodle : HttpMessageHandler
             return function == "upload"
                 ? Json(new { error = "Invalid token - token not found", errorcode = "invalidtoken" })
                 : Json(new { exception = "moodle_exception", errorcode = "invalidtoken", message = "Invalid token - token not found" });
+        }
+
+        if (NullAnswers.Contains(function))
+        {
+            // Functions that return nothing answer a JSON null (core_message_mark_all_conversation_messages_as_read).
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null", System.Text.Encoding.UTF8, "application/json") };
         }
 
         if (Answers.TryGetValue(function, out var answer) && answer(fields) is { } recorded)

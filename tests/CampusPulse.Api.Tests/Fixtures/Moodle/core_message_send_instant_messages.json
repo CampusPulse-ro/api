@@ -1,0 +1,31 @@
+{
+  "function": "core_message_send_instant_messages",
+  "calls": [
+    {
+      "label": null,
+      "as": "student1",
+      "note": null,
+      "request": {
+        "messages": [
+          {
+            "touserid": 6,
+            "text": "Legacy API message to the TA",
+            "textformat": 2,
+            "clientmsgid": "lab-1"
+          }
+        ]
+      },
+      "response": [
+        {
+          "msgid": 108,
+          "clientmsgid": "lab-1",
+          "text": "<p>Legacy API message to the TA</p>",
+          "timecreated": 1796657939,
+          "conversationid": 8,
+          "useridfrom": 3,
+          "candeletemessagesforallusers": false
+        }
+      ]
+    }
+  ]
+}

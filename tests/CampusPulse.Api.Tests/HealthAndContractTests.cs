@@ -49,11 +49,13 @@ public sealed class HealthAndContractTests(CampusPulseAppFactory factory)
         Assert.Equal(
             [
                 "get /campus-virtual/files/{fileId}", "get /me", "get /me/campus-virtual/activities/{cmid}", "get /me/campus-virtual/announcements",
-                "get /me/campus-virtual/choices/{cmid}", "get /me/campus-virtual/courses", "get /me/campus-virtual/courses/{courseId}",
+                "get /me/campus-virtual/choices/{cmid}", "get /me/campus-virtual/contact-requests", "get /me/campus-virtual/contacts",
+                "get /me/campus-virtual/conversations", "get /me/campus-virtual/conversations/{conversationId}", "get /me/campus-virtual/courses", "get /me/campus-virtual/courses/{courseId}",
                 "get /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/comments", "get /me/campus-virtual/courses/{courseId}/contents",
                 "get /me/campus-virtual/courses/{courseId}/grades", "get /me/campus-virtual/discussions/{discussionId}",
                 "get /me/campus-virtual/files/{fileId}", "get /me/campus-virtual/forums/{cmid}", "get /me/campus-virtual/forums/{cmid}/discussions",
-                "get /me/campus-virtual/history", "get /me/campus-virtual/history/{courseId}", "get /me/campus-virtual/search",
+                "get /me/campus-virtual/history", "get /me/campus-virtual/history/{courseId}", "get /me/campus-virtual/people",
+                "get /me/campus-virtual/people/{userId}", "get /me/campus-virtual/search",
                 "get /me/campus-virtual/signups", "get /me/deadlines", "get /me/reminders", "get /me/settings", "get /me/subjects", "get /me/timetable", "get /rooms",
                 "get /rooms/{code}/timetable", "get /semesters/current", "get /timetable/groups/{id}", "get /timetable/groups/{id}/choices",
                 "get /timetable/programmes",
