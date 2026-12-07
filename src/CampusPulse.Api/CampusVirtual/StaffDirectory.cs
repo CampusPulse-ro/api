@@ -192,15 +192,15 @@ public sealed class StaffPageClient(HttpClient http)
 /// people keeps the stored rows. Logs counts only, never names or addresses.
 /// </summary>
 public sealed partial class StaffDirectoryRefresher(IServiceScopeFactory scopes, TimeProvider time, IOptions<StaffDirectoryOptions> options,
-    ILogger<StaffDirectoryRefresher> logger) : BackgroundService
+    CampusVirtualConfiguration configuration, ILogger<StaffDirectoryRefresher> logger) : BackgroundService
 {
     public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.Value.Enabled)
+        if (!options.Value.Enabled || configuration.Keys is null)
         {
-            return;
+            return; // no Campus Virtual here, so no teacher cards to serve
         }
 
         do

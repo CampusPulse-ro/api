@@ -743,7 +743,7 @@ account at the call (`MoodleFunctions.ActingUser`).
 departments publish them and teachers give them out anyway). A background service reads the AC faculty's two public
 staff pages, `cs.upt.ro/people/academic-staff` (paged; addresses written `first.last (at) cs.upt.ro`) and
 `www.aut.upt.ro/cadre_titulare.php` (`mailto:` links), into `staff_directory`. Their robots.txt allows both pages.
-- **When:** at start and then hourly it checks each site, and reads one again once its rows are a week old
+- **When:** wherever Campus Virtual is configured (a key file), at start and then hourly it checks each site, and reads one again once its rows are a week old
   (`CampusVirtual__StaffDirectory__RefreshDays`). Pages are read one at a time, 5 s apart (`PageDelaySeconds`); a
   refresh is 6 requests, as `CampusPulse/1.0 (staff directory; +https://github.com/CampusPulse-ro/api)`.
 - **A bad read changes nothing:** a page that fails, or a site that yields under 10 people (`MinEntries`) or under half

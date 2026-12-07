@@ -56,6 +56,9 @@ public sealed class FakeMoodle : HttpMessageHandler
     /// <summary>Assignment id → the student's submission: status, online text (HTML), files.</summary>
     public Dictionary<long, Submission> Submissions { get; } = [];
 
+    /// <summary>Assignments the student never opened: the first status read answers without a submission.</summary>
+    public HashSet<long> NeverOpened { get; } = [];
+
     /// <summary>Draft area id → the files uploaded into it.</summary>
     public Dictionary<long, List<UploadedFile>> Drafts { get; } = [];
 
@@ -427,6 +430,31 @@ public sealed class FakeMoodle : HttpMessageHandler
 
     private HttpResponseMessage SubmissionStatus(long assignmentId)
     {
+        if (NeverOpened.Remove(assignmentId))
+        {
+            // As Moodle answers the first read of an assignment the student never opened: no submission yet (it makes one
+            // meanwhile, which the next read shows).
+            return Json(new JsonObject
+            {
+                ["lastattempt"] = new JsonObject
+                {
+                    ["submissiongroupmemberswhoneedtosubmit"] = new JsonArray(),
+                    ["submissionsenabled"] = true,
+                    ["locked"] = false,
+                    ["graded"] = false,
+                    ["canedit"] = true,
+                    ["caneditowner"] = true,
+                    ["cansubmit"] = false,
+                    ["extensionduedate"] = null,
+                    ["timelimit"] = 0,
+                    ["blindmarking"] = false,
+                    ["gradingstatus"] = "notgraded",
+                    ["usergroups"] = new JsonArray(),
+                },
+                ["warnings"] = new JsonArray(),
+            });
+        }
+
         var s = Submissions.TryGetValue(assignmentId, out var found) ? found : Submissions[assignmentId] = new Submission();
         return Json(new JsonObject
         {

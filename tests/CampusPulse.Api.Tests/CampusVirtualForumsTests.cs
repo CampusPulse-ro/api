@@ -734,6 +734,28 @@ public sealed class CampusVirtualCommentApiTests(PostgresAppFactory factory) : I
     }
 
     [PostgresFact]
+    public async Task Comments_on_an_assignment_never_opened_are_there_at_the_first_call()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(4, 40, Course, "Essay", onlineText: true)]);
+        app.Moodle.NeverOpened.Add(4);
+        app.Moodle.Answers["core_comment_get_comments"] = fields => new JsonObject
+        {
+            ["comments"] = new JsonArray(),
+            ["count"] = 0,
+            ["perpage"] = 15,
+            ["canpost"] = fields["itemid"] == "40",
+            ["warnings"] = new JsonArray(),
+        };
+
+        var comments = await app.Read<CampusVirtualComments>(await app.Get(student, $"/me/campus-virtual/courses/{Course}/assignments/4/comments"));
+
+        Assert.Equal((true, true), (comments.Available, comments.CanPost));
+        Assert.Equal(2, app.Moodle.CallsOf("mod_assign_get_submission_status").Count()); // the first made the submission
+    }
+
+    [PostgresFact]
     public async Task Without_canpost_a_comment_is_not_sent()
     {
         using var app = new CampusVirtualApp(factory);
