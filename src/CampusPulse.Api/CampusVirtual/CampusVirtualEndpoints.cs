@@ -430,6 +430,8 @@ public static partial class CampusVirtualEndpoints
             return status == CampusVirtualConnectionStatus.Reconnect ? CampusVirtualProblems.Reconnect() : CampusVirtualProblems.NotConnected();
         }
 
+        // The student uses the app: the poller looks more often for a while.
+        await NotificationEndpoints.TouchAsync(db, userId, cancellationToken);
         try
         {
             return await work(open);

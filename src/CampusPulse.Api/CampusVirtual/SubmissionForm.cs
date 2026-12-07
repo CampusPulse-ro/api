@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Microsoft.OpenApi;
@@ -139,8 +140,19 @@ public static partial class SubmissionForm
         }
 
         return await CampusVirtualEndpoints.UseAsync<CampusVirtualAssignmentDetail>(principal, db, configuration, connections, loggers,
-            open => FinishAsync(http, loggers, options.Value, open, "submission save",
-                token => SaveCoreAsync(courseId, assignmentId, http, boundary, open, moodle, campusFiles, time, token)),
+            async open =>
+            {
+                var result = await FinishAsync(http, loggers, options.Value, open, "submission save",
+                    token => SaveCoreAsync(courseId, assignmentId, http, boundary, open, moodle, campusFiles, time, token));
+                if (result.Result is Ok<CampusVirtualAssignmentDetail>)
+                {
+                    // "N of M handed in" is counted again at the next poll.
+                    await db.CampusVirtualPollStates.Where(s => s.UserId == open.Session.UserId)
+                        .ExecuteUpdateAsync(u => u.SetProperty(s => s.CountsAt, (DateTimeOffset?)null), CancellationToken.None);
+                }
+
+                return result;
+            },
             cancellationToken);
     }
 

@@ -106,6 +106,7 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
             .Add("limitnum", CampusVirtualEndpoints.MaxEvents), cancellationToken));
 
         var rows = await db.CampusVirtualCourses.Where(c => c.UserId == userId).ToDictionaryAsync(c => c.CourseId, cancellationToken);
+        var added = false;
         foreach (var course in enrolled)
         {
             if (MoodleJson.Number(course, "id") is not { } id)
@@ -117,6 +118,7 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
             {
                 rows[id] = row = new CampusVirtualCourse(userId, id, now);
                 db.CampusVirtualCourses.Add(row);
+                added = true;
             }
 
             var detail = details.GetValueOrDefault(id);
@@ -135,6 +137,12 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        if (added)
+        {
+            // New courses for the poller (which covers only kept ones): their grades baseline and counts at its next tick.
+            await db.CampusVirtualPollStates.Where(s => s.UserId == userId).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.GradesAt, (DateTimeOffset?)null).SetProperty(s => s.CountsAt, (DateTimeOffset?)null), cancellationToken);
+        }
 
         var codes = rows.Values.ToDictionary(r => r.CourseId, r => CourseNames.Parse(r.ShortName, r.CategoryName));
         var studentYear = StudentYear(CourseNames.YearOfCohort(institution, startYear),
@@ -154,7 +162,8 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
             var due = events.Where(e => e.Course?.Id == row.CourseId && e.DueAt >= now).OrderBy(e => e.DueAt).ToList();
             return new CampusVirtualCourseSummary(row.CourseId, row.ShortName, row.FullName, codes[row.CourseId], row.CategoryName, row.StartDate, access,
                 staff, progress, due.FirstOrDefault()?.DueAt, due.Count(e => e.DueAt <= now + DueWindow), NewCount(row), CourseUrl(row.CourseId),
-                row.LastVisitAt);
+                row.LastVisitAt, row.AssignmentsTotal is null && row.QuizzesTotal is null ? null
+                    : new CampusVirtualCourseCounts(row.AssignmentsTotal, row.AssignmentsHandedIn, row.QuizzesTotal, row.QuizzesAttempted, row.CountedAt));
         }
 
         var current = new List<(CampusVirtualCourse Row, CampusVirtualCourseAccess Access)>();

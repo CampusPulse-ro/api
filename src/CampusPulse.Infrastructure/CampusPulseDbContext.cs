@@ -66,6 +66,12 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<CampusVirtualDiscussionRead> CampusVirtualDiscussionReads => Set<CampusVirtualDiscussionRead>();
 
+    public DbSet<Notification> Notifications => Set<Notification>();
+
+    public DbSet<NotificationSettings> NotificationSettings => Set<NotificationSettings>();
+
+    public DbSet<CampusVirtualPollState> CampusVirtualPollStates => Set<CampusVirtualPollState>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>(user =>
@@ -178,6 +184,36 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             read.ToTable("campus_virtual_discussion_reads");
             read.HasKey(r => new { r.UserId, r.DiscussionId });
             read.HasOne<User>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Notification>(notification =>
+        {
+            notification.ToTable("notifications");
+            notification.HasKey(n => n.Id);
+            notification.Property(n => n.Id).ValueGeneratedNever();
+            notification.HasOne<User>().WithMany().HasForeignKey(n => n.UserId).OnDelete(DeleteBehavior.Cascade);
+            notification.Property(n => n.Kind).HasConversion<string>().HasMaxLength(32);
+            notification.Property(n => n.SourceKey).HasMaxLength(Notification.SourceKeyMaxLength).IsRequired();
+            notification.Property(n => n.Title).HasMaxLength(Notification.TitleMaxLength).IsRequired();
+            notification.Property(n => n.Body).HasMaxLength(Notification.BodyMaxLength).IsRequired();
+            notification.Property(n => n.Target).HasMaxLength(Notification.TargetMaxLength);
+            // Once per thing found, however often the poller sees it.
+            notification.HasIndex(n => new { n.UserId, n.SourceKey }).IsUnique();
+            notification.HasIndex(n => new { n.UserId, n.CreatedAt });
+        });
+
+        modelBuilder.Entity<NotificationSettings>(settings =>
+        {
+            settings.ToTable("notification_settings");
+            settings.HasKey(s => s.UserId);
+            settings.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CampusVirtualPollState>(state =>
+        {
+            state.ToTable("campus_virtual_poll_states");
+            state.HasKey(s => s.UserId);
+            state.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 

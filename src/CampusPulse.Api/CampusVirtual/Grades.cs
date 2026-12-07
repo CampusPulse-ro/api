@@ -55,7 +55,7 @@ public static class Grades
                 var isNew = previous is not null && lastVisit is { } visit && record.ChangedAt > visit && (value.Grade is not null || feedback.Length > 0);
                 list.Add(new CampusVirtualGradeItem(id, MoodleText.Formatted(MoodleJson.String(item, "itemname") ?? ""),
                     MoodleJson.String(item, "itemtype") ?? "", MoodleJson.String(item, "itemmodule"), MoodleJson.Number(item, "cmid"), value, feedback,
-                    MoodleJson.Bool(item, "locked") == true, MoodleJson.Time(item, "gradedategraded"), isNew));
+                    MoodleJson.Bool(item, "locked") == true, MoodleJson.Time(item, "gradedategraded"), isNew, MoodleJson.Time(item, "gradedatesubmitted")));
             }
 
             var name = group.Key == topCategory ? null

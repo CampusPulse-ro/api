@@ -39,7 +39,12 @@ public enum CampusVirtualSemesterState
 /// (<c>POST …/visits</c>; "new since Tuesday"), null before the first.</summary>
 public sealed record CampusVirtualCourseSummary(long Id, string ShortName, string FullName, CampusVirtualCourseCode Code,
     string? CategoryName, DateTimeOffset? StartDate, CampusVirtualCourseAccess Access, IReadOnlyList<string> Staff, double? Progress,
-    DateTimeOffset? NextDueAt, int DueCount, int NewCount, string CvUrl, DateTimeOffset? LastVisitAt = null);
+    DateTimeOffset? NextDueAt, int DueCount, int NewCount, string CvUrl, DateTimeOffset? LastVisitAt = null, CampusVirtualCourseCounts? Counts = null);
+
+/// <summary>"5 of 7 handed in": the course's assignments and how many the student submitted for grading; its graded
+/// quizzes and how many they finished an attempt of. Kept by the poller (assignments every 6 hours and after a save
+/// through the API, quizzes with the grades); null until it first counted.</summary>
+public sealed record CampusVirtualCourseCounts(int? Assignments, int? HandedIn, int? Quizzes, int? Attempted, DateTimeOffset? CountedAt);
 
 /// <summary>One group of the courses list, in the order the list shows them. <see cref="Year"/> for year groups,
 /// <see cref="Semester"/> and <see cref="SemesterState"/> for the student's own year, <see cref="AcademicYear"/> for past
@@ -138,7 +143,7 @@ public sealed record CampusVirtualGradeValue(double? Grade, double Min, double M
 /// <see cref="Module"/> and <see cref="Cmid"/> for an activity's. <see cref="FeedbackHtml"/>: sanitised.
 /// <see cref="IsNew"/>: graded or changed since the student's last visit to the course.</summary>
 public sealed record CampusVirtualGradeItem(long Id, string Name, string Kind, string? Module, long? Cmid, CampusVirtualGradeValue Value,
-    string FeedbackHtml, bool Locked, DateTimeOffset? GradedAt, bool IsNew);
+    string FeedbackHtml, bool Locked, DateTimeOffset? GradedAt, bool IsNew, DateTimeOffset? SubmittedAt = null);
 
 /// <summary>A grade category: its name (null for the course's own top category), its subtotal when it has one, and its
 /// items.</summary>

@@ -1,0 +1,502 @@
+using System.Text.Json;
+using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace CampusPulse.Api.CampusVirtual;
+
+/// <summary>The poller's checks.</summary>
+[Flags]
+public enum PollChecks
+{
+    None = 0,
+    Messages = 1,
+    Popups = 2,
+    Announcements = 4,
+    Grades = 8,
+    Counts = 16,
+    All = Messages | Popups | Announcements | Grades | Counts,
+}
+
+/// <summary>How often the poller looks (UX spec 09 §9.5), while the student uses the app (any CampusPulse request in the last
+/// <see cref="ActiveMinutes"/>) and otherwise. The <c>CampusVirtual:Poller</c> section.</summary>
+public sealed class CampusVirtualPollerOptions
+{
+    public const string Section = "CampusVirtual:Poller";
+
+    public bool Enabled { get; set; } = true;
+
+    public int TickSeconds { get; set; } = 15;
+
+    public int ActiveMinutes { get; set; } = 15;
+
+    public int MessagesActiveSeconds { get; set; } = 60;
+
+    public int MessagesIdleMinutes { get; set; } = 10;
+
+    public int PopupsActiveMinutes { get; set; } = 2;
+
+    public int PopupsIdleMinutes { get; set; } = 15;
+
+    public int AnnouncementsActiveMinutes { get; set; } = 15;
+
+    public int AnnouncementsIdleMinutes { get; set; } = 60;
+
+    public int GradesActiveMinutes { get; set; } = 60;
+
+    public int GradesIdleMinutes { get; set; } = 180;
+
+    public int CountsHours { get; set; } = 6;
+
+    /// <summary>At most this many students a tick; the rest wait for the next (the most overdue first).</summary>
+    public int MaxStudentsPerTick { get; set; } = 30;
+
+    /// <summary>The checks due for a student now.</summary>
+    public PollChecks Due(CampusVirtualPollState? state, DateTimeOffset now)
+    {
+        var active = state?.ActiveAt is { } at && now - at <= TimeSpan.FromMinutes(ActiveMinutes);
+        bool Old(DateTimeOffset? last, TimeSpan every) => last is null || now - last >= every;
+        var checks = PollChecks.None;
+        if (Old(state?.MessagesAt, active ? TimeSpan.FromSeconds(MessagesActiveSeconds) : TimeSpan.FromMinutes(MessagesIdleMinutes)))
+        {
+            checks |= PollChecks.Messages;
+        }
+
+        if (Old(state?.PopupsAt, TimeSpan.FromMinutes(active ? PopupsActiveMinutes : PopupsIdleMinutes)))
+        {
+            checks |= PollChecks.Popups;
+        }
+
+        if (Old(state?.AnnouncementsAt, TimeSpan.FromMinutes(active ? AnnouncementsActiveMinutes : AnnouncementsIdleMinutes)))
+        {
+            checks |= PollChecks.Announcements;
+        }
+
+        if (state?.GradesSoon == true || Old(state?.GradesAt, TimeSpan.FromMinutes(active ? GradesActiveMinutes : GradesIdleMinutes)))
+        {
+            checks |= PollChecks.Grades;
+        }
+
+        if (Old(state?.CountsAt, TimeSpan.FromHours(CountsHours)))
+        {
+            checks |= PollChecks.Counts;
+        }
+
+        return checks;
+    }
+}
+
+/// <summary>
+/// One poll of one student's Campus Virtual (CampusPulse-ro/api#86, UX spec 09 §9.5), turning what is new into inbox items
+/// and pushes (<see cref="Notifier"/>): messages from others since the last poll (not in muted conversations), new
+/// announcements, Campus Virtual's own new notifications (not those about a discussion already announced; a grade one
+/// brings the grades check forward), changed grades, and the per-course counts (assignments handed in, quizzes attempted).
+/// Everything goes through the global cap on calls to Campus Virtual. It never reads a discussion's posts (that would mark
+/// them read) and changes nothing on Campus Virtual. Only what is newer than the student's connection notifies: the first
+/// polls take the rest as seen.
+/// </summary>
+public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, CampusVirtualConnections connections, MoodleClient moodle,
+    CampusVirtualCourses courses, CampusVirtualForums forums, Notifier notifier, TimeProvider time, ILogger<CampusVirtualPolling> logger)
+{
+    public const int Conversations = 20;
+
+    public async Task<PollChecks> PollAsync(Guid userId, PollChecks checks, CancellationToken cancellationToken)
+    {
+        var (open, _) = await connections.OpenAsync(userId, cancellationToken);
+        if (open is null)
+        {
+            return PollChecks.None;
+        }
+
+        // The student's own requests may make the row at the same moment (NotificationEndpoints.TouchAsync): made here the
+        // same way, never inserted through the change tracker.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO campus_virtual_poll_states (user_id, unread_messages, grades_soon) VALUES ({userId}, 0, false)
+            ON CONFLICT (user_id) DO NOTHING
+            """, cancellationToken);
+        var state = await db.CampusVirtualPollStates.SingleAsync(s => s.UserId == userId, cancellationToken);
+
+        var done = PollChecks.None;
+        var found = new List<NewNotification>();
+        try
+        {
+            if (checks.HasFlag(PollChecks.Announcements))
+            {
+                state.AnnouncementsAt = time.GetUtcNow();
+                found.AddRange(await AnnouncementsAsync(open, state, cancellationToken));
+                done |= PollChecks.Announcements;
+            }
+
+            if (checks.HasFlag(PollChecks.Messages))
+            {
+                state.MessagesAt = time.GetUtcNow();
+                found.AddRange(await MessagesAsync(open, state, cancellationToken));
+                done |= PollChecks.Messages;
+            }
+
+            if (checks.HasFlag(PollChecks.Popups))
+            {
+                state.PopupsAt = time.GetUtcNow();
+                found.AddRange(await PopupsAsync(open, state, found, cancellationToken));
+                done |= PollChecks.Popups;
+            }
+
+            if (checks.HasFlag(PollChecks.Grades) || state.GradesSoon)
+            {
+                (state.GradesAt, state.GradesSoon) = (time.GetUtcNow(), false);
+                found.AddRange(await GradesAsync(open, cancellationToken));
+                done |= PollChecks.Grades;
+            }
+
+            if (checks.HasFlag(PollChecks.Counts))
+            {
+                state.CountsAt = time.GetUtcNow();
+                await CountsAsync(open, cancellationToken);
+                done |= PollChecks.Counts;
+            }
+        }
+        catch (MoodleTokenRefusedException)
+        {
+            await connections.RefuseAsync(userId, open.Row.Nonce!, CancellationToken.None);
+        }
+        catch (Exception e) when (e is MoodleUnavailableException or MoodleErrorException or MoodleWriteRefusedException)
+        {
+            LogFailed(logger, userId, e.GetType().Name);
+        }
+        finally
+        {
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+
+        await notifier.AddAsync(userId, found, cancellationToken);
+        return done;
+    }
+
+    private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
+
+    /// <summary>Unread conversations whose last message, from someone else, came after the last poll (and after the student
+    /// connected); the unread count for the badge. A message's text goes in the push only.</summary>
+    private async Task<IReadOnlyList<NewNotification>> MessagesAsync(OpenConnection open, CampusVirtualPollState state, CancellationToken cancellationToken)
+    {
+        var me = open.Row.MoodleUserId;
+        var body = await moodle.ReadAsync(open.Session, MoodleFunctions.Conversations, new MoodleParams().Add("userid", me).Add("limitfrom", 0)
+            .Add("limitnum", Conversations).Add("mergeself", true), cancellationToken);
+        var seen = state.MessagesSeenUntil ?? open.Row.ConnectedAt;
+        var newest = seen;
+        var unread = 0;
+        var found = new List<NewNotification>();
+        foreach (var c in MoodleJson.Array(body, "conversations"))
+        {
+            var count = MoodleJson.Number(c, "unreadcount") ?? 0;
+            if (count > 0)
+            {
+                unread++;
+            }
+
+            // A conversation without messages (a group no one wrote in yet) has no last one: default, not an Object.
+            var last = MoodleJson.Array(c, "messages").OrderByDescending(m => MoodleJson.Number(m, "timecreated") ?? 0).FirstOrDefault();
+            if (count == 0 || MoodleJson.Bool(c, "ismuted") == true || last.ValueKind != JsonValueKind.Object
+                || MoodleJson.Number(last, "useridfrom") is not { } from || from == me || MoodleJson.Time(last, "timecreated") is not { } at || at <= seen)
+            {
+                continue;
+            }
+
+            newest = Max(newest, at);
+            var id = MoodleJson.Number(c, "id") ?? 0;
+            var sender = MoodleJson.Array(c, "members").Where(m => MoodleJson.Number(m, "id") == from)
+                .Select(m => MoodleText.Formatted(MoodleJson.String(m, "fullname") ?? "")).FirstOrDefault() ?? "";
+            var group = Chats.KindOf(MoodleJson.Number(c, "type")) == ChatConversationKind.Group ? MoodleText.Formatted(MoodleJson.String(c, "name") ?? "") : "";
+            var title = group.Length > 0 ? $"{sender} · {group}".Trim(' ', '·') : sender;
+            var text = Chats.Text(MoodleJson.String(last, "text") ?? "");
+            found.Add(new NewNotification(NotificationKind.Message, $"message:{id}:{MoodleJson.Number(last, "id")}", null, title, group,
+                $"conversation:{id}", title, text.Length <= 180 ? text : string.Concat(text.AsSpan(0, 179), "…")));
+        }
+
+        state.UnreadMessages = unread;
+        state.MessagesSeenUntil = newest;
+        return found;
+    }
+
+    /// <summary>Announcements posted since the last poll (the feed reads discussions, never their posts).</summary>
+    private async Task<IReadOnlyList<NewNotification>> AnnouncementsAsync(OpenConnection open, CampusVirtualPollState state, CancellationToken cancellationToken)
+    {
+        var feed = await forums.AnnouncementsAsync(open, null, cancellationToken);
+        var seen = state.AnnouncementsSeenUntil ?? open.Row.ConnectedAt;
+        var found = feed.Items.Where(a => a.PostedAt > seen).Select(a => new NewNotification(NotificationKind.Announcement,
+            $"announcement:{a.DiscussionId}", a.CourseId, a.CourseName, a.Subject, $"discussion:{a.DiscussionId}", $"{a.CourseName}: {a.Subject}",
+            a.AuthorName.Length > 0 ? $"{a.AuthorName}: {a.Excerpt}" : a.Excerpt)).ToList();
+        state.AnnouncementsSeenUntil = feed.Items.Select(a => a.PostedAt).OfType<DateTimeOffset>().Append(seen).Max();
+        return found;
+    }
+
+    /// <summary>Campus Virtual's own notifications newer than the last seen (the first poll takes them all as seen). A
+    /// grading one (an assignment's feedback, a quiz graded) brings the grades check forward instead, which tells the grade
+    /// itself; a receipt for the student's own hand-in and a forum one about a discussion already announced are left
+    /// out.</summary>
+    private async Task<IReadOnlyList<NewNotification>> PopupsAsync(OpenConnection open, CampusVirtualPollState state, IReadOnlyList<NewNotification> already,
+        CancellationToken cancellationToken)
+    {
+        var body = await moodle.ReadAsync(open.Session, MoodleFunctions.PopupNotifications, new MoodleParams().Add("useridto", open.Row.MoodleUserId)
+            .Add("newestfirst", true).Add("limit", 20).Add("offset", 0), cancellationToken);
+        var items = MoodleJson.Array(body, "notifications").Where(n => MoodleJson.Number(n, "id") is not null).ToList();
+        var newest = items.Select(n => MoodleJson.Number(n, "id")!.Value).DefaultIfEmpty(state.PopupsSeenUntil ?? 0).Max();
+        if (state.PopupsSeenUntil is not { } seen)
+        {
+            state.PopupsSeenUntil = newest;
+            return [];
+        }
+
+        var announced = already.Where(f => f.Kind == NotificationKind.Announcement).Select(f => f.Target).ToHashSet();
+        var found = new List<NewNotification>();
+        foreach (var n in items.Where(n => MoodleJson.Number(n, "id") > seen && MoodleJson.Bool(n, "read") != true))
+        {
+            var id = MoodleJson.Number(n, "id")!.Value;
+            var kind = Popups.KindOf(n);
+            if (kind == PopupKind.Grading)
+            {
+                state.GradesSoon = true;
+                continue;
+            }
+
+            if (kind == PopupKind.OwnReceipt)
+            {
+                continue;
+            }
+
+            var url = MoodleJson.String(n, "contexturl") is { Length: > 0 } raw ? System.Net.WebUtility.HtmlDecode(raw) : null;
+            if (MoodleJson.String(n, "component") == "mod_forum" && url is not null && DiscussionOf(url) is { } discussion
+                && (announced.Contains($"discussion:{discussion}")
+                    || await db.Notifications.AnyAsync(x => x.UserId == open.Session.UserId && x.SourceKey == $"announcement:{discussion}", cancellationToken)))
+            {
+                continue;
+            }
+
+            var subject = MoodleText.Plain(MoodleJson.String(n, "subject") ?? "");
+            var context = MoodleText.Plain(MoodleJson.String(n, "contexturlname") ?? "");
+            found.Add(new NewNotification(NotificationKind.CampusVirtual, $"cv:{id}", null, subject, context, url, subject, context));
+        }
+
+        state.PopupsSeenUntil = Math.Max(seen, newest);
+        return found;
+    }
+
+    private static long? DiscussionOf(string url) =>
+        System.Text.RegularExpressions.Regex.Match(url, @"[?&]d=(\d+)") is { Success: true } m && long.TryParse(m.Groups[1].ValueSpan, out var d) ? d : null;
+
+    /// <summary>The student's current courses (those that haven't ended) that CampusPulse keeps a row for. The courses list
+    /// makes the rows; the poller never does, so it can't race the student's own requests to make one.</summary>
+    private async Task<IReadOnlyList<(long Id, string Name)>> CurrentCoursesAsync(OpenConnection open, CancellationToken cancellationToken)
+    {
+        var enrolled = await moodle.ReadAsync(open.Session, MoodleFunctions.UsersCourses, new MoodleParams().Add("userid", open.Row.MoodleUserId),
+            cancellationToken);
+        var kept = (await db.CampusVirtualCourses.AsNoTracking().Where(c => c.UserId == open.Session.UserId).Select(c => c.CourseId)
+            .ToListAsync(cancellationToken)).ToHashSet();
+        var now = time.GetUtcNow();
+        return [.. (enrolled.ValueKind == JsonValueKind.Array ? enrolled.EnumerateArray() : Enumerable.Empty<JsonElement>())
+            .Where(c => MoodleJson.Number(c, "id") is { } id && kept.Contains(id) && (MoodleJson.Time(c, "enddate") is not { } end || end > now))
+            .Select(c => (MoodleJson.Number(c, "id")!.Value, MoodleText.Formatted(MoodleJson.String(c, "fullname") ?? "")))];
+    }
+
+    /// <summary>Grades that appeared or changed since the last read CampusPulse kept (none the first time: that read is the
+    /// baseline); the quiz counts on the way.</summary>
+    private async Task<IReadOnlyList<NewNotification>> GradesAsync(OpenConnection open, CancellationToken cancellationToken)
+    {
+        var found = new List<NewNotification>();
+        var userId = open.Session.UserId;
+        foreach (var (courseId, name) in await CurrentCoursesAsync(open, cancellationToken))
+        {
+            var before = await db.CampusVirtualCourses.AsNoTracking().Where(c => c.UserId == userId && c.CourseId == courseId).Select(c => c.Grades)
+                .FirstOrDefaultAsync(cancellationToken);
+            var previous = before is null ? null : JsonSerializer.Deserialize<CampusVirtualGradesSnapshot>(before, CampusVirtualCourses.SnapshotJson)?.Seen;
+            CampusVirtualGrades grades;
+            try
+            {
+                grades = await courses.GradesAsync(open, courseId, cancellationToken);
+            }
+            catch (CampusVirtualNoAccessException)
+            {
+                continue;
+            }
+
+            var items = grades.Categories.SelectMany(c => c.Items).ToList();
+            var quizzes = items.Where(i => i.Module == "quiz").ToList();
+            var row = await db.CampusVirtualCourses.FirstOrDefaultAsync(c => c.UserId == userId && c.CourseId == courseId, cancellationToken);
+            row?.QuizzesCounted(quizzes.Count, quizzes.Count(q => q.SubmittedAt is not null || q.Value.Grade is not null));
+            if (previous is null)
+            {
+                continue;
+            }
+
+            foreach (var item in items.Where(i => i.Value.Grade is { } g && (!previous.TryGetValue(i.Id, out var was) || was.Grade != g)))
+            {
+                var value = FormattableString.Invariant($"{item.Value.Grade:0.##} / {item.Value.Max:0.##}");
+                found.Add(new NewNotification(NotificationKind.Grade, FormattableString.Invariant($"grade:{courseId}:{item.Id}:{item.Value.Grade:0.####}"), courseId, name,
+                    $"{item.Name}: {value}", $"grades:{courseId}", name, $"{item.Name}: {value}"));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>"N of M handed in" per current course: each assignment's submission status (one call each; hence every few
+    /// hours, and at the next poll after a save through the API).</summary>
+    private async Task CountsAsync(OpenConnection open, CancellationToken cancellationToken)
+    {
+        var current = await CurrentCoursesAsync(open, cancellationToken);
+        if (current.Count == 0)
+        {
+            return;
+        }
+
+        var all = await CampusVirtualEndpoints.ReadAssignmentsAsync(moodle, open, null, cancellationToken);
+        var now = time.GetUtcNow();
+        foreach (var (courseId, _) in current)
+        {
+            var assignments = all.Where(a => a.CourseId == courseId).ToList();
+            int handedIn;
+            try
+            {
+                handedIn = 0;
+                foreach (var assignment in assignments)
+                {
+                    var state = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignment.Id, cancellationToken);
+                    if (state.Status == CampusVirtualSubmissionStatus.Submitted)
+                    {
+                        handedIn++;
+                    }
+                }
+            }
+            catch (MoodleErrorException)
+            {
+                continue; // an assignment it can't read (hidden meanwhile, access lost): this course keeps its last count
+            }
+
+            var row = await db.CampusVirtualCourses.FirstOrDefaultAsync(c => c.UserId == open.Session.UserId && c.CourseId == courseId, cancellationToken);
+            row?.AssignmentsCounted(assignments.Count, handedIn, now);
+        }
+    }
+
+    [LoggerMessage(EventId = 871, Level = LogLevel.Information, Message = "Campus Virtual poll for {UserId} stopped: {Reason}")]
+    private static partial void LogFailed(ILogger logger, Guid userId, string reason);
+}
+
+/// <summary>What one of Campus Virtual's own notifications is about, for the poller.</summary>
+public enum PopupKind
+{
+    Other,
+
+    /// <summary>Something was graded: an assignment's feedback (<c>feedbackavailable</c>), a quiz attempt graded.</summary>
+    Grading,
+
+    /// <summary>The receipt Moodle sends for the student's own hand-in (<c>submissionreceipt</c>).</summary>
+    OwnReceipt,
+}
+
+public static class Popups
+{
+    public static PopupKind KindOf(JsonElement notification)
+    {
+        var eventType = MoodleJson.String(notification, "eventtype") ?? "";
+        string? messageType = null;
+        if (MoodleJson.String(notification, "customdata") is { Length: > 0 } custom)
+        {
+            try
+            {
+                using var data = JsonDocument.Parse(custom);
+                messageType = data.RootElement.ValueKind == JsonValueKind.Object ? MoodleJson.String(data.RootElement, "messagetype") : null;
+            }
+            catch (JsonException)
+            {
+                // Not JSON: judged by the event type alone.
+            }
+        }
+
+        return messageType switch
+        {
+            "submissionreceipt" => PopupKind.OwnReceipt,
+            "feedbackavailable" => PopupKind.Grading,
+            _ when eventType.Contains("grad", StringComparison.OrdinalIgnoreCase) => PopupKind.Grading,
+            _ => PopupKind.Other,
+        };
+    }
+}
+
+/// <summary>
+/// Polls every connected student's Campus Virtual on the schedule of <see cref="CampusVirtualPollerOptions"/>: a tick every
+/// few seconds picks the students with checks due (the most overdue first, at most <c>MaxStudentsPerTick</c>) and polls
+/// them one at a time, so the global cap on calls to Campus Virtual is shared fairly with the students' own requests. Inbox
+/// items older than 90 days are deleted here.
+/// </summary>
+public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, TimeProvider time, IOptions<CampusVirtualPollerOptions> options,
+    CampusVirtualConfiguration configuration, ILogger<CampusVirtualPoller> logger) : BackgroundService
+{
+    private DateTimeOffset _cleanedAt = DateTimeOffset.MinValue;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var settings = options.Value;
+        if (!settings.Enabled || configuration.Keys is null)
+        {
+            return;
+        }
+
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(settings.TickSeconds), time);
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try
+            {
+                await TickAsync(stoppingToken);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                LogTickFailed(logger, e);
+            }
+        }
+    }
+
+    public async Task TickAsync(CancellationToken cancellationToken)
+    {
+        var settings = options.Value;
+        var now = time.GetUtcNow();
+        List<(Guid UserId, PollChecks Checks)> due;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusPulseDbContext>();
+            var connected = await db.CampusVirtualConnections.AsNoTracking().Where(c => c.Ciphertext != null && c.RefusedAt == null)
+                .Select(c => c.UserId).ToListAsync(cancellationToken);
+            var states = await db.CampusVirtualPollStates.AsNoTracking().Where(s => connected.Contains(s.UserId)).ToDictionaryAsync(s => s.UserId, cancellationToken);
+            due = [.. connected
+                .Select(u => (UserId: u, Checks: settings.Due(states.GetValueOrDefault(u), now), Last: states.GetValueOrDefault(u)?.MessagesAt))
+                .Where(d => d.Checks != PollChecks.None)
+                .OrderBy(d => d.Last ?? DateTimeOffset.MinValue)
+                .Take(settings.MaxStudentsPerTick)
+                .Select(d => (d.UserId, d.Checks))];
+            if (now - _cleanedAt >= TimeSpan.FromHours(1))
+            {
+                var cutoff = now - Notification.Keep;
+                await db.Notifications.Where(n => n.CreatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
+                _cleanedAt = now;
+            }
+        }
+
+        foreach (var (userId, checks) in due)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(userId, checks, cancellationToken);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                LogPollFailed(logger, userId, e);
+            }
+        }
+    }
+
+    [LoggerMessage(EventId = 872, Level = LogLevel.Error, Message = "Campus Virtual poller tick failed")]
+    private static partial void LogTickFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 873, Level = LogLevel.Error, Message = "Campus Virtual poll for {UserId} failed")]
+    private static partial void LogPollFailed(ILogger logger, Guid userId, Exception exception);
+}

@@ -59,6 +59,10 @@ public sealed class FakeMoodle : HttpMessageHandler
     /// <summary>Draft area id → the files uploaded into it.</summary>
     public Dictionary<long, List<UploadedFile>> Drafts { get; } = [];
 
+    /// <summary>Expo's push API, which the app's clients reach through this handler too (every message accepted by
+    /// default).</summary>
+    public StubPushHandler Expo { get; } = new();
+
     private long _nextItemId = 600000000;
 
     public sealed class Submission
@@ -96,6 +100,12 @@ public sealed class FakeMoodle : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (request.RequestUri!.Host == "exp.host")
+        {
+            using var expo = new HttpMessageInvoker(Expo, disposeHandler: false);
+            return await expo.SendAsync(request, cancellationToken);
+        }
+
         var path = request.RequestUri!.AbsolutePath;
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
         var files = new List<UploadedFile>();
@@ -232,6 +242,11 @@ public sealed class FakeMoodle : HttpMessageHandler
             _calls.Add(call);
         }
 
+        if (Override?.Invoke(call) is { } overridden)
+        {
+            return overridden;
+        }
+
         if (token is null || !Tokens.ContainsKey(token))
         {
             return Json(new { error = "Invalid token - token not found", errorcode = "invalidtoken", stacktrace = (string?)null });
@@ -239,7 +254,11 @@ public sealed class FakeMoodle : HttpMessageHandler
 
         if (!FileBytes.TryGetValue(sitePath, out var file))
         {
-            return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("<html>not found</html>", System.Text.Encoding.UTF8, "text/html") };
+            // As Moodle answers it: a 404 with its error as JSON (no Content-Disposition).
+            return new HttpResponseMessage(HttpStatusCode.NotFound)
+            {
+                Content = JsonContent.Create(new { error = "Ne pare rău, fișierul solicitat nu a putut fi găsit", errorcode = "filenotfound", stacktrace = (string?)null }),
+            };
         }
 
         var etag = $"\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(file.Bytes))}\"";

@@ -96,10 +96,22 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("access_lost_at");
 
+                    b.Property<int?>("AssignmentsHandedIn")
+                        .HasColumnType("integer")
+                        .HasColumnName("assignments_handed_in");
+
+                    b.Property<int?>("AssignmentsTotal")
+                        .HasColumnType("integer")
+                        .HasColumnName("assignments_total");
+
                     b.Property<string>("CategoryName")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("category_name");
+
+                    b.Property<DateTimeOffset?>("CountedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("counted_at");
 
                     b.Property<DateTimeOffset>("FirstSeenAt")
                         .HasColumnType("timestamp with time zone")
@@ -126,6 +138,14 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("LastVisitAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_visit_at");
+
+                    b.Property<int?>("QuizzesAttempted")
+                        .HasColumnType("integer")
+                        .HasColumnName("quizzes_attempted");
+
+                    b.Property<int?>("QuizzesTotal")
+                        .HasColumnType("integer")
+                        .HasColumnName("quizzes_total");
 
                     b.Property<string>("SectionParts")
                         .HasColumnType("jsonb")
@@ -224,6 +244,154 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasDatabaseName("ix_campus_virtual_files_user_id");
 
                     b.ToTable("campus_virtual_files", (string)null);
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualPollState", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset?>("ActiveAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("active_at");
+
+                    b.Property<DateTimeOffset?>("AnnouncementsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("announcements_at");
+
+                    b.Property<DateTimeOffset?>("AnnouncementsSeenUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("announcements_seen_until");
+
+                    b.Property<DateTimeOffset?>("CountsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("counts_at");
+
+                    b.Property<DateTimeOffset?>("GradesAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("grades_at");
+
+                    b.Property<bool>("GradesSoon")
+                        .HasColumnType("boolean")
+                        .HasColumnName("grades_soon");
+
+                    b.Property<DateTimeOffset?>("MessagesAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("messages_at");
+
+                    b.Property<DateTimeOffset?>("MessagesSeenUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("messages_seen_until");
+
+                    b.Property<DateTimeOffset?>("PopupsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("popups_at");
+
+                    b.Property<long?>("PopupsSeenUntil")
+                        .HasColumnType("bigint")
+                        .HasColumnName("popups_seen_until");
+
+                    b.Property<int>("UnreadMessages")
+                        .HasColumnType("integer")
+                        .HasColumnName("unread_messages");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_campus_virtual_poll_states");
+
+                    b.ToTable("campus_virtual_poll_states", (string)null);
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("body");
+
+                    b.Property<long?>("CourseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("course_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_key");
+
+                    b.Property<string>("Target")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("target");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("title");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notifications");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_notifications_user_id_created_at");
+
+                    b.HasIndex("UserId", "SourceKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_notifications_user_id_source_key");
+
+                    b.ToTable("notifications", (string)null);
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.NotificationSettings", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<bool>("Announcements")
+                        .HasColumnType("boolean")
+                        .HasColumnName("announcements");
+
+                    b.Property<bool>("CampusVirtual")
+                        .HasColumnType("boolean")
+                        .HasColumnName("campus_virtual");
+
+                    b.Property<bool>("Grades")
+                        .HasColumnType("boolean")
+                        .HasColumnName("grades");
+
+                    b.Property<bool>("Messages")
+                        .HasColumnType("boolean")
+                        .HasColumnName("messages");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_notification_settings");
+
+                    b.ToTable("notification_settings", (string)null);
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.Deadlines.Deadline", b =>
@@ -1305,6 +1473,36 @@ namespace CampusPulse.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_campus_virtual_files_users_user_id");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualPollState", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campus_virtual_poll_states_users_user_id");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.Notification", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_notifications_users_user_id");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.NotificationSettings", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_notification_settings_users_user_id");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.Deadlines.Deadline", b =>

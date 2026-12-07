@@ -654,6 +654,36 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
     }
 
     [PostgresFact]
+    public async Task A_courses_own_json_file_is_served_and_moodles_json_errors_stay_errors()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        const string path = "/webservice/pluginfile.php/96/mod_resource/content/0/config.json?forcedownload=1";
+        var json = Encoding.UTF8.GetBytes("{\n  \"lab\": 3,\n  \"board\": \"virtual\",\n  \"errorcode\": \"none\"\n}\n");
+        lab.App.Moodle.FileBytes[path] = (json, "application/json");
+        var contents = await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        var config = CourseContents.Leaves(contents.Sections).Single(i => i.Cmid == 73).Files.Single(); // the lab's DSA config.json
+
+        // A file comes with a Content-Disposition, JSON or not (even one naming an "errorcode" of its own).
+        var file = await lab.App.Get(student, $"/me/campus-virtual/files/{config.FileId}");
+        Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.Equal(json, await file.Content.ReadAsByteArrayAsync());
+        Assert.Equal("application/json", file.Content.Headers.ContentType?.MediaType);
+
+        // Moodle's own error as cv.upt.ro sends it: HTTP 200, JSON, no Content-Disposition.
+        lab.App.Moodle.Override = call => call.Function == "webservice_pluginfile"
+            ? FakeMoodle.Json(new { error = "Nu aveți permisiunea", errorcode = "nopermissions", stacktrace = (string?)null, debuginfo = (string?)null })
+            : null;
+        var (status, type, body) = await CampusVirtualApp.ProblemOf(await lab.App.Get(student, $"/me/campus-virtual/files/{config.FileId}"));
+        Assert.Equal((HttpStatusCode.BadGateway, "campus-virtual-error", "nopermissions"), (status, type, body.GetProperty("moodleError").GetString()));
+
+        // A file gone from Campus Virtual: Moodle's 404 with its JSON error.
+        lab.App.Moodle.Override = null;
+        lab.App.Moodle.FileBytes.Remove(path);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.App.Get(student, $"/me/campus-virtual/files/{config.FileId}")).StatusCode);
+    }
+
+    [PostgresFact]
     public async Task A_course_Campus_Virtual_stops_giving_becomes_history_until_the_student_deletes_it()
     {
         using var lab = new LabApp(factory);

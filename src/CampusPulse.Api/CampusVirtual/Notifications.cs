@@ -1,0 +1,211 @@
+using System.Security.Claims;
+using System.Text.Json;
+using CampusPulse.Api.Push;
+using CampusPulse.Api.Users;
+using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Infrastructure;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+
+namespace CampusPulse.Api.CampusVirtual;
+
+/// <summary>An inbox item. <see cref="Target"/>: what it opens (<c>conversation:7</c>, <c>grades:3</c> (a course),
+/// <c>discussion:13</c>, or a Campus Virtual address).</summary>
+public sealed record NotificationItem(Guid Id, NotificationKind Kind, long? CourseId, string Title, string Body, string? Target,
+    DateTimeOffset CreatedAt, bool Read);
+
+/// <summary>The inbox, newest first, 50 a page; <see cref="More"/>: older items follow (ask with <c>before</c> = the last
+/// item's id).</summary>
+public sealed record NotificationPage(IReadOnlyList<NotificationItem> Items, int Unread, bool More);
+
+/// <summary>Marks read: these ids, or every item (<see cref="All"/>).</summary>
+public sealed record ReadNotificationsRequest(IReadOnlyList<Guid>? Ids = null, bool All = false);
+
+/// <summary>Which kinds reach the student's phones as push notifications; the inbox has every kind.</summary>
+public sealed record NotificationSettingsBody(bool Messages, bool Grades, bool Announcements, bool CampusVirtual);
+
+/// <summary>The badges: unread conversations on Campus Virtual (at the last poll) and unread inbox items.</summary>
+public sealed record CampusVirtualUnread(int Messages, int Notifications, DateTimeOffset? PolledAt);
+
+/// <summary>Something the poller found: the inbox item, and the push (whose text may say more than the item keeps: a
+/// message's text travels in the push only, never stored).</summary>
+public sealed record NewNotification(NotificationKind Kind, string SourceKey, long? CourseId, string Title, string Body, string? Target,
+    string PushTitle, string PushBody);
+
+/// <summary>
+/// Stores what the poller found in the student's inbox, once per <see cref="NewNotification.SourceKey"/>, and pushes the
+/// new ones to the student's phones (Expo, the devices of <c>/me/devices</c>) for the kinds they keep on.
+/// </summary>
+public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push, TimeProvider time, ILogger<Notifier> logger)
+{
+    public async Task<IReadOnlyList<Notification>> AddAsync(Guid userId, IReadOnlyList<NewNotification> found, CancellationToken cancellationToken)
+    {
+        if (found.Count == 0)
+        {
+            return [];
+        }
+
+        var keys = found.Select(f => f.SourceKey).Distinct().ToList();
+        var known = await db.Notifications.AsNoTracking().Where(n => n.UserId == userId && keys.Contains(n.SourceKey)).Select(n => n.SourceKey)
+            .ToListAsync(cancellationToken);
+        var fresh = found.Where(f => !known.Contains(f.SourceKey)).DistinctBy(f => f.SourceKey).ToList();
+        if (fresh.Count == 0)
+        {
+            return [];
+        }
+
+        var now = time.GetUtcNow();
+        var rows = fresh.Select(f => new Notification(userId, f.Kind, f.SourceKey, f.CourseId, f.Title, f.Body, f.Target, now)).ToList();
+        db.Notifications.AddRange(rows);
+        await db.SaveChangesAsync(cancellationToken);
+
+        var settings = await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, cancellationToken)
+            ?? new NotificationSettings(userId);
+        var devices = await db.PushDevices.AsNoTracking().Where(d => d.UserId == userId).ToListAsync(cancellationToken);
+        var messages = fresh.Zip(rows).Where(p => settings.Pushes(p.First.Kind))
+            .SelectMany(p => devices.Select(d => (d, new PushMessage(d.Token, p.First.PushTitle, p.First.PushBody)
+            {
+                Data = new Dictionary<string, string>
+                {
+                    ["kind"] = JsonNamingPolicy.CamelCase.ConvertName(p.First.Kind.ToString()), // as the API's JSON names it
+                    ["notificationId"] = p.Second.Id.ToString("D"),
+                    ["target"] = p.First.Target ?? "",
+                },
+                HighPriority = p.First.Kind == NotificationKind.Message,
+                TimeToLive = TimeSpan.FromDays(1),
+            })))
+            .ToList();
+        var tickets = messages.Count > 0 ? await push.SendEachAsync(messages, cancellationToken) : [];
+        LogPushed(logger, userId, rows.Count, tickets.Count(t => t.Ok), tickets.Count(t => !t.Ok));
+        return rows;
+    }
+
+    [LoggerMessage(EventId = 870, Level = LogLevel.Information, Message = "Notifications for {UserId}: {Added} new, {Pushed} pushed, {Refused} refused")]
+    private static partial void LogPushed(ILogger logger, Guid userId, int added, int pushed, int refused);
+}
+
+/// <summary>
+/// The notifications inbox and its settings (CampusPulse-ro/api#86, UX spec 09): what the poller found on Campus Virtual
+/// (new messages, grades, announcements, Campus Virtual's own notifications), kept 90 days; which kinds are pushed; the
+/// badges. Opening the inbox counts as using the app (the poller looks more often then).
+/// </summary>
+public static class NotificationEndpoints
+{
+    public const int PageSize = 50;
+
+    public static IEndpointRouteBuilder MapNotifications(this IEndpointRouteBuilder app)
+    {
+        var me = app.MapGroup("/me").RequireAuthorization().WithTags("Notifications");
+        me.MapGet("/notifications", Inbox).WithName("GetNotifications").ProducesProblem(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized);
+        me.MapPost("/notifications/read", Read).WithName("ReadNotifications").ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound).Produces(StatusCodes.Status401Unauthorized);
+        me.MapGet("/notification-settings", GetSettings).WithName("GetNotificationSettings").ProducesProblem(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized);
+        me.MapPut("/notification-settings", PutSettings).WithName("SetNotificationSettings").ProducesProblem(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized);
+        me.MapGet("/campus-virtual/unread", Unread).WithName("GetCampusVirtualUnread").WithTags("CampusVirtual")
+            .ProducesProblem(StatusCodes.Status404NotFound).Produces(StatusCodes.Status401Unauthorized);
+        return app;
+    }
+
+    /// <summary>Records that the student uses the app now (the poller's "active"), at most once a minute; in the
+    /// database's own time.</summary>
+    public static Task TouchAsync(CampusPulseDbContext db, Guid userId, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO campus_virtual_poll_states (user_id, active_at, unread_messages, grades_soon) VALUES ({userId}, now(), 0, false)
+            ON CONFLICT (user_id) DO UPDATE SET active_at = EXCLUDED.active_at
+            WHERE campus_virtual_poll_states.active_at IS NULL OR campus_virtual_poll_states.active_at < EXCLUDED.active_at - interval '1 minute'
+            """, cancellationToken);
+
+    private static NotificationItem Item(Notification n) => new(n.Id, n.Kind, n.CourseId, n.Title, n.Body, n.Target, n.CreatedAt, n.ReadAt is not null);
+
+    internal static async Task<Results<Ok<NotificationPage>, ProblemHttpResult>> Inbox(Guid? before, ClaimsPrincipal principal,
+        CampusPulseDbContext db, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        await TouchAsync(db, userId, cancellationToken);
+        var query = db.Notifications.AsNoTracking().Where(n => n.UserId == userId);
+        if (before is { } cursor)
+        {
+            // Ids are UUIDv7 of the creation time: their order is the inbox's.
+            query = query.Where(n => n.Id.CompareTo(cursor) < 0);
+        }
+
+        var page = await query.OrderByDescending(n => n.Id).Take(PageSize + 1).ToListAsync(cancellationToken);
+        var unread = await db.Notifications.CountAsync(n => n.UserId == userId && n.ReadAt == null, cancellationToken);
+        return TypedResults.Ok(new NotificationPage([.. page.Take(PageSize).Select(Item)], unread, page.Count > PageSize));
+    }
+
+    internal static async Task<Results<NoContent, ProblemHttpResult>> Read(ReadNotificationsRequest request, ClaimsPrincipal principal,
+        CampusPulseDbContext db, TimeProvider time, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        var ids = request.Ids ?? [];
+        if (!request.All && ids.Count is 0 or > 500)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Nothing to mark",
+                detail: "ids lists 1 to 500 notification ids, or all is true.");
+        }
+
+        var now = time.GetUtcNow();
+        await db.Notifications.Where(n => n.UserId == userId && n.ReadAt == null && (request.All || ids.Contains(n.Id)))
+            .ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, now), cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    internal static async Task<Results<Ok<NotificationSettingsBody>, ProblemHttpResult>> GetSettings(ClaimsPrincipal principal,
+        CampusPulseDbContext db, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        var s = await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken) ?? new NotificationSettings(userId);
+        return TypedResults.Ok(new NotificationSettingsBody(s.Messages, s.Grades, s.Announcements, s.CampusVirtual));
+    }
+
+    internal static async Task<Results<Ok<NotificationSettingsBody>, ProblemHttpResult>> PutSettings(NotificationSettingsBody request,
+        ClaimsPrincipal principal, CampusPulseDbContext db, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        var s = await db.NotificationSettings.FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
+        if (s is null)
+        {
+            s = new NotificationSettings(userId);
+            db.NotificationSettings.Add(s);
+        }
+
+        s.Set(request.Messages, request.Grades, request.Announcements, request.CampusVirtual);
+        await db.SaveChangesAsync(cancellationToken);
+        return TypedResults.Ok(new NotificationSettingsBody(s.Messages, s.Grades, s.Announcements, s.CampusVirtual));
+    }
+
+    /// <summary>The badges, from the last poll and the inbox: no call to Campus Virtual.</summary>
+    internal static async Task<Results<Ok<CampusVirtualUnread>, ProblemHttpResult>> Unread(ClaimsPrincipal principal, CampusPulseDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        await TouchAsync(db, userId, cancellationToken);
+        var state = await db.CampusVirtualPollStates.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, cancellationToken);
+        var unread = await db.Notifications.CountAsync(n => n.UserId == userId && n.ReadAt == null, cancellationToken);
+        return TypedResults.Ok(new CampusVirtualUnread(state?.UnreadMessages ?? 0, unread, state?.MessagesAt));
+    }
+}
