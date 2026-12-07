@@ -440,6 +440,14 @@ public static partial class CampusVirtualEndpoints
         {
             return CampusVirtualProblems.WriteRefused(e);
         }
+        catch (CampusVirtualNoAccessException e)
+        {
+            return CampusVirtualProblems.NoAccess(e.HistoryAvailable);
+        }
+        catch (CampusVirtualNotFoundException)
+        {
+            return CampusVirtualProblems.NotFound();
+        }
     }
 
     internal static async Task<IReadOnlyList<CampusVirtualCompletion>> ReadCompletionAsync(MoodleClient moodle, OpenConnection open,

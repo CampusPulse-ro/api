@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -60,7 +61,8 @@ public sealed class UploadTooShortException(string fileName) : IOException($"{fi
 /// <para>Like the other outside services it sets no proxy of its own (<see cref="HttpClient.DefaultProxy"/>: on the Pi,
 /// <c>HTTPS_PROXY</c>, whose allow-list has <c>cv.upt.ro:443</c>).</para>
 /// </summary>
-public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtualOptions> options, ILogger<MoodleClient> logger)
+public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtualOptions> options, ILogger<MoodleClient> logger,
+    CampusVirtualRateCap? rateCap = null)
 {
     public const string RestPath = "webservice/rest/server.php";
     public const string UploadPath = "webservice/upload.php";
@@ -83,14 +85,20 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
 
     /// <summary>The email of the token's own Moodle account (<paramref name="siteUserId"/>, from
     /// <c>core_webservice_get_site_info</c>), or null when Moodle doesn't give one.</summary>
-    public async Task<string?> ReadOwnEmailAsync(MoodleSession session, long siteUserId, CancellationToken cancellationToken)
+    public async Task<string?> ReadOwnEmailAsync(MoodleSession session, long siteUserId, CancellationToken cancellationToken) =>
+        await ReadOwnUserAsync(session, siteUserId, cancellationToken) is { } user && MoodleJson.String(user, "email") is { } email
+        && email.Trim().Length > 0
+            ? email.Trim()
+            : null;
+
+    /// <summary>The token's own Moodle account's record (<paramref name="siteUserId"/>), or null when Moodle gives none.</summary>
+    public async Task<JsonElement?> ReadOwnUserAsync(MoodleSession session, long siteUserId, CancellationToken cancellationToken)
     {
         var users = await ReadAsync(session, MoodleFunctions.OwnUser,
             new MoodleParams().Add("field", "id").AddList("values", [siteUserId]), cancellationToken);
         return users.ValueKind == JsonValueKind.Array
             && users.EnumerateArray().FirstOrDefault(u => MoodleJson.Number(u, "id") == siteUserId) is { ValueKind: JsonValueKind.Object } user
-            && MoodleJson.String(user, "email") is { } email && email.Trim().Length > 0
-                ? email.Trim()
+                ? user
                 : null;
     }
 
@@ -245,6 +253,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         {
             try
             {
+                await WaitForTurnAsync(timeout, setOutcome);
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout);
                 if (response.StatusCode != HttpStatusCode.OK)
                 {
@@ -277,6 +286,107 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
                 setOutcome("unreachable");
                 throw new MoodleUnavailableException("unreachable", e);
             }
+        }
+    }
+
+    /// <summary>Waits for the global cap on calls to Campus Virtual (<see cref="CampusVirtualRateCap"/>): every student's
+    /// calls together, so UPT's server never gets more than <c>CampusVirtual:MaxCallsPerSecond</c> from us.</summary>
+    private async Task WaitForTurnAsync(CancellationToken timeout, Action<string> setOutcome)
+    {
+        if (rateCap is not null && !await rateCap.WaitAsync(timeout))
+        {
+            setOutcome("busy");
+            throw new MoodleUnavailableException("too many calls waiting");
+        }
+    }
+
+    /// <summary>
+    /// Fetches a Campus Virtual file (<c>/webservice/pluginfile.php/…</c>, <paramref name="sitePath"/> relative to the site,
+    /// as <see cref="CampusVirtualFiles"/> keeps it) with the student's token, passing <paramref name="range"/> and
+    /// <paramref name="ifNoneMatch"/> through. Only after the headers arrive: the caller streams the body and disposes the
+    /// answer. Campus Virtual answers a refused token with HTTP 200 and a JSON body, so a JSON answer is read as one (a
+    /// file that really is JSON is not served from here: its type says so). The token travels in the query string Moodle
+    /// requires; this client logs no URLs (<see cref="CampusVirtualSetup"/>), and the usage line names no file.
+    /// </summary>
+    public async Task<HttpResponseMessage> GetFileAsync(MoodleSession session, string sitePath, string? range, string? ifNoneMatch,
+        CancellationToken cancellationToken)
+    {
+        Allow(MoodleFunctions.FileDownload, MoodleFunctions.Read, "read");
+        if (!CampusVirtualFiles.IsPluginFilePath(sitePath))
+        {
+            throw new InvalidOperationException("Only /webservice/pluginfile.php/ paths are fetched.");
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        var outcome = "ok";
+        HttpResponseMessage? response = null;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.CallTimeoutSeconds));
+            var separator = sitePath.Contains('?', StringComparison.Ordinal) ? '&' : '?';
+            using var request = new HttpRequestMessage(HttpMethod.Get, sitePath.TrimStart('/') + separator + "token=" + Uri.EscapeDataString(session.Token));
+            if (!string.IsNullOrEmpty(range))
+            {
+                request.Headers.TryAddWithoutValidation("Range", range);
+            }
+
+            if (!string.IsNullOrEmpty(ifNoneMatch))
+            {
+                request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+            }
+
+            try
+            {
+                await WaitForTurnAsync(timeout.Token, e => outcome = e);
+                response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            }
+            catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
+            {
+                outcome = outcome == "busy" ? outcome : "timeout";
+                throw new MoodleUnavailableException("timed out", e);
+            }
+            catch (HttpRequestException e)
+            {
+                outcome = "unreachable";
+                throw new MoodleUnavailableException("unreachable", e);
+            }
+
+            var status = (int)response.StatusCode;
+            if (response.Content.Headers.ContentType?.MediaType is "application/json" && status == 200)
+            {
+                JsonElement body;
+                try
+                {
+                    body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken)).RootElement.Clone();
+                }
+                catch (JsonException e)
+                {
+                    outcome = "not-json";
+                    throw new MoodleUnavailableException("not a Moodle answer", e);
+                }
+
+                var error = ErrorOf(body) ?? new MoodleErrorException("unknown", null);
+                outcome = OutcomeOf(error);
+                throw error;
+            }
+
+            if (status is not (200 or 206 or 304))
+            {
+                outcome = $"http-{status}";
+                throw status is >= 400 and < 500
+                    ? new MoodleErrorException(status == 404 ? "filenotfound" : $"http_{status}", null)
+                    : new MoodleUnavailableException($"HTTP {status}");
+            }
+
+            var answer = response;
+            response = null; // the caller owns it now
+            return answer;
+        }
+        finally
+        {
+            response?.Dispose();
+            LogCall(logger, MoodleFunctions.FileDownload, session.UserId, outcome, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
     }
 
@@ -419,4 +529,40 @@ public sealed class MoodleParams
 
         return this;
     }
+}
+
+/// <summary>
+/// The global cap on CampusPulse's calls to Campus Virtual (CampusPulse-ro/api#86): every student's web service calls,
+/// uploads and file fetches together take a turn here, at most <c>CampusVirtual:MaxCallsPerSecond</c> a second (a token
+/// bucket refilled evenly, so a burst of a second's worth goes at once). Calls past it wait their turn, in order, within
+/// their own timeout; one that can't get a turn in time fails as Campus Virtual being unavailable. In memory, per
+/// process: stage and prod each have their own.
+/// </summary>
+public sealed class CampusVirtualRateCap : IDisposable
+{
+    private readonly TokenBucketRateLimiter _limiter;
+
+    public CampusVirtualRateCap(int callsPerSecond)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(callsPerSecond, 1);
+        _limiter = new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
+        {
+            TokenLimit = callsPerSecond,
+            TokensPerPeriod = 1,
+            ReplenishmentPeriod = TimeSpan.FromSeconds(1) / callsPerSecond,
+            QueueLimit = 10_000,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            AutoReplenishment = true,
+        });
+    }
+
+    /// <summary>True once the call may go; false when too many are waiting already. Cancelled by
+    /// <paramref name="cancellationToken"/> (the call's timeout) while it waits.</summary>
+    public async ValueTask<bool> WaitAsync(CancellationToken cancellationToken)
+    {
+        using var lease = await _limiter.AcquireAsync(1, cancellationToken);
+        return lease.IsAcquired;
+    }
+
+    public void Dispose() => _limiter.Dispose();
 }

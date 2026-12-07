@@ -35,6 +35,7 @@ public static class OpenApiProblems
     public const string CampusVirtualInvalidInputProblem = "CampusVirtualInvalidInputProblem";
     public const string CampusVirtualInputProblem = "CampusVirtualInputProblem";
     public const string CampusVirtualWriteRefusedProblem = "CampusVirtualWriteRefusedProblem";
+    public const string CampusVirtualNoAccessProblem = "CampusVirtualNoAccessProblem";
     private const string ProblemJson = "application/problem+json";
 
     /// <summary>A ProblemDetails response of <paramref name="status"/> whose body is the documented
@@ -220,6 +221,17 @@ public static class OpenApiProblems
                 },
             },
             []);
+        schemas[CampusVirtualNoAccessProblem] = Extended(document,
+            "campus-virtual-no-access: Campus Virtual no longer gives the student this course; historyAvailable says whether CampusPulse kept it.",
+            new Dictionary<string, IOpenApiSchema>
+            {
+                ["historyAvailable"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Boolean,
+                    Description = "CampusPulse kept the course: GET /me/campus-virtual/history/{courseId}.",
+                },
+            },
+            ["historyAvailable"]);
         schemas[CampusVirtualWriteRefusedProblem] = Extended(document,
             "The 422 of Campus Virtual's writes: campus-virtual-write-refused, Moodle's reasons as plain text (often one).",
             new Dictionary<string, IOpenApiSchema> { ["reasons"] = new OpenApiSchema { Type = JsonSchemaType.Array, Items = Text("A reason.") } },

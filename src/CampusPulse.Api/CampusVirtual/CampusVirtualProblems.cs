@@ -42,6 +42,16 @@ public static class CampusVirtualProblems
         "What was sent breaks the activity's rules (inputProblems), so nothing was written.",
         new Dictionary<string, object?> { ["inputProblems"] = problems });
 
+    public static ProblemHttpResult NoAccess(bool historyAvailable) => Problems.Of(StatusCodes.Status410Gone, "campus-virtual-no-access",
+        "No access on Campus Virtual", historyAvailable
+            ? "Campus Virtual no longer gives this student access to the course; what CampusPulse kept is in GET /me/campus-virtual/history/{courseId}."
+            : "Campus Virtual doesn't give this student access to the course, and CampusPulse kept nothing of it.",
+        new Dictionary<string, object?> { ["historyAvailable"] = historyAvailable });
+
+    /// <summary>404 without a type of its own: an activity, file or kept course this student doesn't have.</summary>
+    public static ProblemHttpResult NotFound() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found",
+        detail: "Campus Virtual has no such thing for this student, or CampusPulse doesn't.");
+
     public static ProblemHttpResult WriteRefused(MoodleWriteRefusedException e) => Problems.Of(StatusCodes.Status422UnprocessableEntity,
         "campus-virtual-write-refused", "Campus Virtual didn't make the change",
         string.Join(" ", e.Reasons.Where(r => r.Length > 0)) is { Length: > 0 } detail ? detail : null,

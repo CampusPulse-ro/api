@@ -29,6 +29,16 @@ public sealed class FakeMoodle : HttpMessageHandler
     /// cv.upt.ro's records have the student's UPT address.</summary>
     public Dictionary<long, string?> Emails { get; } = [];
 
+    /// <summary>Moodle user id → its cohort code (<c>institution</c>) in its own record.</summary>
+    public Dictionary<long, string> Institutions { get; } = [];
+
+    /// <summary>Function → an answer from its fields (recorded fixtures), consulted before the built-in ones; null falls
+    /// through.</summary>
+    public Dictionary<string, Func<IReadOnlyDictionary<string, string>, JsonNode?>> Answers { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Site path of a file (<c>/webservice/pluginfile.php/…</c>, its query included) → its bytes and type.</summary>
+    public Dictionary<string, (byte[] Bytes, string ContentType)> FileBytes { get; } = new(StringComparer.Ordinal);
+
     /// <summary>When set, answers a call before the defaults (null: use the default).</summary>
     public Func<Call, HttpResponseMessage?>? Override { get; set; }
 
@@ -107,6 +117,11 @@ public sealed class FakeMoodle : HttpMessageHandler
             }
         }
 
+        if (path.StartsWith("/webservice/pluginfile.php/", StringComparison.Ordinal))
+        {
+            return PluginFile(request);
+        }
+
         var function = path.EndsWith("/webservice/upload.php", StringComparison.Ordinal) ? "upload"
             : fields.GetValueOrDefault("wsfunction") ?? "";
         var token = function == "upload" ? fields.GetValueOrDefault("token") : fields.GetValueOrDefault("wstoken");
@@ -126,6 +141,11 @@ public sealed class FakeMoodle : HttpMessageHandler
             return function == "upload"
                 ? Json(new { error = "Invalid token - token not found", errorcode = "invalidtoken" })
                 : Json(new { exception = "moodle_exception", errorcode = "invalidtoken", message = "Invalid token - token not found" });
+        }
+
+        if (Answers.TryGetValue(function, out var answer) && answer(fields) is { } recorded)
+        {
+            return Json(recorded);
         }
 
         return function switch
@@ -157,7 +177,7 @@ public sealed class FakeMoodle : HttpMessageHandler
                 limitconcurrentlogins = 0,
                 policyagreed = 1,
             }),
-            "core_user_get_users_by_field" => UsersById(fields),
+            "core_user_get_users_by_field" => UsersById(fields, account),
             "core_calendar_get_action_events_by_timesort" => Json(Events),
             "core_completion_get_activities_completion_status" => Completion.TryGetValue(long.Parse(fields["courseid"]), out var statuses)
                 ? Json(new JsonObject { ["statuses"] = statuses.DeepClone(), ["warnings"] = new JsonArray() })
@@ -178,6 +198,61 @@ public sealed class FakeMoodle : HttpMessageHandler
             "mod_assign_submit_for_grading" => SubmitForGrading(fields),
             _ => Json(new { exception = "dml_missing_record_exception", errorcode = "invalidrecord", message = "Can't find data record in database table external_functions." }),
         };
+    }
+
+    /// <summary><c>/webservice/pluginfile.php</c> as Moodle answers it (fixtures/files): the token in the query, a refused one
+    /// as HTTP 200 with a JSON body; Range (206 with <c>Content-Range</c>), <c>ETag</c> and <c>If-None-Match</c> (304).</summary>
+    private HttpResponseMessage PluginFile(HttpRequestMessage request)
+    {
+        var uri = request.RequestUri!;
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        var token = query.TryGetValue("token", out var t) ? t.ToString() : null;
+        var sitePath = uri.AbsolutePath + string.Concat(uri.Query.TrimStart('?').Split('&').Where(p => !p.StartsWith("token=", StringComparison.Ordinal))
+            .Select((p, i) => (i == 0 ? "?" : "&") + p));
+        var call = new Call(uri.AbsolutePath, "webservice_pluginfile", token, new Dictionary<string, string> { ["path"] = sitePath }, []);
+        lock (_calls)
+        {
+            _calls.Add(call);
+        }
+
+        if (token is null || !Tokens.ContainsKey(token))
+        {
+            return Json(new { error = "Invalid token - token not found", errorcode = "invalidtoken", stacktrace = (string?)null });
+        }
+
+        if (!FileBytes.TryGetValue(sitePath, out var file))
+        {
+            return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("<html>not found</html>", System.Text.Encoding.UTF8, "text/html") };
+        }
+
+        var etag = $"\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(file.Bytes))}\"";
+        if (request.Headers.TryGetValues("If-None-Match", out var match) && match.Contains(etag))
+        {
+            var notModified = new HttpResponseMessage(HttpStatusCode.NotModified);
+            notModified.Headers.TryAddWithoutValidation("ETag", etag);
+            return notModified;
+        }
+
+        var (status, from, to) = (HttpStatusCode.OK, 0L, file.Bytes.LongLength - 1);
+        if (request.Headers.Range?.Ranges.FirstOrDefault() is { } range)
+        {
+            (status, from, to) = (HttpStatusCode.PartialContent, range.From ?? file.Bytes.LongLength - range.To!.Value,
+                range.From is null ? file.Bytes.LongLength - 1 : Math.Min(range.To ?? long.MaxValue, file.Bytes.LongLength - 1));
+        }
+
+        var content = new ByteArrayContent(file.Bytes, (int)from, (int)(to - from + 1));
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
+        content.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("inline") { FileName = "\"mangled.bin\"" };
+        content.Headers.LastModified = new DateTimeOffset(2026, 12, 7, 14, 39, 20, TimeSpan.Zero);
+        if (status == HttpStatusCode.PartialContent)
+        {
+            content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(from, to, file.Bytes.LongLength);
+        }
+
+        var response = new HttpResponseMessage(status) { Content = content };
+        response.Headers.TryAddWithoutValidation("ETag", etag);
+        response.Headers.TryAddWithoutValidation("Accept-Ranges", "bytes");
+        return response;
     }
 
     // The client factory disposes handlers it rotates out; this one outlives them.
@@ -210,12 +285,12 @@ public sealed class FakeMoodle : HttpMessageHandler
 
     /// <summary><c>core_user_get_users_by_field</c> by id, as Moodle 5.2 answers it for the user's own record (the email
     /// left out when there is none).</summary>
-    private HttpResponseMessage UsersById(IReadOnlyDictionary<string, string> fields)
+    private HttpResponseMessage UsersById(IReadOnlyDictionary<string, string> fields, (long UserId, string Username, string FullName) caller)
     {
         Assert.Equal("id", fields["field"]);
         var id = long.Parse(fields["values[0]"], System.Globalization.CultureInfo.InvariantCulture);
         var users = new JsonArray();
-        foreach (var (userId, username, fullName) in Tokens.Values.Where(a => a.UserId == id).Take(1))
+        foreach (var (userId, username, fullName) in (caller.UserId == id ? [caller] : Tokens.Values.Where(a => a.UserId == id)).Take(1))
         {
             var user = new JsonObject
             {
@@ -237,6 +312,11 @@ public sealed class FakeMoodle : HttpMessageHandler
                 ["profileimageurlsmall"] = "https://cv.test/theme/image.php/cv26/core/1/u/f2",
                 ["profileimageurl"] = "https://cv.test/theme/image.php/cv26/core/1/u/f1",
             };
+            if (Institutions.TryGetValue(userId, out var institution))
+            {
+                user["institution"] = institution;
+            }
+
             var email = Emails.TryGetValue(userId, out var set) ? set : $"{username}@student.upt.ro";
             if (email is not null)
             {

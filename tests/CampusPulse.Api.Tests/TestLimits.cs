@@ -13,7 +13,7 @@ public static class TestLimits
 {
     public static void Configure(IWebHostBuilder builder)
     {
-        foreach (var bucket in new[] { "SignedIn", "Anonymous", "Writes", "Auth", "Account", "CampusVirtual" })
+        foreach (var bucket in new[] { "SignedIn", "Anonymous", "Writes", "Auth", "Account", "CampusVirtual", "CampusVirtualFiles" })
         {
             builder.UseSetting($"RateLimits:{bucket}:Burst", "10000");
             builder.UseSetting($"RateLimits:{bucket}:PerMinute", "10000");
@@ -23,5 +23,7 @@ public static class TestLimits
         builder.UseSetting("RateLimits:EmailStart:WindowMinutes", "60");
 
         builder.UseSetting("TimetableCache:VersionCheckSeconds", "0");
+        // The global cap on calls to Campus Virtual is tested on its own (CampusVirtualRateCapTests).
+        builder.UseSetting("CampusVirtual:MaxCallsPerSecond", "10000");
     }
 }

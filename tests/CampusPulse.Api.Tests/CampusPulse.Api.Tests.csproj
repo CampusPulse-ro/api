@@ -24,6 +24,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Campus Virtual answers recorded on the test lab (fictional people and content, Moodle 5.2.3 as cv.upt.ro): the fake
+         Moodle (FakeMoodle) answers with them. -->
+    <None Include="Fixtures\Moodle\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The campusVirtual section scripts/campus-virtual-courses.py writes; its own tests check that it does. -->
     <None Include="..\..\scripts\tests\fixtures\campus-virtual-section.yaml" Link="Fixtures\campus-virtual-section.yaml"
           CopyToOutputDirectory="PreserveNewest" />

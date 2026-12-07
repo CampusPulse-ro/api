@@ -1,0 +1,170 @@
+using System.Security.Cryptography;
+using System.Text;
+using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Infrastructure;
+using Ganss.Xss;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace CampusPulse.Api.CampusVirtual;
+
+/// <summary>A Campus Virtual file as the API gives it: <see cref="FileId"/> opens it through
+/// <c>GET /me/campus-virtual/files/{fileId}</c>; the rest is what Campus Virtual says about it (any of it may be
+/// missing).</summary>
+public sealed record CampusVirtualFileRef(Guid FileId, string Name, string? MimeType, long? Size, DateTimeOffset? ModifiedAt);
+
+/// <summary>
+/// The files a student's own listings name (CampusPulse-ro/api#86). Every file URL a response would carry is registered
+/// for that student (<see cref="CampusVirtualFile"/>) and replaced by an opaque id, so the file proxy serves a file only
+/// to a student whose own course contents, activity or course page listed it, and only Campus Virtual's own
+/// <c>/webservice/pluginfile.php</c> URLs (never another host: the token goes with the request). Registrations collected
+/// while a response is built are written in one statement (<see cref="SaveAsync"/>).
+/// </summary>
+public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusVirtualOptions> options, TimeProvider time)
+{
+    public const string WebServicePath = "/webservice/pluginfile.php/";
+    private const string PlainPath = "/pluginfile.php/";
+
+    private readonly Dictionary<Guid, CampusVirtualFile> _pending = [];
+
+    /// <summary>The proxy's path for a file id (relative: clients resolve it against the API).</summary>
+    public static string ProxyPath(Guid fileId) => $"/me/campus-virtual/files/{fileId}";
+
+    public static bool IsPluginFilePath(string sitePath) => sitePath.StartsWith(WebServicePath, StringComparison.Ordinal);
+
+    /// <summary>The site-relative path of one of Campus Virtual's own file URLs, made a web service URL (HTML carries bare
+    /// <c>/pluginfile.php/</c> ones, which the token can't open) and without any token; null for anything else (another
+    /// host, another kind of URL).</summary>
+    public string? SitePathOf(string url)
+    {
+        var site = options.Value.BaseUrl.TrimEnd('/');
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || !Uri.TryCreate(site + "/", UriKind.Absolute, out var siteUri)
+            || !string.Equals(uri.Scheme, siteUri.Scheme, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(uri.Host, siteUri.Host, StringComparison.OrdinalIgnoreCase) || uri.Port != siteUri.Port)
+        {
+            return null;
+        }
+
+        var basePath = siteUri.AbsolutePath.TrimEnd('/');
+        var path = uri.AbsolutePath;
+        if (!path.StartsWith(basePath + "/", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        path = path[basePath.Length..];
+        if (path.StartsWith(PlainPath, StringComparison.Ordinal))
+        {
+            path = "/webservice" + path;
+        }
+
+        if (!IsPluginFilePath(path))
+        {
+            return null;
+        }
+
+        var query = string.Join('&', uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => !p.StartsWith("token=", StringComparison.OrdinalIgnoreCase)));
+        return basePath + path + (query.Length > 0 ? "?" + query : "");
+    }
+
+    /// <summary>The file id of <paramref name="sitePath"/> for <paramref name="userId"/>: the same file keeps its id, and
+    /// two students never share one.</summary>
+    public static Guid IdOf(Guid userId, string sitePath) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes($"{userId:D}\n{sitePath}")).AsSpan(0, 16));
+
+    /// <summary>Registers a file for the student and gives its reference; null when it isn't one of Campus Virtual's own
+    /// files.</summary>
+    public CampusVirtualFileRef? Register(Guid userId, long? courseId, string url, string? name, string? mimeType, long? size,
+        DateTimeOffset? modifiedAt)
+    {
+        if (SitePathOf(url) is not { } path)
+        {
+            return null;
+        }
+
+        var fileName = string.IsNullOrWhiteSpace(name) ? NameOf(path) : name.Trim();
+        if (fileName.Length > CampusVirtualFile.FileNameMaxLength)
+        {
+            fileName = fileName[..CampusVirtualFile.FileNameMaxLength];
+        }
+
+        var mime = string.IsNullOrWhiteSpace(mimeType) || mimeType.Length > CampusVirtualFile.MimeTypeMaxLength ? null : mimeType;
+        var id = IdOf(userId, path);
+        _pending[id] = new CampusVirtualFile(id, userId, courseId, path, fileName, mime, size, modifiedAt, time.GetUtcNow());
+        return new CampusVirtualFileRef(id, fileName, mime, size, modifiedAt);
+    }
+
+    /// <summary>The file name a URL ends with, decoded.</summary>
+    private static string NameOf(string path)
+    {
+        var last = path.Split('?')[0].TrimEnd('/');
+        return Uri.UnescapeDataString(last[(last.LastIndexOf('/') + 1)..]);
+    }
+
+    /// <summary>Writes what <see cref="Register"/> collected: new files added, known ones refreshed.</summary>
+    public async Task SaveAsync(CancellationToken cancellationToken)
+    {
+        if (_pending.Count == 0)
+        {
+            return;
+        }
+
+        var files = _pending.Values.ToList();
+        _pending.Clear();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO campus_virtual_files (id, user_id, course_id, url, file_name, mime_type, size, modified_at, listed_at)
+            SELECT * FROM unnest(@ids, @users, @courses, @urls, @names, @mimes, @sizes, @modified, @listed)
+            ON CONFLICT (id) DO UPDATE SET course_id = COALESCE(excluded.course_id, campus_virtual_files.course_id),
+                file_name = excluded.file_name, mime_type = COALESCE(excluded.mime_type, campus_virtual_files.mime_type),
+                size = COALESCE(excluded.size, campus_virtual_files.size),
+                modified_at = COALESCE(excluded.modified_at, campus_virtual_files.modified_at), listed_at = excluded.listed_at
+            """,
+            [
+                ArrayOf("ids", NpgsqlDbType.Uuid, files.Select(f => f.Id).ToArray()),
+                ArrayOf("users", NpgsqlDbType.Uuid, files.Select(f => f.UserId).ToArray()),
+                ArrayOf("courses", NpgsqlDbType.Bigint, files.Select(f => f.CourseId).ToArray()),
+                ArrayOf("urls", NpgsqlDbType.Text, files.Select(f => f.Url).ToArray()),
+                ArrayOf("names", NpgsqlDbType.Text, files.Select(f => f.FileName).ToArray()),
+                ArrayOf("mimes", NpgsqlDbType.Text, files.Select(f => f.MimeType).ToArray()),
+                ArrayOf("sizes", NpgsqlDbType.Bigint, files.Select(f => f.Size).ToArray()),
+                ArrayOf("modified", NpgsqlDbType.TimestampTz, files.Select(f => f.ModifiedAt).ToArray()),
+                ArrayOf("listed", NpgsqlDbType.TimestampTz, files.Select(f => f.ListedAt).ToArray()),
+            ],
+            cancellationToken);
+    }
+
+    private static NpgsqlParameter ArrayOf(string name, NpgsqlDbType type, object values) =>
+        new(name, NpgsqlDbType.Array | type) { Value = values };
+
+    /// <summary>The student's own file with this id, or null.</summary>
+    public Task<CampusVirtualFile?> FindAsync(Guid userId, Guid fileId, CancellationToken cancellationToken) =>
+        db.CampusVirtualFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fileId && f.UserId == userId, cancellationToken);
+
+    /// <summary>
+    /// Campus Virtual's HTML (a label, a page, a summary) as clients may show it: sanitised (no scripts, event handlers,
+    /// frames, forms or <c>javascript:</c> links), and every Campus Virtual file it points at (images, links) registered
+    /// for the student and pointed at the file proxy instead (<c>/me/campus-virtual/files/{fileId}</c>, relative: clients
+    /// fetch it from the API with their token). Other links stay as they are.
+    /// </summary>
+    public string CleanHtml(Guid userId, long? courseId, string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+        {
+            return "";
+        }
+
+        var sanitizer = new HtmlSanitizer();
+        sanitizer.AllowedSchemes.Add("mailto");
+        sanitizer.FilterUrl += (_, e) =>
+        {
+            if (Register(userId, courseId, e.OriginalUrl, null, null, null, null) is { } file)
+            {
+                e.SanitizedUrl = ProxyPath(file.FileId);
+            }
+        };
+        return sanitizer.Sanitize(html).Trim();
+    }
+}

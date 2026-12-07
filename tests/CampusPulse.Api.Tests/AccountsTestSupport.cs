@@ -27,8 +27,9 @@ public sealed class AccountsApp : IDisposable
     };
 
     public AccountsApp(PostgresAppFactory factory, IReadOnlyDictionary<string, string>? settings = null, ILoggerProvider? logs = null,
-        Action<IServiceCollection>? services = null)
+        Action<IServiceCollection>? services = null, DateTimeOffset? clockStart = null)
     {
+        Clock = new TestClock(clockStart ?? DateTimeOffset.UtcNow);
         App = factory.WithWebHostBuilder(builder =>
         {
             foreach (var (key, value) in settings ?? new Dictionary<string, string>())
@@ -57,7 +58,8 @@ public sealed class AccountsApp : IDisposable
 
     public CapturingEmailSender Email { get; } = new();
 
-    public TestClock Clock { get; } = new(DateTimeOffset.UtcNow);
+    /// <summary>The app's clock: now, or the start a test gave.</summary>
+    public TestClock Clock { get; }
 
     public static string NewEmail() => $"student-{Guid.NewGuid():N}@example.com";
 

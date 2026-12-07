@@ -271,6 +271,7 @@ api.MapPush();
 api.MapTimetable();
 api.MapReminders();
 api.MapCampusVirtual();
+api.MapCampusVirtualCourses();
 
 app.Run();
 return 0;
