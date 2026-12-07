@@ -1,0 +1,100 @@
+{
+  "function": "mod_choice_submit_choice_response",
+  "calls": [
+    {
+      "label": "open: the full slot (limit 1, taken by student2)",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 4,
+        "responses": [
+          12
+        ]
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "choicefull",
+        "message": "Una sau mai multe dintre opțiunile pe care le-ați selectat au fost deja completate. Răspunsul dvs. nu a fost salvat. Vă rugăm să faceți o altă selecție."
+      }
+    },
+    {
+      "label": "open: two options on a single-answer choice",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 4,
+        "responses": [
+          10,
+          11
+        ]
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "multiplenotallowederror",
+        "message": "Nu se permit răspunsuri multiple"
+      }
+    },
+    {
+      "label": "open: pick",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 4,
+        "responses": [
+          10
+        ]
+      },
+      "response": {
+        "answers": [
+          {
+            "id": 18,
+            "choiceid": 4,
+            "userid": 3,
+            "optionid": 10,
+            "timemodified": 1796657910
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "label": "open: pick again",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 4,
+        "responses": [
+          11
+        ]
+      },
+      "response": {
+        "answers": [
+          {
+            "id": 19,
+            "choiceid": 4,
+            "userid": 3,
+            "optionid": 11,
+            "timemodified": 1796657911
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "label": "closed (refused)",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 6,
+        "responses": [
+          16
+        ]
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "expired",
+        "message": "Această activitate s-a închis pe Saturday, 5 December 2026, 17:37."
+      }
+    }
+  ]
+}

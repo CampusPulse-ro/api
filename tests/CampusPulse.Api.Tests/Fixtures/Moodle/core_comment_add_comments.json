@@ -1,0 +1,37 @@
+{
+  "function": "core_comment_add_comments",
+  "calls": [
+    {
+      "label": "student comments on own submission",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "comments": [
+          {
+            "contextlevel": "module",
+            "instanceid": 85,
+            "component": "assignsubmission_comments",
+            "itemid": 36,
+            "area": "submission_comments",
+            "content": "Thank you! A question about the feedback 😀"
+          }
+        ]
+      },
+      "response": [
+        {
+          "id": 2,
+          "content": "<div class=\"no-overflow\"><div class=\"text_to_html\">Thank you! A question about the feedback 😀</div></div>",
+          "format": 0,
+          "timecreated": 1796657897,
+          "strftimeformat": "%a, %d %b %Y, %H:%M",
+          "profileurl": "http://localhost:8095/user/view.php?id=3&amp;course=3",
+          "fullname": "Test Student",
+          "time": "Mon, 7 Dec 2026, 17:38",
+          "avatar": "<a href=\"http://localhost:8095/user/view.php?id=3&amp;course=3\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-16\" title=\"Test Student\" aria-label=\"Test Student\" role=\"img\">TS</span></a>",
+          "userid": 3,
+          "delete": true
+        }
+      ]
+    }
+  ]
+}

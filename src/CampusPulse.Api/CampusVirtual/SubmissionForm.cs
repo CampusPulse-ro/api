@@ -109,7 +109,7 @@ public static class SubmissionForm
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private sealed record DeclaredFile(string Name, long Bytes);
+    internal sealed record DeclaredFile(string Name, long Bytes);
 
     public static async Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SaveAsync(long courseId,
         long assignmentId, HttpContext http, ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration,
@@ -290,13 +290,13 @@ public static class SubmissionForm
 
     /// <summary>A body that doesn't follow this contract: the same type as any request that doesn't match the
     /// contract.</summary>
-    private static ProblemHttpResult InvalidRequest(string detail) =>
+    internal static ProblemHttpResult InvalidRequest(string detail) =>
         Problems.Of(StatusCodes.Status400BadRequest, "invalid-request", "Bad request", detail);
 
-    private static ProblemHttpResult SizeMismatch(string name) =>
+    internal static ProblemHttpResult SizeMismatch(string name) =>
         CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.SizeMismatch, Name: name)]);
 
-    private static async Task<long> DraftItemIdAsync(MoodleClient moodle, OpenConnection open, CancellationToken cancellationToken)
+    internal static async Task<long> DraftItemIdAsync(MoodleClient moodle, OpenConnection open, CancellationToken cancellationToken)
     {
         var answer = await moodle.ReadAsync(open.Session, MoodleFunctions.UnusedDraftItemId, null, cancellationToken);
         // An unexpected answer, not an expired token.
@@ -305,7 +305,7 @@ public static class SubmissionForm
 
     /// <summary>A form field's value as UTF-8 text, or null when it is longer than <see cref="MaxFieldBytes"/> or isn't
     /// UTF-8.</summary>
-    private static async Task<string?> ReadFieldAsync(Stream body, CancellationToken cancellationToken)
+    internal static async Task<string?> ReadFieldAsync(Stream body, CancellationToken cancellationToken)
     {
         using var buffer = new MemoryStream();
         var chunk = new byte[16 * 1024];
@@ -332,7 +332,7 @@ public static class SubmissionForm
 
     /// <summary>The <c>files</c> field: each entry a name of 1-255 characters without a path, and a size of at least
     /// 0; null when it isn't that.</summary>
-    private static List<DeclaredFile>? Declared(string value)
+    internal static List<DeclaredFile>? Declared(string value)
     {
         List<DeclaredFile>? files;
         try

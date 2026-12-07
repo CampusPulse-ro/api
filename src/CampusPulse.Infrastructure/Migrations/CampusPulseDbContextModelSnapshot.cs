@@ -155,6 +155,26 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.ToTable("campus_virtual_courses", (string)null);
                 });
 
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualDiscussionRead", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("DiscussionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("discussion_id");
+
+                    b.Property<DateTimeOffset>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.HasKey("UserId", "DiscussionId")
+                        .HasName("pk_campus_virtual_discussion_reads");
+
+                    b.ToTable("campus_virtual_discussion_reads", (string)null);
+                });
+
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualFile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1265,6 +1285,16 @@ namespace CampusPulse.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_campus_virtual_courses_users_user_id");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualDiscussionRead", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campus_virtual_discussion_reads_users_user_id");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualFile", b =>

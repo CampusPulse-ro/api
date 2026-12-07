@@ -1,0 +1,86 @@
+{
+  "function": "mod_choice_get_choices_by_courses",
+  "calls": [
+    {
+      "label": null,
+      "as": "student1",
+      "note": null,
+      "request": {
+        "courseids": [
+          3
+        ]
+      },
+      "response": {
+        "choices": [
+          {
+            "id": 4,
+            "coursemodule": 104,
+            "course": 3,
+            "name": "Pick your lab slot",
+            "intro": "<p>Max 2 students per slot.</p>",
+            "introformat": 1,
+            "introfiles": [],
+            "lang": "",
+            "publish": true,
+            "showresults": 1,
+            "display": 0,
+            "allowupdate": true,
+            "allowmultiple": false,
+            "showunanswered": false,
+            "includeinactive": true,
+            "limitanswers": true,
+            "timeopen": 0,
+            "timeclose": 0,
+            "showpreview": false,
+            "showavailable": false
+          },
+          {
+            "id": 5,
+            "coursemodule": 105,
+            "course": 3,
+            "name": "Preferred exam date (multiple answers, already answered)",
+            "intro": "Test choice 2",
+            "introformat": 1,
+            "introfiles": [],
+            "lang": "",
+            "publish": false,
+            "showresults": 3,
+            "display": 0,
+            "allowupdate": true,
+            "allowmultiple": true,
+            "showunanswered": false,
+            "includeinactive": true,
+            "limitanswers": false,
+            "timeopen": 0,
+            "timeclose": 0,
+            "showpreview": false,
+            "showavailable": false
+          },
+          {
+            "id": 6,
+            "coursemodule": 106,
+            "course": 3,
+            "name": "Closed poll",
+            "intro": "Test choice 3",
+            "introformat": 1,
+            "introfiles": [],
+            "lang": "",
+            "publish": false,
+            "showresults": 2,
+            "display": 0,
+            "allowupdate": false,
+            "allowmultiple": false,
+            "showunanswered": false,
+            "includeinactive": true,
+            "limitanswers": false,
+            "timeopen": 1794929828,
+            "timeclose": 1796485028,
+            "showpreview": false,
+            "showavailable": false
+          }
+        ],
+        "warnings": []
+      }
+    }
+  ]
+}

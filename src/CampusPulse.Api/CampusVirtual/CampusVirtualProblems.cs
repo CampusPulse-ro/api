@@ -42,6 +42,10 @@ public static class CampusVirtualProblems
         "What was sent breaks the activity's rules (inputProblems), so nothing was written.",
         new Dictionary<string, object?> { ["inputProblems"] = problems });
 
+    public static ProblemHttpResult ChoiceFull(long? optionId) => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-choice-full",
+        "That option is full", "Its last place was taken first: choose another.",
+        optionId is { } id ? new Dictionary<string, object?> { ["optionId"] = id } : null);
+
     public static ProblemHttpResult NoAccess(bool historyAvailable) => Problems.Of(StatusCodes.Status410Gone, "campus-virtual-no-access",
         "No access on Campus Virtual", historyAvailable
             ? "Campus Virtual no longer gives this student access to the course; what CampusPulse kept is in GET /me/campus-virtual/history/{courseId}."

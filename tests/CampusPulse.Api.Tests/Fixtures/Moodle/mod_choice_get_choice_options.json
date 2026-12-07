@@ -1,0 +1,104 @@
+{
+  "function": "mod_choice_get_choice_options",
+  "calls": [
+    {
+      "label": "open",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 4
+      },
+      "response": {
+        "options": [
+          {
+            "id": 10,
+            "text": "Tuesday 16:00-18:00",
+            "maxanswers": 2,
+            "displaylayout": false,
+            "countanswers": 0,
+            "checked": false,
+            "disabled": false
+          },
+          {
+            "id": 11,
+            "text": "Tuesday 18:00-20:00",
+            "maxanswers": 2,
+            "displaylayout": false,
+            "countanswers": 0,
+            "checked": false,
+            "disabled": false
+          },
+          {
+            "id": 12,
+            "text": "Thursday 12:00-14:00",
+            "maxanswers": 1,
+            "displaylayout": false,
+            "countanswers": 1,
+            "checked": false,
+            "disabled": true
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "label": "answered",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 5
+      },
+      "response": {
+        "options": [
+          {
+            "id": 13,
+            "text": "January 20",
+            "maxanswers": 0,
+            "displaylayout": false,
+            "countanswers": 1,
+            "checked": true,
+            "disabled": false
+          },
+          {
+            "id": 14,
+            "text": "January 27",
+            "maxanswers": 0,
+            "displaylayout": false,
+            "countanswers": 1,
+            "checked": false,
+            "disabled": false
+          },
+          {
+            "id": 15,
+            "text": "February 3",
+            "maxanswers": 0,
+            "displaylayout": false,
+            "countanswers": 2,
+            "checked": true,
+            "disabled": false
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "label": "closed",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choiceid": 6
+      },
+      "response": {
+        "options": [],
+        "warnings": [
+          {
+            "item": "choice",
+            "itemid": 106,
+            "warningcode": "3",
+            "message": "Această activitate s-a închis pe Saturday, 5 December 2026, 17:37."
+          }
+        ]
+      }
+    }
+  ]
+}

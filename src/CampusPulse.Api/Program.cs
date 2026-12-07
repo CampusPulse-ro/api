@@ -59,7 +59,8 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 
 // The contract describes the error bodies too (OpenApiProblems): every type, and each response's extension fields.
-builder.Services.AddOpenApi(options => SaveSubmissionForm.AddSubmissionFormSchema(options.AddBearerSecurity()).AddProblemSchemas());
+builder.Services.AddOpenApi(options =>
+    ForumPostForm.AddForumPostFormSchema(SaveSubmissionForm.AddSubmissionFormSchema(options.AddBearerSecurity())).AddProblemSchemas());
 
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -274,6 +275,8 @@ api.MapTimetable();
 api.MapReminders();
 api.MapCampusVirtual();
 api.MapCampusVirtualCourses();
+api.MapCampusVirtualForums();
+api.MapCampusVirtualChoices();
 
 app.Run();
 return 0;

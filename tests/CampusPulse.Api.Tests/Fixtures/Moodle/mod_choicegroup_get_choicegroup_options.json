@@ -1,0 +1,39 @@
+{
+  "function": "mod_choicegroup_get_choicegroup_options",
+  "calls": [
+    {
+      "label": null,
+      "as": "student1",
+      "note": null,
+      "request": {
+        "choicegroupid": 1,
+        "userid": 3
+      },
+      "response": {
+        "options": [
+          {
+            "id": 1,
+            "groupid": 5,
+            "name": "Optional A - Tuesday 16:00",
+            "maxanswers": 2,
+            "displaylayout": 0,
+            "countanswers": 0,
+            "checked": false,
+            "disabled": false
+          },
+          {
+            "id": 2,
+            "groupid": 6,
+            "name": "Optional B - Thursday 12:00 (Întreg)",
+            "maxanswers": 1,
+            "displaylayout": 0,
+            "countanswers": 1,
+            "checked": false,
+            "disabled": true
+          }
+        ],
+        "warnings": []
+      }
+    }
+  ]
+}

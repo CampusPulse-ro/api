@@ -33,10 +33,11 @@ public enum CampusVirtualSubmissionStatus
 public sealed record CampusVirtualSubmittedFile(string Name, long Bytes, string? MimeType);
 
 /// <summary>The student's own submission, as Moodle reports it (<c>mod_assign_get_submission_status</c>). The online
-/// text is <see cref="TextHtml"/> as Moodle stores it, and <see cref="Text"/> as plain text for editing.</summary>
+/// text is <see cref="TextHtml"/> as Moodle stores it, and <see cref="Text"/> as plain text for editing.
+/// <see cref="SubmissionId"/>: Moodle's id of it (the group's, for a team assignment), which its comments hang off.</summary>
 public sealed record SubmissionState(CampusVirtualSubmissionStatus Status, bool CanEdit, bool CanSubmit, bool Locked, bool Graded,
     string? GradingStatus, DateTimeOffset? ModifiedAt, DateTimeOffset? ExtensionDueAt, string TextHtml, string Text,
-    IReadOnlyList<CampusVirtualSubmittedFile> Files);
+    IReadOnlyList<CampusVirtualSubmittedFile> Files, long? SubmissionId = null);
 
 /// <summary>Why the submission can't be edited now.</summary>
 public enum CampusVirtualNotEditable
@@ -82,6 +83,21 @@ public enum CampusVirtualInputProblemKind
 
     /// <summary>A file's bytes don't match the size it was declared with (<c>name</c>).</summary>
     SizeMismatch,
+
+    /// <summary>A new discussion needs a subject of 1 to 255 characters (<c>max</c>).</summary>
+    Subject,
+
+    /// <summary>The forum takes no attachments from the student (none allowed, or the capability is off).</summary>
+    NoAttachments,
+
+    /// <summary>A forum with groups: <c>groupId</c> must be one of the groups the student may post to.</summary>
+    Group,
+
+    /// <summary>A choice answer names an option the choice doesn't have.</summary>
+    Option,
+
+    /// <summary>The text is longer than it may be (<c>max</c> characters).</summary>
+    TooLong,
 }
 
 /// <summary>Why something the student wants to send breaks the activity's rules; checked before anything is
@@ -249,7 +265,7 @@ public static class Assignments
         return new SubmissionState(status, MoodleJson.Bool(last, "canedit") == true, MoodleJson.Bool(last, "cansubmit") == true,
             MoodleJson.Bool(last, "locked") == true, MoodleJson.Bool(last, "graded") == true, MoodleJson.String(last, "gradingstatus"),
             MoodleJson.Time(submission, "timemodified"), MoodleJson.Time(last, "extensionduedate"), textHtml, MoodleText.HtmlToText(textHtml),
-            files);
+            files, MoodleJson.Number(submission, "id") ?? MoodleJson.Number(MoodleJson.Object(last, "teamsubmission") ?? default, "id"));
     }
 
     /// <summary>What the student may do now, from Moodle's own answer (<c>canedit</c>, <c>cansubmit</c>) plus the dates

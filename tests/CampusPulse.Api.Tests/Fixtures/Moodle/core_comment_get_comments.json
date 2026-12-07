@@ -1,0 +1,84 @@
+{
+  "function": "core_comment_get_comments",
+  "calls": [
+    {
+      "label": "graded homework submission comments",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "contextlevel": "module",
+        "instanceid": 85,
+        "component": "assignsubmission_comments",
+        "itemid": 36,
+        "area": "submission_comments"
+      },
+      "response": {
+        "comments": [
+          {
+            "id": 1,
+            "content": "<div class=\"no-overflow\"><div class=\"text_to_html\">Thank you! A question about the feedback 😀</div></div>",
+            "format": 1,
+            "timecreated": 1796657370,
+            "strftimeformat": "%a, %d %b %Y, %H:%M",
+            "profileurl": "http://localhost:8095/user/view.php?id=3&course=3",
+            "fullname": "Test Student",
+            "time": "Mon, 7 Dec 2026, 17:29",
+            "avatar": "<a href=\"http://localhost:8095/user/view.php?id=3&amp;course=3\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-16\" title=\"Test Student\" aria-label=\"Test Student\" role=\"img\">TS</span></a>",
+            "userid": 3,
+            "delete": true
+          }
+        ],
+        "count": 1,
+        "perpage": 15,
+        "canpost": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "after commenting",
+      "as": "student1",
+      "note": null,
+      "request": {
+        "contextlevel": "module",
+        "instanceid": 85,
+        "component": "assignsubmission_comments",
+        "itemid": 36,
+        "area": "submission_comments"
+      },
+      "response": {
+        "comments": [
+          {
+            "id": 2,
+            "content": "<div class=\"no-overflow\"><div class=\"text_to_html\">Thank you! A question about the feedback 😀</div></div>",
+            "format": 1,
+            "timecreated": 1796657897,
+            "strftimeformat": "%a, %d %b %Y, %H:%M",
+            "profileurl": "http://localhost:8095/user/view.php?id=3&course=3",
+            "fullname": "Test Student",
+            "time": "Mon, 7 Dec 2026, 17:38",
+            "avatar": "<a href=\"http://localhost:8095/user/view.php?id=3&amp;course=3\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-16\" title=\"Test Student\" aria-label=\"Test Student\" role=\"img\">TS</span></a>",
+            "userid": 3,
+            "delete": true
+          },
+          {
+            "id": 1,
+            "content": "<div class=\"no-overflow\"><div class=\"text_to_html\">Thank you! A question about the feedback 😀</div></div>",
+            "format": 1,
+            "timecreated": 1796657370,
+            "strftimeformat": "%a, %d %b %Y, %H:%M",
+            "profileurl": "http://localhost:8095/user/view.php?id=3&course=3",
+            "fullname": "Test Student",
+            "time": "Mon, 7 Dec 2026, 17:29",
+            "avatar": "<a href=\"http://localhost:8095/user/view.php?id=3&amp;course=3\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-16\" title=\"Test Student\" aria-label=\"Test Student\" role=\"img\">TS</span></a>",
+            "userid": 3,
+            "delete": true
+          }
+        ],
+        "count": 2,
+        "perpage": 15,
+        "canpost": true,
+        "warnings": []
+      }
+    }
+  ]
+}

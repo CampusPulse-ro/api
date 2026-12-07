@@ -225,7 +225,7 @@ public sealed class CourseContents(Guid userId, long courseId, string siteUrl, C
         }
 
         var dates = MoodleJson.Array(m, "dates").Select(d => MoodleJson.Time(d, "timestamp") is { } at
-                ? new CampusVirtualItemDate(MoodleText.Plain(MoodleJson.String(d, "label") ?? ""), at)
+                ? new CampusVirtualItemDate(MoodleText.Plain(MoodleJson.String(d, "label") ?? ""), at, MoodleJson.String(d, "dataid"))
                 : null)
             .OfType<CampusVirtualItemDate>().ToList();
 
