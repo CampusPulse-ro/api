@@ -29,15 +29,20 @@ public enum CampusVirtualSubmissionStatus
     Reopened,
 }
 
-/// <summary>A file of the student's submission.</summary>
-public sealed record CampusVirtualSubmittedFile(string Name, long Bytes, string? MimeType);
+/// <summary>A file of the student's submission. <see cref="FileId"/>: its file reference (the file proxy serves it, and a
+/// save's <c>keep</c> names it to keep it).</summary>
+public sealed record CampusVirtualSubmittedFile(string Name, long Bytes, string? MimeType, Guid? FileId = null);
+
+/// <summary>Where a submitted file is on Campus Virtual: its URL as Moodle gives it, and when it changed.</summary>
+public sealed record SubmittedFileSource(string? Url, DateTimeOffset? ModifiedAt);
 
 /// <summary>The student's own submission, as Moodle reports it (<c>mod_assign_get_submission_status</c>). The online
 /// text is <see cref="TextHtml"/> as Moodle stores it, and <see cref="Text"/> as plain text for editing.
-/// <see cref="SubmissionId"/>: Moodle's id of it (the group's, for a team assignment), which its comments hang off.</summary>
+/// <see cref="SubmissionId"/>: Moodle's id of it (the group's, for a team assignment), which its comments hang off.
+/// <see cref="Sources"/>: where each of <see cref="Files"/> is (same order), to register and copy them.</summary>
 public sealed record SubmissionState(CampusVirtualSubmissionStatus Status, bool CanEdit, bool CanSubmit, bool Locked, bool Graded,
     string? GradingStatus, DateTimeOffset? ModifiedAt, DateTimeOffset? ExtensionDueAt, string TextHtml, string Text,
-    IReadOnlyList<CampusVirtualSubmittedFile> Files, long? SubmissionId = null);
+    IReadOnlyList<CampusVirtualSubmittedFile> Files, long? SubmissionId = null, IReadOnlyList<SubmittedFileSource>? Sources = null);
 
 /// <summary>Why the submission can't be edited now.</summary>
 public enum CampusVirtualNotEditable
@@ -95,6 +100,12 @@ public enum CampusVirtualInputProblemKind
 
     /// <summary>A choice answer names an option the choice doesn't have.</summary>
     Option,
+
+    /// <summary><c>keep</c> names a file that isn't in the submission (any more).</summary>
+    UnknownFile,
+
+    /// <summary>Two files of the new set have the same name (<c>name</c>), kept or new.</summary>
+    Duplicate,
 
     /// <summary>The text is longer than it may be (<c>max</c> characters).</summary>
     TooLong,
@@ -249,11 +260,12 @@ public static class Assignments
         var plugins = MoodleJson.Array(submission, "plugins").ToList();
         var textHtml = string.Concat(plugins.Where(p => MoodleJson.String(p, "type") == "onlinetext").Take(1)
             .SelectMany(p => MoodleJson.Array(p, "editorfields")).Select(f => MoodleJson.String(f, "text") ?? ""));
-        var files = plugins.Where(p => MoodleJson.String(p, "type") == "file").Take(1)
-            .SelectMany(p => MoodleJson.Array(p, "fileareas")).SelectMany(area => MoodleJson.Array(area, "files"))
-            .Select(f => new CampusVirtualSubmittedFile(MoodleJson.String(f, "filename") ?? "", MoodleJson.Number(f, "filesize") ?? 0,
+        var raw = plugins.Where(p => MoodleJson.String(p, "type") == "file").Take(1)
+            .SelectMany(p => MoodleJson.Array(p, "fileareas")).SelectMany(area => MoodleJson.Array(area, "files")).ToList();
+        var files = raw.Select(f => new CampusVirtualSubmittedFile(MoodleJson.String(f, "filename") ?? "", MoodleJson.Number(f, "filesize") ?? 0,
                 MoodleJson.String(f, "mimetype")))
             .ToList();
+        var sources = raw.Select(f => new SubmittedFileSource(MoodleJson.String(f, "fileurl"), MoodleJson.Time(f, "timemodified"))).ToList();
         var status = MoodleJson.String(submission, "status") switch
         {
             "new" => CampusVirtualSubmissionStatus.New,
@@ -265,7 +277,7 @@ public static class Assignments
         return new SubmissionState(status, MoodleJson.Bool(last, "canedit") == true, MoodleJson.Bool(last, "cansubmit") == true,
             MoodleJson.Bool(last, "locked") == true, MoodleJson.Bool(last, "graded") == true, MoodleJson.String(last, "gradingstatus"),
             MoodleJson.Time(submission, "timemodified"), MoodleJson.Time(last, "extensionduedate"), textHtml, MoodleText.HtmlToText(textHtml),
-            files, MoodleJson.Number(submission, "id") ?? MoodleJson.Number(MoodleJson.Object(last, "teamsubmission") ?? default, "id"));
+            files, MoodleJson.Number(submission, "id") ?? MoodleJson.Number(MoodleJson.Object(last, "teamsubmission") ?? default, "id"), sources);
     }
 
     /// <summary>What the student may do now, from Moodle's own answer (<c>canedit</c>, <c>cansubmit</c>) plus the dates

@@ -83,6 +83,14 @@ public sealed class FakeMoodle : HttpMessageHandler
 
     public IEnumerable<Call> CallsOf(string function) => Calls.Where(c => c.Function == function);
 
+    /// <summary>A part's file name as PHP's multipart parser takes it, so as Moodle stores it: the raw <c>filename="…"</c>
+    /// parameter, never RFC 2047-decoded (an encoded name is stored literally), <c>filename*</c> ignored.</summary>
+    public static string? PhpFileName(string? contentDisposition) =>
+        contentDisposition is not null
+        && System.Text.RegularExpressions.Regex.Match(contentDisposition, @";\s*filename=""([^""]*)""") is { Success: true } match
+            ? match.Groups[1].Value
+            : null;
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var path = request.RequestUri!.AbsolutePath;
@@ -106,9 +114,9 @@ public sealed class FakeMoodle : HttpMessageHandler
                 using var buffer = new MemoryStream();
                 await section.Body.CopyToAsync(buffer, cancellationToken);
                 var name = HeaderUtilities.RemoveQuotes(disposition.Name).Value!;
-                if (disposition.FileName.HasValue)
+                if (PhpFileName(section.ContentDisposition) is { } fileName)
                 {
-                    files.Add(new UploadedFile(name, HeaderUtilities.RemoveQuotes(disposition.FileName).Value!, section.ContentType, buffer.ToArray()));
+                    files.Add(new UploadedFile(name, fileName, section.ContentType, buffer.ToArray()));
                 }
                 else
                 {
@@ -405,7 +413,7 @@ public sealed class FakeMoodle : HttpMessageHandler
                                         ["filename"] = f.Name,
                                         ["filepath"] = "/",
                                         ["filesize"] = f.Bytes,
-                                        ["fileurl"] = $"https://cv.test/webservice/pluginfile.php/5/assignsubmission_file/submission_files/1/{f.Name}",
+                                        ["fileurl"] = "https://cv.test" + SubmittedFilePath(assignmentId, f.Name),
                                         ["timemodified"] = 1764100000,
                                         ["mimetype"] = f.Name.EndsWith(".pdf", StringComparison.Ordinal) ? "application/pdf" : "text/plain",
                                         ["isexternalfile"] = false,
@@ -470,12 +478,21 @@ public sealed class FakeMoodle : HttpMessageHandler
 
         if (fields.TryGetValue("plugindata[files_filemanager]", out var item))
         {
-            s.Files = [.. Drafts.GetValueOrDefault(long.Parse(item), []).Select(f => (f.FileName, (long)f.Bytes.Length))];
+            var saved = Drafts.GetValueOrDefault(long.Parse(item), []);
+            s.Files = [.. saved.Select(f => (f.FileName, (long)f.Bytes.Length))];
+            foreach (var file in saved)
+            {
+                FileBytes[SubmittedFilePath(id, file.FileName)] = (file.Bytes, file.ContentType ?? "application/octet-stream");
+            }
         }
 
         s.Status = (string?)rules["submissiondrafts"]?.ToString() == "1" ? "draft" : "submitted";
         return Json(Array.Empty<object>());
     }
+
+    /// <summary>Where a submitted file is served (its name encoded as Moodle does in the URLs it gives).</summary>
+    public static string SubmittedFilePath(long assignmentId, string name) =>
+        $"/webservice/pluginfile.php/5/assignsubmission_file/submission_files/{assignmentId * 10}/{Uri.EscapeDataString(name)}";
 
     private HttpResponseMessage SubmitForGrading(IReadOnlyDictionary<string, string> fields)
     {

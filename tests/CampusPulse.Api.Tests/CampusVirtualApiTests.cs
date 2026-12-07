@@ -103,7 +103,8 @@ public sealed class CampusVirtualApp : IDisposable
 
     /// <summary>A submission save as the apps send it: the fields, then one part per file.</summary>
     public Task<HttpResponseMessage> Save(Student student, long course, long assignment, string? text = null, bool? acceptStatement = null,
-        IReadOnlyList<(string Name, byte[] Bytes)>? files = null, string? declared = null)
+        IReadOnlyList<(string Name, byte[] Bytes)>? files = null, string? declared = null, IReadOnlyList<Guid>? keep = null,
+        CancellationToken cancellationToken = default)
     {
         var form = new MultipartFormDataContent();
         if (text is not null)
@@ -114,6 +115,11 @@ public sealed class CampusVirtualApp : IDisposable
         if (acceptStatement is { } accept)
         {
             form.Add(new StringContent(accept ? "true" : "false"), "acceptStatement");
+        }
+
+        if (keep is not null)
+        {
+            form.Add(new StringContent(JsonSerializer.Serialize(keep)), "keep");
         }
 
         if (files is not null || declared is not null)
@@ -133,7 +139,7 @@ public sealed class CampusVirtualApp : IDisposable
             Content = form,
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);
-        return Accounts.Client.SendAsync(request);
+        return Accounts.Client.SendAsync(request, cancellationToken);
     }
 
     public void Dispose()

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.RateLimiting;
@@ -168,13 +169,19 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         long length, CancellationToken cancellationToken)
     {
         Allow(MoodleFunctions.DraftUpload, MoodleFunctions.Write, "write");
-        using var form = new MultipartFormDataContent();
-        form.Add(new StringContent(session.Token), "token");
-        form.Add(new StringContent("draft"), "filearea");
-        form.Add(new StringContent(itemId.ToString(System.Globalization.CultureInfo.InvariantCulture)), "itemid");
+        // The file's name goes as raw UTF-8 in filename="…", as browsers send it: Moodle (PHP) reads only that parameter,
+        // and stores the RFC 2047 form .NET writes for any non-ASCII name (=?utf-8?B?…?=) literally (found on the lab).
+        using var form = new MultipartContent("form-data")
+        {
+            HeaderEncodingSelector = (header, _) => header == "Content-Disposition" ? Encoding.UTF8 : null,
+        };
+        form.Add(FormField("token", session.Token));
+        form.Add(FormField("filearea", "draft"));
+        form.Add(FormField("itemid", itemId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var file = new ExactLengthContent(content, length, fileName);
         file.Headers.ContentType = MediaTypeHeaderValue.TryParse(contentType, out var type) ? type : new MediaTypeHeaderValue("application/octet-stream");
-        form.Add(file, "file_1", fileName);
+        file.Headers.TryAddWithoutValidation("Content-Disposition", $"form-data; name=\"file_1\"; filename=\"{MultipartFileName(fileName)}\"");
+        form.Add(file);
 
         var started = Stopwatch.GetTimestamp();
         var outcome = "ok";
@@ -207,6 +214,18 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             LogCall(logger, MoodleFunctions.DraftUpload, session.UserId, outcome, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
     }
+
+    private static StringContent FormField(string name, string value)
+    {
+        var field = new StringContent(value);
+        field.Headers.TryAddWithoutValidation("Content-Disposition", $"form-data; name=\"{name}\"");
+        return field;
+    }
+
+    /// <summary>A file name for a multipart <c>filename="…"</c>, as browsers write it (the HTML form encoding): UTF-8 as
+    /// it is, with <c>"</c>, CR and LF percent-encoded.</summary>
+    public static string MultipartFileName(string name) =>
+        name.Replace("\"", "%22", StringComparison.Ordinal).Replace("\r", "%0D", StringComparison.Ordinal).Replace("\n", "%0A", StringComparison.Ordinal);
 
     private static UploadTooShortException? TooShort(Exception? e)
     {

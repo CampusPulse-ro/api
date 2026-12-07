@@ -633,7 +633,7 @@ in meaning):
 | `PUT /me/campus-virtual/courses/{courseId}/completion/{cmid}` | `{ "done": true }` → the activity's completion, read again. Sent only when a fresh read says `canMarkManually` (manual tracking, not automatic, not set by a teacher): **409** `campus-virtual-not-allowed` otherwise |
 | `GET /me/campus-virtual/assignments?courseId=` | `[CampusVirtualAssignment]`: every assignment the student sees (or one course's), with the rules a submission follows: dates, drafts, the statement, the online text's word limit, the files' count, size and types (`unknownTypes`: a type list that can't be checked, so no upload through the API) |
 | `GET /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}` | `{ assignment, submission, actions }`: the rules, the student's submission (status, `canEdit`, `canSubmit`, locked, graded, the text as plain text, `textHasEmbeddedFiles`, the files) and what they may do now (`edit`, `submitForGrading`, `reason`: `notOpen`, `closed`, `submitted`, `locked`, `nothingToSubmit`, `notAllowed`) |
-| `PUT /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/submission` | `multipart/form-data`, the fields first: `text` (the new online text; absent: unchanged), `acceptStatement`, `files` (JSON `[{ "name": "report.pdf", "bytes": 12345 }]`: these replace ALL submitted files, `[]` removes them; absent: unchanged), then one `file` part per entry, in order, of exactly its bytes. → the assignment read again. Any other content type: **400** `invalid-request` |
+| `PUT /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/submission` | `multipart/form-data`, the fields first: `text` (the new online text; absent: unchanged), `acceptStatement`, `keep` (JSON `["<fileId>", …]`: submitted files to keep, by their `fileId` in the submission's `files`), `files` (JSON `[{ "name": "report.pdf", "bytes": 12345 }]`: the new files; with `keep` or `files` the submitted files become exactly the kept and the new ones; with neither: unchanged; a save may not leave the submission with no file and no text, which Moodle refuses: **400** `empty`), then one `file` part per entry, in order, of exactly its bytes. → the assignment read again (its files with their `fileId`). Any other content type: **400** `invalid-request` |
 | `POST /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/submission/submit-for-grading` | `{ "acceptStatement": true }` → the assignment read again. After it the student can't change the submission: clients confirm twice |
 
 **Courses** (the courses list, the course page and what opens from it):
@@ -737,9 +737,19 @@ student, which the clients put behind a confirmation naming what changes.
   `wrongType`, `statement`, `embeddedFiles`, `sizeMismatch`, `subject`, `noAttachments`, `group`, `option`, `tooLong`, and
   the fields each has), and nothing is written.
 - **Files** are streamed through to the student's private draft area on Campus Virtual (`/webservice/upload.php`), each with
-  exactly its declared size (else `sizeMismatch`), and become the submission only with the save after them. A save with
-  files replaces the whole set; a files-only save on an assignment with an online text sends the stored text back unchanged
-  (Moodle refuses one without it). A submission or forum post may be up to `CampusVirtual__MaxSubmissionBytes` and 5 minutes.
+  exactly its declared size (else `sizeMismatch`), and become the submission only with the save after them. Their names go
+  as raw UTF-8 in `filename="…"`, as browsers send them (Moodle stores an RFC 2047-encoded name literally). A save with
+  files replaces the whole set, so the files to **keep** (`keep`) are copied first: downloaded from Campus Virtual and
+  uploaded into the new draft area, then the new ones; kept and new are checked together (count, size, types, no two of the
+  same name: `duplicate`; a `keep` id that isn't the submission's: `unknownFile`). A files-only save on an assignment with
+  an online text sends the stored text back unchanged (Moodle refuses one without it). A submission or forum post may be
+  up to `CampusVirtual__MaxSubmissionBytes` and 5 minutes.
+- **Once a submission save or a forum post has reached the API it is finished**, whatever the client does (a phone freezes
+  a backgrounded app mid-request): nginx has the whole body before passing it on and keeps the connection when the client
+  goes (`proxy_ignore_client_abort`), and the API reads the body, uploads, writes and reads again on its own timeout
+  (`CampusVirtual__UploadTimeoutSeconds`), not the request's cancellation. The result is what the next read shows. Each
+  is logged once: `Campus Virtual submission save|forum post for <account id>: <outcome>; client connected|gone` (outcome:
+  `done`, `refused <problem type>`, `not made: <reason>`, `timed out`, `failed`; never what was sent).
 - Moodle's answer is checked: `exception`, `status: false` and any warning mean it didn't happen: **422**
   `campus-virtual-write-refused` with its `reasons` (plain text). The data is read again and returned.
 
