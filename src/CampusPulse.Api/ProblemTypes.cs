@@ -74,13 +74,15 @@ public static class ProblemTypes
             + "why when it is an assignment's."),
         new("campus-virtual-invalid-input", [400], "What was sent breaks the activity's rules (inputProblems), so nothing was written."),
         new("campus-virtual-write-refused", [422], "Campus Virtual answered the write but didn't make it: its reasons in reasons."),
+        new("campus-virtual-no-access", [410], "Campus Virtual no longer gives this student access to the course (UPT unenrols past years); "
+            + "historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId})."),
 
         // Problems written without a type of their own: ASP.NET links the status's section of RFC 9110. Read title and
         // detail for which one.
         new(Rfc9110 + "15.5.1", [400], "A 400 without a type of its own (a study group, subject offer, reminder time, push token or date "
             + "range that isn't valid)."),
         new(Rfc9110 + "15.5.5", [404], "A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no "
-            + "such Campus Virtual assignment or activity)."),
+            + "such Campus Virtual assignment, activity, file or kept course)."),
         new(Rfc9110 + "15.6.1", [500], "An unexpected error (logged with requestId)."),
         new(Rfc9110 + "15.6.3", [502], "The push service couldn't be reached."),
         new(Rfc9110 + "15.6.5", [504], "The request took too long and was cancelled."),

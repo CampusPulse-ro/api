@@ -32,6 +32,11 @@ public sealed class CampusVirtualOptions
     /// is a tunnel through the egress proxy that stage and prod share (its <c>MaxClients</c>, deploy/pi/tinyproxy.conf, is
     /// sized for both), so one environment's uploads can't take every tunnel.</summary>
     public int MaxConnections { get; set; } = 24;
+
+    /// <summary>The most calls this process makes to Campus Virtual a second, every student's together (web service
+    /// calls, uploads, file fetches): UPT's server isn't ours to load. Calls past it wait their turn
+    /// (<see cref="CampusVirtualRateCap"/>).</summary>
+    public int MaxCallsPerSecond { get; set; } = 8;
 }
 
 /// <summary>Whether Campus Virtual can be used here: a key ring when configured (<see cref="Keys"/>), and whether it is
@@ -53,10 +58,11 @@ public static class CampusVirtualSetup
         var settings = section.Get<CampusVirtualOptions>() ?? new CampusVirtualOptions();
         if (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var baseUrl) || baseUrl.Scheme is not ("https" or "http")
             || settings.TokenLifetimeDays < 1 || settings.CallTimeoutSeconds < 1 || settings.UploadTimeoutSeconds < 1
-            || settings.MaxSubmissionBytes < 1 || settings.MaxConnections < 1)
+            || settings.MaxSubmissionBytes < 1 || settings.MaxConnections < 1 || settings.MaxCallsPerSecond < 1)
         {
             throw new InvalidOperationException("CampusVirtual__BaseUrl must be an http(s) URL, and CampusVirtual__TokenLifetimeDays, "
-                + "__CallTimeoutSeconds, __UploadTimeoutSeconds, __MaxSubmissionBytes and __MaxConnections at least 1.");
+                + "__CallTimeoutSeconds, __UploadTimeoutSeconds, __MaxSubmissionBytes, __MaxConnections and __MaxCallsPerSecond at "
+                + "least 1.");
         }
 
         CampusVirtualConfiguration configuration;
@@ -85,8 +91,14 @@ public static class CampusVirtualSetup
         {
             // UseProxy with no Proxy of its own: HttpClient.DefaultProxy (HTTPS_PROXY), as the other clients.
             MaxConnectionsPerServer = settings.MaxConnections,
-        });
+        })
+        // No request logging of its own: a file's URL carries the token in its query string (Moodle wants it there), and
+        // the client factory's handlers would log request URIs. The usage log (MoodleClient) is what is logged.
+        .RemoveAllLoggers();
+        builder.Services.AddSingleton(new CampusVirtualRateCap(settings.MaxCallsPerSecond));
         builder.Services.AddScoped<CampusVirtualConnections>();
+        builder.Services.AddScoped<CampusVirtualFiles>();
+        builder.Services.AddScoped<CampusVirtualCourses>();
         builder.Services.AddRequestTimeouts(options => options.AddPolicy(UploadTimeoutPolicy,
             Http.RequestLimits.TimeoutPolicy(TimeSpan.FromSeconds(settings.UploadTimeoutSeconds))));
         return configuration;

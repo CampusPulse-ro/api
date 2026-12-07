@@ -1,0 +1,75 @@
+using System.Text.Json;
+
+namespace CampusPulse.Api.CampusVirtual;
+
+/// <summary>
+/// A student's grades in a course (CampusPulse-ro/api#86), from <c>gradereport_user_get_grade_items</c>: raw numbers,
+/// never Campus Virtual's localised strings ("8,50"); items grouped by category, with each category's subtotal (its
+/// <c>category</c> item) and name (from <c>core_grades_get_gradeitems</c>); hidden items left out; the course total apart.
+/// "New" is a grade that appeared or changed since the student's last visit to the course, by what CampusPulse kept.
+/// </summary>
+public static class Grades
+{
+    public static (CampusVirtualGrades Grades, IReadOnlyDictionary<long, CampusVirtualGradeSeen> Seen) Build(Guid userId, long courseId,
+        JsonElement body, IReadOnlyDictionary<long, string> categoryNames, CampusVirtualFiles files,
+        IReadOnlyDictionary<long, CampusVirtualGradeSeen>? previous, DateTimeOffset? lastVisit, DateTimeOffset now)
+    {
+        var raw = MoodleJson.Array(body, "usergrades").FirstOrDefault();
+        var items = MoodleJson.Array(raw, "gradeitems").Where(i => MoodleJson.Bool(i, "gradeishidden") != true).ToList();
+        var seen = new Dictionary<long, CampusVirtualGradeSeen>();
+
+        CampusVirtualGradeValue Value(JsonElement item)
+        {
+            var min = Number(item, "grademin") ?? 0;
+            var max = Number(item, "grademax") ?? 0;
+            var grade = Number(item, "graderaw");
+            double? percentage = grade is { } g && max > min ? Math.Round((g - min) / (max - min) * 100, 2) : null;
+            return new CampusVirtualGradeValue(grade, min, max, percentage);
+        }
+
+        var course = items.FirstOrDefault(i => MoodleJson.String(i, "itemtype") == "course");
+        var topCategory = course.ValueKind == JsonValueKind.Object ? MoodleJson.Number(course, "iteminstance") : null;
+        var totals = items.Where(i => MoodleJson.String(i, "itemtype") == "category" && MoodleJson.Number(i, "iteminstance") is not null)
+            .GroupBy(i => MoodleJson.Number(i, "iteminstance")!.Value).ToDictionary(g => g.Key, g => g.First());
+
+        var categories = new List<CampusVirtualGradeCategory>();
+        foreach (var group in items.Where(i => MoodleJson.String(i, "itemtype") is not ("course" or "category"))
+                     .GroupBy(i => MoodleJson.Number(i, "categoryid") ?? topCategory ?? 0))
+        {
+            var list = new List<CampusVirtualGradeItem>();
+            foreach (var item in group)
+            {
+                if (MoodleJson.Number(item, "id") is not { } id)
+                {
+                    continue;
+                }
+
+                var value = Value(item);
+                var feedback = files.CleanHtml(userId, courseId, MoodleJson.String(item, "feedback"));
+                var before = previous?.GetValueOrDefault(id);
+                var record = before is not null && before.Grade == value.Grade && before.Feedback == feedback
+                    ? before
+                    : new CampusVirtualGradeSeen(value.Grade, feedback, now);
+                seen[id] = record;
+                // New: graded (or changed) since the last visit, once CampusPulse knew the grades before.
+                var isNew = previous is not null && lastVisit is { } visit && record.ChangedAt > visit && (value.Grade is not null || feedback.Length > 0);
+                list.Add(new CampusVirtualGradeItem(id, MoodleText.Formatted(MoodleJson.String(item, "itemname") ?? ""),
+                    MoodleJson.String(item, "itemtype") ?? "", MoodleJson.String(item, "itemmodule"), MoodleJson.Number(item, "cmid"), value, feedback,
+                    MoodleJson.Bool(item, "locked") == true, MoodleJson.Time(item, "gradedategraded"), isNew));
+            }
+
+            var name = group.Key == topCategory ? null
+                : group.Select(i => MoodleJson.Number(i, "id")).OfType<long>().Select(categoryNames.GetValueOrDefault).FirstOrDefault(n => n is not null);
+            categories.Add(new CampusVirtualGradeCategory(group.Key, name, totals.TryGetValue(group.Key, out var total) ? Value(total) : null, list));
+        }
+
+        // The course's own category first, then the others in Campus Virtual's order.
+        categories = [.. categories.OrderBy(c => c.Id == topCategory ? 0 : 1)];
+        return (new CampusVirtualGrades(courseId, true, categories, course.ValueKind == JsonValueKind.Object ? Value(course) : null, now), seen);
+    }
+
+    private static double? Number(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetDouble()
+            : null;
+}

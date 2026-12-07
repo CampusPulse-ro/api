@@ -1,0 +1,626 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CampusPulse.Api.CampusVirtual;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace CampusPulse.Api.Tests;
+
+/// <summary>Campus Virtual answers recorded on the test lab (<c>Fixtures/Moodle</c>; fictional people and content).</summary>
+public static class LabFixtures
+{
+    public const string Site = "http://localhost:8095";
+
+    public static JsonNode Response(string function, string? label = null)
+    {
+        var document = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Moodle", function + ".json")))!;
+        var call = document["calls"]!.AsArray().First(c => label is null || (string?)c!["label"] == label)!;
+        return call["response"]!.DeepClone();
+    }
+
+    public static JsonElement Element(string function, string? label = null) => JsonSerializer.SerializeToElement(Response(function, label));
+
+    /// <summary>The lab's courses by id: contents fixtures recorded for C1 (3), C3 (5) and C4 (6).</summary>
+    public static readonly Dictionary<long, string> ContentsLabels = new() { [3] = "c1", [5] = "c3", [6] = "c4" };
+
+    public static JsonObject NoAccess() => new()
+    {
+        ["exception"] = "require_login_exception",
+        ["errorcode"] = "requireloginerror",
+        ["message"] = "Cursul sau activitatea nu sunt accesibile. (Nu sunteți înscris)",
+    };
+
+    /// <summary>Makes <paramref name="moodle"/> answer as the lab does for student1 (Moodle id 3).</summary>
+    public static void Use(FakeMoodle moodle, Dictionary<long, JsonNode>? contents = null)
+    {
+        contents ??= ContentsLabels.ToDictionary(c => c.Key, c => Response("core_course_get_contents", c.Value));
+        // A cohort in its fourth year today, whatever today is (the lab's student1 is l_ac_ctien_2023, in year 4 in 2026-2027).
+        moodle.Institutions[3] = $"l_ac_ctien_{CourseNames.Term(Timetable.RomanianTime.DateOf(DateTimeOffset.UtcNow)).StartYear - 3}";
+        moodle.Answers["core_enrol_get_users_courses"] = _ => Response("core_enrol_get_users_courses");
+        moodle.Answers["core_course_get_courses_by_field"] = fields =>
+        {
+            var all = Response("core_course_get_courses_by_field");
+            if (fields["field"] == "id")
+            {
+                var id = long.Parse(fields["value"]);
+                var courses = all["courses"]!.AsArray();
+                foreach (var course in courses.Where(c => (long)c!["id"]! != id).ToList())
+                {
+                    courses.Remove(course);
+                }
+            }
+
+            return all;
+        };
+        moodle.Answers["core_course_get_contents"] = fields =>
+        {
+            var id = long.Parse(fields["courseid"]);
+            if (!contents.TryGetValue(id, out var sections))
+            {
+                return NoAccess();
+            }
+
+            var copy = sections.DeepClone().AsArray();
+            if (fields.GetValueOrDefault("options[0][name]") == "cmid")
+            {
+                var cmid = long.Parse(fields["options[0][value]"]);
+                foreach (var section in copy.ToList())
+                {
+                    var modules = section!["modules"]!.AsArray();
+                    foreach (var module in modules.Where(m => (long)m!["id"]! != cmid).ToList())
+                    {
+                        modules.Remove(module);
+                    }
+                }
+            }
+
+            return copy;
+        };
+        moodle.Answers["core_course_get_course_module"] = fields =>
+        {
+            var cmid = long.Parse(fields["cmid"]);
+            foreach (var (courseId, sections) in contents)
+            {
+                if (sections.AsArray().SelectMany(s => s!["modules"]!.AsArray()).FirstOrDefault(m => (long)m!["id"]! == cmid) is { } module)
+                {
+                    return new JsonObject
+                    {
+                        ["cm"] = new JsonObject
+                        {
+                            ["id"] = cmid,
+                            ["course"] = courseId,
+                            ["modname"] = module["modname"]!.DeepClone(),
+                            ["name"] = module["name"]!.DeepClone(),
+                            ["instance"] = module["instance"]!.DeepClone(),
+                        },
+                        ["warnings"] = new JsonArray(),
+                    };
+                }
+            }
+
+            return new JsonObject { ["exception"] = "dml_missing_record_exception", ["errorcode"] = "invalidrecord", ["message"] = "…" };
+        };
+        moodle.Answers["core_message_get_member_info"] = _ => Response("core_message_get_member_info");
+        moodle.Answers["gradereport_user_get_grade_items"] = fields => fields["courseid"] == "3"
+            ? Response("gradereport_user_get_grade_items", "c1")
+            : new JsonObject { ["exception"] = "moodle_exception", ["errorcode"] = "nopermissiontoviewgrades", ["message"] = "Nu se pot vizualiza notele." };
+        moodle.Answers["core_grades_get_gradeitems"] = _ => Response("core_grades_get_gradeitems");
+        moodle.Answers["mod_page_get_pages_by_courses"] = _ => Response("mod_page_get_pages_by_courses");
+    }
+}
+
+/// <summary>Reading UPT's names, the course parts, links, staff names and the HTML clean-up, without a database.</summary>
+public sealed class CampusVirtualCourseRulesTests
+{
+    [Theory]
+    [InlineData("S1-L-AC-CTIEN4-O-SVV", null, 4, 1, true, "SVV")]
+    [InlineData("S2-L-AC-CTIEN3-O-DSP", null, 3, 2, true, "DSP")]
+    [InlineData("S1-L-AC-CTIEN1-AG", null, 1, 1, false, "AG")]
+    [InlineData("S1-L-ETCTI-ENG-2-CTEMM", null, 2, 1, false, "CTEMM")]
+    [InlineData("S2-L-MEC-AR2-EFS 4", null, 2, 2, false, "EFS 4")]
+    [InlineData("S12-L-AC-CTIEN4-A-PR", null, 4, 12, false, "PR")]
+    [InlineData("S1-M-AC-AES2-MS", null, 2, 1, false, "MS")]
+    public void Academic_short_names_give_year_semester_and_code(string shortName, string? category, int year, int semester, bool elective, string code)
+    {
+        var parsed = CourseNames.Parse(shortName, category);
+        Assert.Equal((true, (int?)year, (int?)semester, elective, code), (parsed.Academic, parsed.Year, parsed.Semester, parsed.Elective, parsed.Code));
+    }
+
+    [Theory]
+    [InlineData("CPTEST", "L-AC-CTIEN-4", 4)]
+    [InlineData("x", "L-IEE-EE-3-COMUNE", 3)]
+    [InlineData("x", "L-MPT-IM-3 - Comune", 3)]
+    [InlineData("x", "L-ETCTI-IETCTI-1-A", 1)]
+    [InlineData("x", "AC - AES - Automotive Embedded Software - II", 2)]
+    [InlineData("stud@upt", "Category 1", null)]
+    [InlineData("S12-L-AC-CTI-Soc", null, null)]
+    public void Otherwise_the_category_gives_the_year_or_it_is_a_faculty_course(string shortName, string? category, int? year)
+    {
+        var parsed = CourseNames.Parse(shortName, category);
+        Assert.Equal((year is not null, year), (parsed.Academic, parsed.Year));
+    }
+
+    [Fact]
+    public void The_students_year_comes_from_the_cohort_unless_the_courses_clearly_say_otherwise()
+    {
+        Assert.Equal(4, CourseNames.YearOfCohort("l_ac_ctien_2023", 2026));
+        Assert.Equal(2, CourseNames.YearOfCohort("M_AC_AES_2025", 2026));
+        Assert.Null(CourseNames.YearOfCohort("upt", 2026));
+        Assert.Null(CourseNames.YearOfCohort(null, 2026));
+
+        Assert.Equal(4, CampusVirtualCourses.StudentYear(4, [4, 4, 4, 1, 3]));
+        Assert.Equal(3, CampusVirtualCourses.StudentYear(4, [3, 3, 3, 4, 1])); // a repeated year: the courses win
+        Assert.Equal(4, CampusVirtualCourses.StudentYear(4, [3, 3, 4]));
+        Assert.Null(CampusVirtualCourses.StudentYear(null, [4, 4, 4]));
+    }
+
+    [Theory]
+    [InlineData("2026-12-07", 2026, 1)]
+    [InlineData("2027-02-28", 2026, 1)]
+    [InlineData("2027-03-01", 2026, 2)]
+    [InlineData("2027-08-31", 2026, 2)]
+    [InlineData("2027-09-01", 2027, 1)]
+    public void The_term_follows_UPTs_calendar(string date, int startYear, int semester) =>
+        Assert.Equal((startYear, semester), CourseNames.Term(DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture)));
+
+    [Theory]
+    [InlineData("Lecture 1 - Introduction", CampusVirtualPart.Course)]
+    [InlineData("Laboratory topics", CampusVirtualPart.Lab)]
+    [InlineData("Lab Tests", CampusVirtualPart.Lab)]
+    [InlineData("Curs", CampusVirtualPart.Course)]
+    [InlineData("Laborator", CampusVirtualPart.Lab)]
+    [InlineData("Seminary", CampusVirtualPart.Seminar)]
+    [InlineData("Proiect", CampusVirtualPart.Project)]
+    [InlineData("Evaluare", CampusVirtualPart.Exam)]
+    [InlineData("For the CAD exam", CampusVirtualPart.Exam)]
+    [InlineData("Useful Information", null)]
+    [InlineData("Homework", null)]
+    public void Section_names_say_their_part(string name, CampusVirtualPart? part) => Assert.Equal(part, CourseNames.PartOfSection(name));
+
+    [Theory]
+    [InlineData("Course rules", null)] // about the whole course
+    [InlineData("Curs 2 - Arhitecturi", CampusVirtualPart.Course)]
+    [InlineData("Lab 1 assignment", CampusVirtualPart.Lab)]
+    [InlineData("Lab1 report", CampusVirtualPart.Lab)]
+    [InlineData("Homework 1", null)]
+    [InlineData("Seminar 1 - Exerciții", CampusVirtualPart.Seminar)]
+    public void Item_names_say_their_part_more_strictly(string name, CampusVirtualPart? part) => Assert.Equal(part, CourseNames.PartOfItem(name));
+
+    [Theory]
+    [InlineData("Week 3", true)]
+    [InlineData("Săptămâna 2", true)]
+    [InlineData("1 March - 7 March", true)]
+    [InlineData("1 martie - 7 martie", true)]
+    [InlineData("Lab 1", false)]
+    public void Week_sections_are_recognised(string name, bool week) => Assert.Equal(week, CourseNames.IsWeek(name));
+
+    [Fact]
+    public void Names_fold_without_diacritics_or_case() => Assert.Equal("masurari stiinta", CourseNames.Fold("Măsurări ȘTIINȚA"));
+
+    [Theory]
+    [InlineData("Ș.l. Dr. Ing. T. Testescu", "Teodora Testescu", true)]
+    [InlineData("TESTESCU Teodora", "Teodora Testescu", true)]
+    [InlineData("Prof. dr. Teodora Testescu", "Teodora Testescu", true)]
+    [InlineData("R. Testescu", "Teodora Testescu", false)]
+    [InlineData("Prof. Ionescu", "Teodora Testescu", false)]
+    public void Timetable_teachers_match_staff_by_surname_and_initial(string teacher, string fullName, bool match) =>
+        Assert.Equal(match, StaffNames.Match(teacher, fullName));
+
+    [Fact]
+    public void Links_say_their_service()
+    {
+        var youtube = Links.Of("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10");
+        Assert.Equal(("youtube", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"), (youtube.Service, youtube.EmbedUrl));
+        Assert.Equal("youtube", Links.Of("https://youtu.be/dQw4w9WgXcQ").Service);
+        Assert.Equal("sharepoint", Links.Of("https://uptro.sharepoint.com/sites/x/doc.pptx").Service);
+        Assert.Equal("onedrive", Links.Of("https://uptro-my.sharepoint.com/personal/a/doc").Service);
+        var other = Links.Of("https://staff.cs.upt.ro/~a/page.html");
+        Assert.Equal(("staff.cs.upt.ro", (string?)null, (string?)null), (other.Domain, other.Service, other.EmbedUrl));
+    }
+
+    private static CampusVirtualFiles Files(string site = LabFixtures.Site) =>
+        new(null!, Options.Create(new CampusVirtualOptions { BaseUrl = site }), TimeProvider.System);
+
+    [Fact]
+    public void Only_Campus_Virtuals_own_files_are_proxied_and_never_with_a_token()
+    {
+        var files = Files();
+        Assert.Equal("/webservice/pluginfile.php/71/mod_resource/content/0/a.pdf?forcedownload=1",
+            files.SitePathOf($"{LabFixtures.Site}/webservice/pluginfile.php/71/mod_resource/content/0/a.pdf?forcedownload=1&token=abc"));
+        Assert.Equal("/webservice/pluginfile.php/69/mod_label/intro/logo.svg", files.SitePathOf($"{LabFixtures.Site}/pluginfile.php/69/mod_label/intro/logo.svg"));
+        Assert.Null(files.SitePathOf("https://evil.example/webservice/pluginfile.php/71/x.pdf"));
+        Assert.Null(files.SitePathOf("http://localhost:8096/webservice/pluginfile.php/71/x.pdf"));
+        Assert.Null(files.SitePathOf($"{LabFixtures.Site}/mod/page/view.php?id=43"));
+        Assert.Null(files.SitePathOf($"{LabFixtures.Site}/theme/image.php/boost/core/1/u/f1"));
+
+        var user = Guid.NewGuid();
+        Assert.NotEqual(CampusVirtualFiles.IdOf(user, "/webservice/pluginfile.php/1/a"), CampusVirtualFiles.IdOf(Guid.NewGuid(), "/webservice/pluginfile.php/1/a"));
+        Assert.Equal(CampusVirtualFiles.IdOf(user, "/webservice/pluginfile.php/1/a"), CampusVirtualFiles.IdOf(user, "/webservice/pluginfile.php/1/a"));
+    }
+
+    [Fact]
+    public void Html_is_cleaned_and_its_files_point_at_the_proxy()
+    {
+        var html = Files().CleanHtml(Guid.NewGuid(), 3, $"""<p onclick="steal()">Office hours<script>alert(1)</script> <img src="{LabFixtures.Site}/pluginfile.php/69/mod_label/intro/logo.svg" alt="logo"></p><a href="javascript:alert(1)">x</a><a href="https://example.org/a">ok</a><iframe src="https://example.org"></iframe>""");
+
+        Assert.DoesNotContain("script", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onclick", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("javascript:", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("iframe", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pluginfile", html, StringComparison.Ordinal);
+        Assert.Matches("""<img src="/me/campus-virtual/files/[0-9a-f-]{36}" alt="logo">""", html);
+        Assert.Contains("""<a href="https://example.org/a">ok</a>""", html, StringComparison.Ordinal);
+    }
+
+    private static (CampusVirtualContents Contents, CourseContents Builder) Build(string label, long courseId,
+        Dictionary<long, CampusVirtualPart>? retags = null)
+    {
+        var builder = new CourseContents(Guid.NewGuid(), courseId, LabFixtures.Site, Files(), retags ?? [], new Dictionary<long, CampusVirtualItemSeen>(),
+            null, DateTimeOffset.UtcNow);
+        return (builder.Build(LabFixtures.Element("core_course_get_contents", label)), builder);
+    }
+
+    private static CampusVirtualItem Item(CampusVirtualContents contents, long cmid) => CourseContents.Leaves(contents.Sections).Single(i => i.Cmid == cmid);
+
+    [Fact]
+    public void A_course_with_lecture_and_lab_sections_is_grouped_by_part()
+    {
+        var (c1, _) = Build("c1", 3);
+
+        Assert.Equal(CampusVirtualContentsMode.Parts, c1.Mode);
+        Assert.Equal([CampusVirtualPart.Info, CampusVirtualPart.Course, CampusVirtualPart.Lab],
+            c1.Parts.Select(p => p.Part).Where(p => p is CampusVirtualPart.Info or CampusVirtualPart.Course or CampusVirtualPart.Lab));
+        Assert.True(c1.Parts.Single(p => p.Part == CampusVirtualPart.Other).Count > 0); // never hidden, always counted
+        Assert.Equal((CampusVirtualPart.Info, CampusVirtualPartSource.Section), (c1.Sections[0].Part, c1.Sections[0].PartSource));
+        Assert.Equal((CampusVirtualPart.Course, CampusVirtualPartSource.Section), (Item(c1, 48).Part, Item(c1, 48).PartSource));
+        // "Lab handbook" sits in "Useful Information", which names no part: its own name puts it in Lab.
+        Assert.Equal((CampusVirtualPart.Lab, CampusVirtualPartSource.Item, (string?)null), (Item(c1, 47).Part, Item(c1, 47).PartSource, Item(c1, 47).MovedFrom));
+        // Nothing classifies "Course rules": Other, never hidden.
+        Assert.Equal((CampusVirtualPart.Other, CampusVirtualPartSource.None), (Item(c1, 43).Part, Item(c1, 43).PartSource));
+
+        var pdf = Assert.Single(Item(c1, 48).Files);
+        Assert.Equal(("Lecture 1 - Introduction.pdf", "application/pdf", (long?)3512), (pdf.Name, pdf.MimeType, pdf.Size));
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1796654359), pdf.ModifiedAt);
+        Assert.Equal("Curs 2 - Arhitecturi ăîșțâ.pdf", Assert.Single(Item(c1, 49).Files).Name);
+
+        var restricted = Item(c1, 75);
+        Assert.False(restricted.Available);
+        Assert.StartsWith("Disponibil de la 21 December 2026", restricted.Restriction, StringComparison.Ordinal);
+        Assert.Contains("/me/campus-virtual/files/", Item(c1, 46).Html, StringComparison.Ordinal);
+        Assert.Equal($"{LabFixtures.Site}/mod/resource/view.php?id=48", Item(c1, 48).CvUrl);
+        Assert.Equal(("https://example.org/syllabus", "example.org"), (Item(c1, 44).Link!.Url, Item(c1, 44).Link!.Domain));
+    }
+
+    [Fact]
+    public void Romanian_section_names_group_too()
+    {
+        var (c4, _) = Build("c4", 6);
+        Assert.Equal(CampusVirtualContentsMode.Parts, c4.Mode);
+        Assert.Equal(["General", "Curs", "Laborator", "Seminar", "Evaluare"], c4.Sections.Select(s => s.Name)); // the empty section is dropped
+        Assert.Equal([CampusVirtualPart.Info, CampusVirtualPart.Course, CampusVirtualPart.Lab, CampusVirtualPart.Seminar, CampusVirtualPart.Exam],
+            c4.Sections.Select(s => s.Part!.Value));
+    }
+
+    [Fact]
+    public void A_weekly_course_keeps_its_weeks_with_subsections_nested_and_kind_chips()
+    {
+        var (c3, _) = Build("c3", 5);
+
+        Assert.Equal(CampusVirtualContentsMode.Weeks, c3.Mode);
+        Assert.Empty(c3.Parts);
+        Assert.DoesNotContain(c3.Sections, s => s.Id is 37 or 38 or 39 or 40); // delegated sections live inside their week
+        var week1 = c3.Sections.Single(s => s.Name == "1 March - 7 March");
+        Assert.Equal(["Course", "Lab"], week1.Items.Select(i => i.Subsection!.Name));
+        var lab = week1.Items[1].Subsection!;
+        Assert.Equal([128L, 131L, 132L], lab.Items.Select(i => i.Cmid));
+        Assert.All(lab.Items, i => Assert.Equal(CampusVirtualPart.Lab, i.KindChip)); // from the subsection's name when theirs says nothing
+        Assert.DoesNotContain(c3.Sections, s => s.Name == "15 March - 21 March"); // empty weeks are dropped
+    }
+
+    [Fact]
+    public void The_students_retag_wins_and_can_switch_a_course_to_parts()
+    {
+        var (c1, _) = Build("c1", 3, new() { [8] = CampusVirtualPart.Seminar });
+        var useful = c1.Sections.Single(s => s.Id == 8);
+        Assert.Equal((CampusVirtualPart.Seminar, CampusVirtualPartSource.Student, true), (useful.Part, useful.PartSource, useful.Retagged));
+        Assert.All(useful.Items, i => Assert.Equal((CampusVirtualPart.Seminar, CampusVirtualPartSource.Student), (i.Part!.Value, i.PartSource!.Value)));
+
+        var (c3, _) = Build("c3", 5, new() { [24] = CampusVirtualPart.Course, [25] = CampusVirtualPart.Lab });
+        Assert.Equal(CampusVirtualContentsMode.Parts, c3.Mode);
+    }
+
+    [Fact]
+    public void Grades_come_as_numbers_by_category_with_the_course_total_apart()
+    {
+        var names = LabFixtures.Response("core_grades_get_gradeitems")["gradeItems"]!.AsArray()
+            .ToDictionary(i => long.Parse((string)i!["id"]!), i => (string)i!["category"]!);
+        var (grades, seen) = Grades.Build(Guid.NewGuid(), 3, LabFixtures.Element("gradereport_user_get_grade_items", "c1"), names, Files(), null, null,
+            DateTimeOffset.UtcNow);
+
+        var category = Assert.Single(grades.Categories);
+        Assert.Null(category.Name); // the course's own category
+        var homework = category.Items.Single(i => i.Cmid == 85);
+        Assert.Equal((8.5, 0d, 10d, (double?)85), (homework.Value.Grade!.Value, homework.Value.Min, homework.Value.Max, homework.Value.Percentage));
+        Assert.Equal("<p>Good work. See the <strong>annotated file</strong> for details.</p>", homework.FeedbackHtml);
+        Assert.Equal(("manual", (long?)null, 9d), (category.Items.Single(i => i.Name == "Lab activity (manual grade)").Kind,
+            category.Items.Single(i => i.Name == "Lab activity (manual grade)").Cmid, category.Items.Single(i => i.Name == "Lab activity (manual grade)").Value.Grade!.Value));
+        Assert.Null(category.Items.Single(i => i.Cmid == 80).Value.Grade);
+        Assert.Equal(32d, grades.CourseTotal!.Max);
+        Assert.DoesNotContain(category.Items, i => i.IsNew);
+        Assert.Equal(category.Items.Count, seen.Count);
+    }
+}
+
+/// <summary>The global cap on calls to Campus Virtual.</summary>
+public sealed class CampusVirtualRateCapTests
+{
+    [Fact]
+    public async Task Calls_past_the_cap_wait_their_turn_within_their_timeout()
+    {
+        using var cap = new CampusVirtualRateCap(1);
+        Assert.True(await cap.WaitAsync(CancellationToken.None));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await cap.WaitAsync(timeout.Token));
+    }
+}
+
+/// <summary>Courses through the API (CampusPulse-ro/api#86) against the lab's recorded answers.</summary>
+public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IClassFixture<PostgresAppFactory>
+{
+    private const string PdfPath = "/webservice/pluginfile.php/71/mod_resource/content/0/Lecture%201%20-%20Introduction.pdf?forcedownload=1";
+
+    private static readonly byte[] Pdf = [.. Encoding.ASCII.GetBytes("%PDF-1.4\n"), .. Enumerable.Range(0, 3503).Select(i => (byte)(i % 251))];
+
+    private sealed class LabApp : IDisposable
+    {
+        public LabApp(PostgresAppFactory factory, CollectingLoggerProvider? logs = null)
+        {
+            // With a log collector, everything down to Trace: a URL with the token would show there.
+            var settings = logs is null ? null : new Dictionary<string, string> { ["Logging:LogLevel:Default"] = "Trace" };
+            App = new CampusVirtualApp(factory, settings: settings, logs: logs, baseUrl: LabFixtures.Site);
+            Contents = LabFixtures.ContentsLabels.ToDictionary(c => c.Key, c => LabFixtures.Response("core_course_get_contents", c.Value));
+            LabFixtures.Use(App.Moodle, Contents);
+            App.Moodle.FileBytes[PdfPath] = (Pdf, "application/pdf");
+        }
+
+        public CampusVirtualApp App { get; }
+
+        public Dictionary<long, JsonNode> Contents { get; }
+
+        public void Dispose() => App.Dispose();
+    }
+
+    private static async Task<JsonElement> Json(HttpResponseMessage response)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    [PostgresFact]
+    public async Task The_list_groups_courses_by_the_students_year_and_semester()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+
+        var list = await lab.App.Read<CampusVirtualCourseList>(await lab.App.Get(student, "/me/campus-virtual/courses"));
+
+        // C1 and C2 are semester-1 courses of year 4, C3 semester 2; C5 is year 3, C4 year 1; CPTEST has no year.
+        var (startYear, semester) = CourseNames.Term(Timetable.RomanianTime.DateOf(DateTimeOffset.UtcNow));
+        Assert.Equal((CourseNames.AcademicYear(startYear), semester, (int?)4), (list.AcademicYear, list.Semester, list.StudentYear));
+        string[] own = semester == 1 ? ["YourYear 4 Current 3,4", "YourYear 4 Upcoming 5"] : ["YourYear 4 Current 5", "YourYear 4 Earlier 3,4"];
+        Assert.Equal([.. own, "OtherYear 3  7", "OtherYear 1  6", "Faculty   2"],
+            list.Groups.Select(g => $"{g.Kind} {g.Year} {g.SemesterState} {string.Join(',', g.Courses.Select(c => c.Id).Order())}"));
+        var stq = list.Groups.SelectMany(g => g.Courses).Single(c => c.Id == 4);
+        Assert.True(stq.Code.Elective);
+        Assert.Equal(["Teodora Testescu"], stq.Staff);
+        Assert.Equal($"{LabFixtures.Site}/course/view.php?id=4", stq.CvUrl);
+        Assert.Equal(36.8, list.Groups.SelectMany(g => g.Courses).Single(c => c.Id == 3).Progress);
+
+        await using var db = factory.CreateDbContext();
+        Assert.Equal(6, await db.CampusVirtualCourses.CountAsync(c => c.UserId == student.Id));
+    }
+
+    [PostgresFact]
+    public async Task A_course_comes_with_its_staff_and_whether_they_can_be_messaged()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+
+        var course = await lab.App.Read<CampusVirtualCourseDetail>(await lab.App.Get(student, "/me/campus-virtual/courses/3"));
+
+        Assert.Equal(("S1-L-AC-CTIEN4-DSA", "Distributed systems and algorithms", (int?)4), (course.ShortName, course.FullName, course.Code.Year));
+        var teacher = Assert.Single(course.Staff);
+        Assert.Equal(("Teodora Testescu", true, false, (bool?)false), (teacher.FullName, teacher.CanMessage, teacher.RequiresContact, teacher.Online));
+        Assert.Empty(teacher.Roles); // no timetable for this student: no guessed role
+        Assert.NotNull(teacher.Photo); // a Campus Virtual picture, through the proxy
+        Assert.Equal((HttpStatusCode.NotFound, "https://tools.ietf.org/html/rfc9110#section-15.5.5"),
+            await AccountsApp.Problem(await lab.App.Get(student, "/me/campus-virtual/courses/999")));
+    }
+
+    [PostgresFact]
+    public async Task Files_are_served_to_the_student_whose_contents_listed_them_with_ranges_and_never_a_logged_token()
+    {
+        var logs = new CollectingLoggerProvider();
+        using var lab = new LabApp(factory, logs);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        var other = await lab.App.ConnectedStudent(moodleUserId: 3);
+
+        var contents = await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        var pdf = CourseContents.Leaves(contents.Sections).Single(i => i.Cmid == 48).Files.Single();
+
+        var whole = await lab.App.Get(student, $"/me/campus-virtual/files/{pdf.FileId}");
+        Assert.Equal(HttpStatusCode.OK, whole.StatusCode);
+        Assert.Equal(Pdf, await whole.Content.ReadAsByteArrayAsync());
+        Assert.Equal("application/pdf", whole.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(("inline", "Lecture 1 - Introduction.pdf"), (whole.Content.Headers.ContentDisposition?.DispositionType,
+            whole.Content.Headers.ContentDisposition?.FileNameStar));
+        var etag = whole.Headers.ETag!.Tag;
+
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/me/campus-virtual/files/{pdf.FileId}?download=true");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);
+        request.Headers.Range = new RangeHeaderValue(0, 99);
+        var part = await lab.App.Accounts.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.PartialContent, part.StatusCode);
+        Assert.Equal(Pdf[..100], await part.Content.ReadAsByteArrayAsync());
+        Assert.Equal("bytes 0-99/3512", part.Content.Headers.ContentRange?.ToString());
+        Assert.Equal("attachment", part.Content.Headers.ContentDisposition?.DispositionType);
+
+        var again = new HttpRequestMessage(HttpMethod.Get, $"/me/campus-virtual/files/{pdf.FileId}");
+        again.Headers.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);
+        again.Headers.TryAddWithoutValidation("If-None-Match", etag);
+        Assert.Equal(HttpStatusCode.NotModified, (await lab.App.Accounts.Client.SendAsync(again)).StatusCode);
+
+        // Another student never got that id: 404, and nothing is asked of Campus Virtual.
+        var fetches = lab.App.Moodle.CallsOf("webservice_pluginfile").Count();
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.App.Get(other, $"/me/campus-virtual/files/{pdf.FileId}")).StatusCode);
+        Assert.Equal(fetches, lab.App.Moodle.CallsOf("webservice_pluginfile").Count());
+
+        // The token went to Campus Virtual in the query, as Moodle wants, and into no log line at any level.
+        Assert.All(lab.App.Moodle.CallsOf("webservice_pluginfile"), c => Assert.Equal(student.MoodleToken, c.Token));
+        Assert.DoesNotContain(logs.Entries, e => e.Message.Contains("token=", StringComparison.Ordinal)
+            || e.Message.Contains(student.MoodleToken, StringComparison.Ordinal) || e.Message.Contains("pluginfile.php", StringComparison.Ordinal));
+        Assert.Contains(logs.Entries, e => e.Message.Contains("webservice_pluginfile for", StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
+    public async Task A_course_Campus_Virtual_stops_giving_becomes_history_until_the_student_deletes_it()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        await lab.App.Read<CampusVirtualCourseList>(await lab.App.Get(student, "/me/campus-virtual/courses"));
+
+        var (status, type, body) = await CampusVirtualApp.ProblemOf(await lab.App.Get(student, "/me/campus-virtual/courses/9/contents"));
+        Assert.Equal((HttpStatusCode.Gone, "campus-virtual-no-access", false), (status, type, body.GetProperty("historyAvailable").GetBoolean()));
+
+        await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        await lab.App.Read<CampusVirtualGrades>(await lab.App.Get(student, "/me/campus-virtual/courses/3/grades"));
+        lab.Contents.Remove(3); // UPT unenrolled the student
+        (status, type, body) = await CampusVirtualApp.ProblemOf(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        Assert.Equal((HttpStatusCode.Gone, "campus-virtual-no-access", true), (status, type, body.GetProperty("historyAvailable").GetBoolean()));
+
+        var history = await lab.App.Read<CampusVirtualHistory>(await lab.App.Get(student, "/me/campus-virtual/history"));
+        var kept = Assert.Single(Assert.Single(history.Years).Courses);
+        Assert.Equal((3L, "2026-2027"), (kept.Id, history.Years[0].AcademicYear));
+        var detail = await lab.App.Read<CampusVirtualKeptCourseDetail>(await lab.App.Get(student, "/me/campus-virtual/history/3"));
+        Assert.Contains(CourseContents.Leaves(detail.Contents!.Sections), i => i.Cmid == 48);
+        Assert.Contains(detail.Grades!.Categories.SelectMany(c => c.Items), i => i.Cmid == 85);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.App.Accounts.Send(HttpMethod.Delete, "/me/campus-virtual/history/3", bearer: student.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.App.Get(student, "/me/campus-virtual/history/3")).StatusCode);
+        await using var db = factory.CreateDbContext();
+        Assert.False(await db.CampusVirtualFiles.AnyAsync(f => f.UserId == student.Id && f.CourseId == 3));
+    }
+
+    [PostgresFact]
+    public async Task What_changed_since_the_last_visit_is_new()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+
+        var first = await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        Assert.DoesNotContain(CourseContents.Leaves(first.Sections), i => i.IsNew); // a first look marks nothing
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.App.Accounts.Send(HttpMethod.Post, "/me/campus-virtual/courses/3/visits", bearer: student.AccessToken)).StatusCode);
+        lab.App.Accounts.Clock.Advance(TimeSpan.FromHours(2));
+
+        // The teacher renames an item.
+        var renamed = lab.Contents[3].AsArray().SelectMany(s => s!["modules"]!.AsArray()).Single(m => (long)m!["id"]! == 48)!;
+        renamed["name"] = "Lecture 1 - Slides (PDF, updated)";
+        var second = await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        Assert.Equal([48L], CourseContents.Leaves(second.Sections).Where(i => i.IsNew).Select(i => i.Cmid));
+        Assert.True(second.Sections.Single(s => s.Items.Any(i => i.Cmid == 48)).IsNew);
+
+        var list = await lab.App.Read<CampusVirtualCourseList>(await lab.App.Get(student, "/me/campus-virtual/courses"));
+        Assert.Equal(1, list.Groups.SelectMany(g => g.Courses).Single(c => c.Id == 3).NewCount);
+    }
+
+    [PostgresFact]
+    public async Task Grades_mark_what_was_graded_since_the_last_visit()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        var answer = LabFixtures.Response("gradereport_user_get_grade_items", "c1");
+        var recorded = lab.App.Moodle.Answers["gradereport_user_get_grade_items"];
+        lab.App.Moodle.Answers["gradereport_user_get_grade_items"] = fields => fields["courseid"] == "3" ? answer.DeepClone() : recorded(fields);
+
+        Assert.DoesNotContain((await lab.App.Read<CampusVirtualGrades>(await lab.App.Get(student, "/me/campus-virtual/courses/3/grades")))
+            .Categories.SelectMany(c => c.Items), i => i.IsNew);
+        await lab.App.Accounts.Send(HttpMethod.Post, "/me/campus-virtual/courses/3/visits", bearer: student.AccessToken);
+        lab.App.Accounts.Clock.Advance(TimeSpan.FromHours(1));
+        var homework2 = answer["usergrades"]![0]!["gradeitems"]!.AsArray().Single(i => (long)i!["id"]! == 45)!;
+        homework2["graderaw"] = 7.25;
+
+        var grades = await lab.App.Read<CampusVirtualGrades>(await lab.App.Get(student, "/me/campus-virtual/courses/3/grades"));
+        Assert.Equal([45L], grades.Categories.SelectMany(c => c.Items).Where(i => i.IsNew).Select(i => i.Id));
+
+        var none = await lab.App.Read<CampusVirtualGrades>(await lab.App.Get(student, "/me/campus-virtual/courses/6/grades"));
+        Assert.Equal((false, 0), (none.Available, none.Categories.Count));
+    }
+
+    [PostgresFact]
+    public async Task An_activity_shows_what_its_kind_has()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+
+        var page = await lab.App.Read<CampusVirtualActivity>(await lab.App.Get(student, "/me/campus-virtual/activities/43"));
+        Assert.Equal(("page", 3L, "Course rules"), (page.ModName, page.CourseId, page.Name));
+        Assert.Contains("<em>mandatory</em>", page.PageHtml, StringComparison.Ordinal);
+        Assert.Matches("""<img src="/me/campus-virtual/files/[0-9a-f-]{36}" """, page.PageHtml!);
+
+        var resource = await lab.App.Read<CampusVirtualActivity>(await lab.App.Get(student, "/me/campus-virtual/activities/48"));
+        Assert.Equal("Lecture 1 - Introduction.pdf", Assert.Single(resource.Files).Name);
+        var file = await lab.App.Get(student, $"/me/campus-virtual/files/{resource.Files[0].FileId}");
+        Assert.Equal(HttpStatusCode.OK, file.StatusCode); // listed by the activity: the student may open it
+
+        var restricted = await lab.App.Read<CampusVirtualActivity>(await lab.App.Get(student, "/me/campus-virtual/activities/75"));
+        Assert.False(restricted.Available);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.App.Get(student, "/me/campus-virtual/activities/99999")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Search_finds_kept_names_without_diacritics()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        await lab.App.Read<CampusVirtualCourseList>(await lab.App.Get(student, "/me/campus-virtual/courses"));
+        await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/6/contents"));
+
+        var calls = lab.App.Moodle.Calls.Count;
+        var found = await lab.App.Read<CampusVirtualSearchResults>(await lab.App.Get(student, "/me/campus-virtual/search?q=INTRODUCERE%20in"));
+        Assert.Contains(found.Results, r => r.Kind == CampusVirtualSearchKind.Activity && r.Cmid == 140 && r.CourseId == 6);
+        var files = await lab.App.Read<CampusVirtualSearchResults>(await lab.App.Get(student, "/me/campus-virtual/search?q=arhitecturi%20aist"));
+        Assert.Contains(files.Results, r => r.Kind == CampusVirtualSearchKind.File && r.FileId is not null && r.Name == "Curs 2 - Arhitecturi ăîșțâ.pdf");
+        var courses = await lab.App.Read<CampusVirtualSearchResults>(await lab.App.Get(student, "/me/campus-virtual/search?q=distrib"));
+        Assert.Contains(courses.Results, r => r.Kind == CampusVirtualSearchKind.Course && r.CourseId == 3);
+        Assert.Equal(calls, lab.App.Moodle.Calls.Count); // no call to Campus Virtual
+        Assert.Equal(HttpStatusCode.BadRequest, (await lab.App.Get(student, "/me/campus-virtual/search?q=a")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Retags_are_kept_for_the_student_and_change_the_grouping()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+
+        var saved = await lab.App.Read<CampusVirtualSectionParts>(await lab.App.Accounts.Send(HttpMethod.Put,
+            "/me/campus-virtual/courses/3/section-parts", new { parts = new Dictionary<string, string> { ["8"] = "seminar" } }, student.AccessToken));
+        Assert.Equal(CampusVirtualPart.Seminar, saved.Parts["8"]);
+        var contents = await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        Assert.Equal((CampusVirtualPart.Seminar, true), (contents.Sections.Single(s => s.Id == 8).Part!.Value, contents.Sections.Single(s => s.Id == 8).Retagged));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await lab.App.Accounts.Send(HttpMethod.Put, "/me/campus-virtual/courses/3/section-parts",
+            new { parts = new Dictionary<string, string> { ["abc"] = "lab" } }, student.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await lab.App.Accounts.Send(HttpMethod.Put, "/me/campus-virtual/courses/3/section-parts",
+            new { parts = new Dictionary<string, string> { ["8"] = "info" } }, student.AccessToken)).StatusCode);
+        await lab.App.Accounts.Send(HttpMethod.Put, "/me/campus-virtual/courses/3/section-parts", new { parts = new Dictionary<string, string>() },
+            student.AccessToken);
+        contents = await lab.App.Read<CampusVirtualContents>(await lab.App.Get(student, "/me/campus-virtual/courses/3/contents"));
+        Assert.False(contents.Sections.Single(s => s.Id == 8).Retagged);
+    }
+}

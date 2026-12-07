@@ -81,9 +81,13 @@ public sealed class RateLimitOptions
     /// a few at once (the deadlines and each course's completion).</summary>
     public TokenBucket CampusVirtual { get; set; } = new() { Burst = 60, PerMinute = 30 };
 
+    /// <summary><c>GET /me/campus-virtual/files/{id}</c>, per student, instead of <see cref="CampusVirtual"/>: a viewer reads a
+    /// PDF or a video in many ranges. The global cap on calls to Campus Virtual still applies.</summary>
+    public TokenBucket CampusVirtualFiles { get; set; } = new() { Burst = 120, PerMinute = 120 };
+
     internal IEnumerable<(string Name, TokenBucket Bucket)> Buckets() =>
         [(nameof(SignedIn), SignedIn), (nameof(Anonymous), Anonymous), (nameof(Writes), Writes), (nameof(Auth), Auth), (nameof(Account), Account),
-            (nameof(CampusVirtual), CampusVirtual)];
+            (nameof(CampusVirtual), CampusVirtual), (nameof(CampusVirtualFiles), CampusVirtualFiles)];
 }
 
 /// <summary>
@@ -105,6 +109,8 @@ public static class RateLimitSetup
     public const string EmailStartPolicy = "email-start";
 
     public const string CampusVirtualPolicy = "campus-virtual";
+
+    public const string CampusVirtualFilesPolicy = "campus-virtual-files";
 
     private const string UserPrefix = "user:";
 
@@ -158,6 +164,8 @@ public static class RateLimitSetup
         limiter.AddPolicy(AccountPolicy, context => RateLimitPartition.GetTokenBucketLimiter(ClientKey(context), _ => settings.Account.Options()));
         limiter.AddPolicy(CampusVirtualPolicy, context =>
             RateLimitPartition.GetTokenBucketLimiter("cv:" + ClientKey(context), _ => settings.CampusVirtual.Options()));
+        limiter.AddPolicy(CampusVirtualFilesPolicy, context =>
+            RateLimitPartition.GetTokenBucketLimiter("cvf:" + ClientKey(context), _ => settings.CampusVirtualFiles.Options()));
         limiter.AddPolicy(EmailStartPolicy, context =>
             RateLimitPartition.GetFixedWindowLimiter(AddressKey(context.Connection.RemoteIpAddress), _ => settings.EmailStart.Options()));
         limiter.OnRejected = async (rejected, cancellationToken) =>

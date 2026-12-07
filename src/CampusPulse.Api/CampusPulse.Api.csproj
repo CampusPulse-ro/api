@@ -43,6 +43,9 @@
          SixLabors.Fonts 1.x (Apache-2.0); 2.x is under the Six Labors Split License, so check the licence
          before a ClosedXML update raises that dependency. -->
     <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <!-- Campus Virtual's HTML (labels, pages, section summaries) is sanitised before it reaches a client
+         (CampusPulse-ro/api#86). MIT; brings AngleSharp (MIT). -->
+    <PackageReference Include="HtmlSanitizer" Version="11.0.75" />
     <!-- The import's overrides file. MIT. -->
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />

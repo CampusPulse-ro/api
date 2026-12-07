@@ -60,6 +60,10 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<CampusVirtualConnection> CampusVirtualConnections => Set<CampusVirtualConnection>();
 
+    public DbSet<CampusVirtualCourse> CampusVirtualCourses => Set<CampusVirtualCourse>();
+
+    public DbSet<CampusVirtualFile> CampusVirtualFiles => Set<CampusVirtualFile>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>(user =>
@@ -136,6 +140,35 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             connection.Ignore(c => c.Token);
             connection.Property(c => c.MoodleUsername).HasMaxLength(CampusVirtualConnection.UsernameMaxLength).IsRequired();
             connection.Property(c => c.MoodleFullName).HasMaxLength(CampusVirtualConnection.FullNameMaxLength).IsRequired();
+        });
+
+        // What CampusPulse keeps per student and course: names, visits, re-tags and the structure and grade snapshots
+        // (JSON in CampusPulse's own shape), which become history when access ends. Under users, cascading.
+        modelBuilder.Entity<CampusVirtualCourse>(course =>
+        {
+            course.ToTable("campus_virtual_courses");
+            course.HasKey(c => new { c.UserId, c.CourseId });
+            course.Property(c => c.CourseId).ValueGeneratedNever();
+            course.HasOne<User>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
+            course.Property(c => c.ShortName).HasMaxLength(CampusVirtualCourse.ShortNameMaxLength).IsRequired();
+            course.Property(c => c.FullName).HasMaxLength(CampusVirtualCourse.FullNameMaxLength).IsRequired();
+            course.Property(c => c.CategoryName).HasMaxLength(CampusVirtualCourse.CategoryMaxLength);
+            course.Property(c => c.SectionParts).HasColumnType("jsonb");
+            course.Property(c => c.Structure).HasColumnType("jsonb");
+            course.Property(c => c.Grades).HasColumnType("jsonb");
+        });
+
+        // The files a student's own listings named: the file proxy serves a file only to a student with its row.
+        modelBuilder.Entity<CampusVirtualFile>(file =>
+        {
+            file.ToTable("campus_virtual_files");
+            file.HasKey(f => f.Id);
+            file.Property(f => f.Id).ValueGeneratedNever();
+            file.HasOne<User>().WithMany().HasForeignKey(f => f.UserId).OnDelete(DeleteBehavior.Cascade);
+            file.Property(f => f.Url).IsRequired();
+            file.Property(f => f.FileName).HasMaxLength(CampusVirtualFile.FileNameMaxLength).IsRequired();
+            file.Property(f => f.MimeType).HasMaxLength(CampusVirtualFile.MimeTypeMaxLength);
+            file.HasIndex(f => f.UserId);
         });
     }
 

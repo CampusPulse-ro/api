@@ -40,7 +40,7 @@ Environment variables only:
 | `Push__Expo__AccessToken` | optional: an Expo access token, sent as `Authorization: Bearer` to Expo's push API. Needed only once "enhanced security for push notifications" is turned on for the Expo project |
 | `Reminders__Enabled` | `false` stops sending class reminders (see [Class reminders](#class-reminders)); default `true`. The tests turn it off |
 | `RateLimits__Enabled` | `false` turns the rate limits off (load tests, an emergency); default `true`. See [Rate limits](#rate-limits) |
-| `RateLimits__<bucket>__Burst`, `RateLimits__<bucket>__PerMinute` | the token buckets: `SignedIn` (per student) 100 / 100, `Anonymous` (per client IP) 300 / 300, `Writes` 30 / 30, `Auth` (`/auth/*`, per client IP) 60 / 60, `Account` (`POST`/`DELETE /me`, linking UPT) 10 / 1, `CampusVirtual` (`/me/campus-virtual*`, per student) 60 / 30. A value below 1 fails the start |
+| `RateLimits__<bucket>__Burst`, `RateLimits__<bucket>__PerMinute` | the token buckets: `SignedIn` (per student) 100 / 100, `Anonymous` (per client IP) 300 / 300, `Writes` 30 / 30, `Auth` (`/auth/*`, per client IP) 60 / 60, `Account` (`POST`/`DELETE /me`, linking UPT) 10 / 1, `CampusVirtual` (`/me/campus-virtual*`, per student) 60 / 30, `CampusVirtualFiles` (`/me/campus-virtual/files/*`, per student, instead of `CampusVirtual`) 120 / 120. A value below 1 fails the start |
 | `RateLimits__EmailStart__Limit`, `RateLimits__EmailStart__WindowMinutes` | `POST /auth/email/start` per client IP: 20 an hour by default. Raise it for an event where many students share one network (a lab, the dorms); the per-address limits stay |
 | `TimetableCache__VersionCheckSeconds` | how often, at most, the cached timetable asks the database whether an import ran; default `10` (see [Timetable cache](#timetable-cache)) |
 | `Limits__MaxRequestBodyBytes` | the largest request body Kestrel takes; default `16384` (16 KiB). Larger is a 413 ProblemDetails. A Campus Virtual submission has its own (`CampusVirtual__MaxSubmissionBytes`) |
@@ -52,6 +52,7 @@ Environment variables only:
 | `CampusVirtual__TokenLifetimeDays` | the site's token lifetime, default `84` (UPT keeps Moodle's 12 weeks): only for `expiresAt` |
 | `CampusVirtual__CallTimeoutSeconds`, `CampusVirtual__UploadTimeoutSeconds` | one web service call's timeout, default `20`; a submission with files (the request and each upload), default `300` |
 | `CampusVirtual__MaxSubmissionBytes` | the largest submission request, files and fields together; default `110100480` (105 MiB: UPT allows 100 MB a file) |
+| `CampusVirtual__MaxCallsPerSecond` | the most calls this process makes to Campus Virtual a second, every student's together (web service calls, uploads, file fetches); default `8`. Past it calls wait their turn within their own timeout (see [Campus Virtual](#campus-virtual)) |
 | `CampusVirtual__MaxConnections` | the most connections one process opens to Campus Virtual at once (more calls wait); default `24`. On the Pi each is a tunnel of the egress proxy stage and prod share, sized for both (`MaxClients` in [`deploy/pi/tinyproxy.conf`](deploy/pi/tinyproxy.conf)) |
 
 ## Sign-in
@@ -404,6 +405,11 @@ When you write a problem:
 - `refresh_tokens`: SHA-256 of each refresh token, its family (one sign-in on one device), the sign-in method,
   expiry, when it was revoked and what replaced it. Expired rows are deleted hourly.
 - `deadlines`: a student's manual deadlines (title, course, due, notes, done). At most 500 per student.
+- `campus_virtual_courses`: per student and Campus Virtual course, its names, when it was listed and when access ended,
+  the last visit, the student's section re-tags, and snapshots of the structure and grades (JSON): what "new since your
+  last visit", search and history read. `campus_virtual_files`: the files the student's own listings named (the file
+  proxy serves only those), with Campus Virtual's URL (no token), name, type, size. Both in the cascade tree under
+  `users`; history is deleted by the student or with the account.
 - `campus_virtual_connections`: a student's Campus Virtual token, encrypted (ciphertext, nonce, key version), the Moodle
   account it belongs to (id, username, name), when it was connected, the latest it expires and when it was last used; or,
   once Campus Virtual refused it, none of the token and when it was refused. In the cascade tree under `users`; also
@@ -627,6 +633,42 @@ in meaning):
 | `PUT /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/submission` | `multipart/form-data`, the fields first: `text` (the new online text; absent: unchanged), `acceptStatement`, `files` (JSON `[{ "name": "report.pdf", "bytes": 12345 }]`: these replace ALL submitted files, `[]` removes them; absent: unchanged), then one `file` part per entry, in order, of exactly its bytes. → the assignment read again. Any other content type: **400** `invalid-request` |
 | `POST /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/submission/submit-for-grading` | `{ "acceptStatement": true }` → the assignment read again. After it the student can't change the submission: clients confirm twice |
 
+**Courses** (the courses list, the course page and what opens from it):
+
+| Method + path | Answer |
+|---|---|
+| `GET /me/campus-virtual/courses` | `{ academicYear, semester, studentYear, groups }`: the courses in the order the app shows them. `groups[].kind`: `yourYear` (one group per semester, `semesterState` `current` / `upcoming` / `earlier`), `otherYear` (a year the student is also in, nearest first), `faculty` (news, consultations, practice, thesis: no year), `past` (courses CampusPulse kept, by academic year). A course: ids and names, `code` (from UPT's short name `S1-L-AC-CTIEN4-O-SVV`: year, semester, level, faculty, programme, sub-group, elective, subject code; else the year from the category `L-AC-CTIEN-4`), `access` (`active` or `history`), staff names, Campus Virtual's `progress`, `nextDueAt` and `dueCount` (14 days), `newCount` (changed since the last visit), `cvUrl`. **The student's year** is their profile's cohort code (`institution` `l_ac_ctien_2023` = year 4 in 2026-2027), unless their courses clearly say another (a repeated year); semester 1 runs from September to February. Within a group, the courses of the student's timetable come first, in the order of their next classes |
+| `GET /me/campus-virtual/courses/{courseId}` | the header (names, code, category, start, summary, image) and `staff[]`: Campus Virtual's course contacts with `roles` from the student's timetable (`lecture`, `lab`, `seminar`, `project`: only when exactly one person matches that class's teacher by surname and initial; never a guess), `canMessage`, `requiresContact`, `online` (only when they show it), `photo` |
+| `GET /me/campus-virtual/courses/{courseId}/contents` | `{ mode, parts, sections }`. **Mode** `parts` when a section names the course part (lecture, course, curs) and another a lab, seminar or project (8 of 12 UPT courses): every item gets a `part` (`info` for section 0, `course`, `lab`, `seminar`, `project`, `exam`, `other`) from the student's re-tag of its section, its own name when that clearly says another part ("Lab 1 assignment" in "Course 1": `movedFrom` names the section), its section's name, or nothing (`other`, never hidden; `parts` counts each). `weeks` (sections named after weeks or dates): the teacher's order and a `kindChip` per item from its name. `plain` otherwise. Moodle 5 **subsections** come nested at their item (`subsection`). Hidden sections and items are left out; restricted ones stay with `available: false` and the `restriction` in plain text. Items carry `files` (file references, below), `link` for URLs (domain, service: `youtube`, `sharepoint`, `onedrive`…, YouTube's embed address), `html` for labels, `done` where completion is tracked, `dates`, `isNew` (added or changed since the last visit), `cvUrl` (the activity itself on Campus Virtual) |
+| `PUT /me/campus-virtual/courses/{courseId}/section-parts` | `{ "parts": { "<sectionId>": "lab" } }`: the student's re-tags, replacing the earlier ones (`{}` resets). Kept on our server only (mobile and web follow), never sent to Campus Virtual. **400** for a section id that isn't a number or the part `info` |
+| `POST /me/campus-virtual/courses/{courseId}/visits` | **204**: the student left the course page now; items and grades that change after it are `isNew` |
+| `GET /me/campus-virtual/courses/{courseId}/grades` | `{ available, categories, courseTotal }`: Campus Virtual's raw numbers (`grade`, `min`, `max`, `percentage`), never its localised strings; categories with their names and subtotals; feedback as clean HTML; `isNew` since the last visit; hidden items left out. `courseTotal` may not count everything (UPT's records hold the final grade): show it last. `available: false` for a course that shows students no grades |
+| `GET /me/campus-virtual/activities/{cmid}` | any activity: its course, kind, name, availability, dates, description, and what the API can show of it: a page's HTML (`pageHtml`), a file's or folder's `files`, a link, a label. Assignments, quizzes, forums have endpoints of their own; the rest opens on Campus Virtual (`cvUrl`) |
+| `GET /me/campus-virtual/search?q=&course=` | the names CampusPulse kept (courses, sections, activities, files) and labels' text, every word a prefix, diacritics and case ignored ("masurari" finds "Măsurări"); at most 50, `more` when there were more. No call to Campus Virtual: a course is searchable once its page was opened |
+| `GET /me/campus-virtual/history`, `GET …/history/{courseId}` | the courses Campus Virtual no longer gives (UPT unenrols past years in the autumn) that CampusPulse kept: their structure and the student's grades, read-only. Files open only if the device saved them |
+| `DELETE /me/campus-virtual/history/{courseId}`, `DELETE /me/campus-virtual/history` | **204**: deletes what CampusPulse kept (a course still enrolled is kept again the next time its page opens) |
+| `GET /me/campus-virtual/files/{fileId}` | the file's bytes, streamed from Campus Virtual: `Range` (206), `If-None-Match` (304), `ETag`, `Last-Modified`; `?download=true` as an attachment; its name from Campus Virtual's listing (UTF-8 `filename*`). **404** for a file id the student wasn't given |
+
+A course Campus Virtual no longer gives answers **410** `campus-virtual-no-access` with `historyAvailable`. **Files:** every
+file a response names (course files, folder files, a page's or a label's images, staff photos, the course image) is
+registered for that student and given an opaque `fileId` (`{ fileId, name, mimeType, size, modifiedAt }`); HTML points
+at `/me/campus-virtual/files/{fileId}` (relative: fetch it from the API with the bearer). The proxy serves a file only to
+a student whose own listing named it, only from Campus Virtual's own `/webservice/pluginfile.php` (never another host:
+the token goes with the request; bare `/pluginfile.php` URLs in HTML are rewritten), and checks Campus Virtual's answer
+(a refused token comes as HTTP 200 JSON). The token travels in the query string, as Moodle wants it; the Moodle client
+logs no URLs (its HTTP client has no loggers; a test reads every log line down to Trace). Campus Virtual's HTML
+(labels, pages, summaries, feedback) is sanitised (no scripts, event handlers, frames or `javascript:` links).
+
+**The global cap:** every student's calls to Campus Virtual together (web service calls, uploads, file fetches) go at
+most `CampusVirtual__MaxCallsPerSecond` (8) a second; past it they wait their turn, within their own timeout (then
+`campus-virtual-unavailable`). Per process: stage and prod each have theirs.
+
+**What the server keeps of courses** (`campus_virtual_courses`, `campus_virtual_files`): per student and course, the names,
+when it was listed and when access ended, the last visit, the re-tags, and **snapshots** of the structure (the contents
+as built, with when each item was first seen and changed) and of the grades. They feed "new since your last visit",
+search and **history**: kept while access lasts, frozen when Campus Virtual stops answering (the last good copy, never
+overwritten by the empty answer), until the student deletes them. Never file bytes, message texts or post bodies.
+
 **Writes are checked before they are sent** (shared `CLAUDE.md` → Campus Virtual): only from an explicit request of the
 student, which the clients put behind a confirmation naming what changes.
 - A fresh read must say Moodle allows it: editing (`canedit`, open, before the cut-off or the student's extension, not
@@ -670,12 +712,15 @@ detail). **503** `campus-virtual-not-configured` without a key.
 **Calls to Campus Virtual** go only through two allow-lists (`CampusVirtual/MoodleFunctions.cs`), checked at every call:
 reads (`core_webservice_get_site_info`, `core_calendar_get_action_events_by_timesort`,
 `core_completion_get_activities_completion_status`, `mod_assign_get_assignments`, `mod_assign_get_submission_status`,
-`core_files_get_unused_draft_itemid`, and `core_user_get_users_by_field` only as `field=id` with one id, the connecting
-token's own, to read its email: any other lookup is refused before it goes out) and writes (`core_completion_update_activity_completion_status_manually`,
+`core_files_get_unused_draft_itemid`, `core_user_get_users_by_field` only as `field=id` with one id, the token's own, to
+read its email and cohort code: any other lookup is refused before it goes out, `core_enrol_get_users_courses`,
+`core_course_get_courses_by_field`, `core_course_get_contents`, `core_course_get_course_module`,
+`core_message_get_member_info`, `gradereport_user_get_grade_items`, `core_grades_get_gradeitems`,
+`mod_page_get_pages_by_courses`, and file fetches from `/webservice/pluginfile.php`) and writes (`core_completion_update_activity_completion_status_manually`,
 `mod_assign_save_submission`, `mod_assign_submit_for_grading`, and the draft upload). Never
 `tool_mobile_call_external_functions` (it would call anything), `tool_mobile_get_autologin_key`, anything that changes
 the account, or any `*_view_*` function (they record views and completion): those are refused even if added to a list.
-Courses, files, quizzes, forums and messages come in a later PR, after an audit of what each function exposes.
+Forums and announcements, choices and lab slots, messages, quizzes and the office-file converter come in later PRs.
 
 **Usage log:** every call is one Information line, `Campus Virtual <function> for <account id>: <outcome> in <n> ms`
 (outcomes: `ok`, `token-refused`, `error <moodle code>`, `refused`, `unreachable`, `timeout`, `http-<status>`,
@@ -849,6 +894,7 @@ ASP.NET Core's rate limiter with token buckets in memory (`RateLimitSetup`). A b
 | `Auth` | client IP | 60 / 60 | every `/auth/*` request, first (instead of `Writes`: signing in is anonymous, and a shared network shouldn't share 30 a minute) |
 | `Account` | student | 10 / 1 | `POST /me`, `DELETE /me`, `POST`/`DELETE /me/identities/upt-microsoft`, as well |
 | `CampusVirtual` | student | 60 / 30 | every `/me/campus-virtual*` request, as well: each calls cv.upt.ro |
+| `CampusVirtualFiles` | student | 120 / 120 | `GET /me/campus-virtual/files/*`, instead of `CampusVirtual`: a viewer reads a PDF or a video in many ranges |
 
 `POST /auth/email/start` is also limited to **20 an hour per client IP** (a fixed window, `RateLimits:EmailStart`), and
 each address to **3 codes per 15 minutes and 10 a day**: that limit is in the database (an address's row in

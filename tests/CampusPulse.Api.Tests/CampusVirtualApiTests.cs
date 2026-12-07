@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using CampusPulse.Api.CampusVirtual;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CampusPulse.Api.Tests;
 
@@ -18,10 +19,11 @@ public sealed class CampusVirtualApp : IDisposable
 
     private readonly string _keyFile = Path.Combine(Path.GetTempPath(), $"campus-virtual-{Guid.NewGuid():N}.keys");
 
-    public CampusVirtualApp(PostgresAppFactory factory, bool withKey = true, IReadOnlyDictionary<string, string>? settings = null)
+    public CampusVirtualApp(PostgresAppFactory factory, bool withKey = true, IReadOnlyDictionary<string, string>? settings = null,
+        ILoggerProvider? logs = null, DateTimeOffset? clockStart = null, string baseUrl = "https://cv.test")
     {
         File.WriteAllText(_keyFile, $"# test key\n1={Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))}\n");
-        var all = new Dictionary<string, string> { ["CampusVirtual:BaseUrl"] = "https://cv.test" };
+        var all = new Dictionary<string, string> { ["CampusVirtual:BaseUrl"] = baseUrl };
         if (withKey)
         {
             all["CampusVirtual:KeyFile"] = _keyFile;
@@ -32,7 +34,8 @@ public sealed class CampusVirtualApp : IDisposable
             all[key] = value;
         }
 
-        Accounts = new AccountsApp(factory, all, Logs, services => PushTesting.UseHandler(services, Moodle));
+        Logs = logs as CollectingLoggerProvider ?? new CollectingLoggerProvider();
+        Accounts = new AccountsApp(factory, all, logs ?? Logs, services => PushTesting.UseHandler(services, Moodle), clockStart);
         Factory = factory;
     }
 
@@ -42,7 +45,7 @@ public sealed class CampusVirtualApp : IDisposable
 
     public FakeMoodle Moodle { get; } = new();
 
-    public CollectingLoggerProvider Logs { get; } = new();
+    public CollectingLoggerProvider Logs { get; }
 
     public CampusVirtualKeyRing Keys => CampusVirtualKeyRing.Load(_keyFile);
 
@@ -56,19 +59,24 @@ public sealed class CampusVirtualApp : IDisposable
 
     /// <summary>A student signed in with UPT (<c>first.last…@student.upt.ro</c>), and the Campus Virtual account Moodle
     /// has for them (username = the address's local part, as on cv.upt.ro).</summary>
-    public async Task<Student> UptStudent()
+    public async Task<Student> UptStudent(long? moodleUserId = null)
     {
         var username = $"ana.pop{Guid.NewGuid():N}"[..20];
         var tokens = await Accounts.SignInWithUpt(PushTesting.NewOid(), email: $"{username}@student.upt.ro");
         var moodleToken = NewMoodleToken();
-        var moodleUserId = Random.Shared.NextInt64(1000, 99999);
-        Moodle.Tokens[moodleToken] = (moodleUserId, username, "Pop Ana");
-        return new Student(tokens.User.Id, tokens.AccessToken, moodleToken, moodleUserId, username);
+        var userIdOnMoodle = moodleUserId ?? Random.Shared.NextInt64(1000, 99999);
+        if (moodleUserId is not null)
+        {
+            Moodle.Emails[userIdOnMoodle] = null; // a shared Moodle id: matched by username, not by one student's email
+        }
+
+        Moodle.Tokens[moodleToken] = (userIdOnMoodle, username, "Pop Ana");
+        return new Student(tokens.User.Id, tokens.AccessToken, moodleToken, userIdOnMoodle, username);
     }
 
-    public async Task<Student> ConnectedStudent()
+    public async Task<Student> ConnectedStudent(long? moodleUserId = null)
     {
-        var student = await UptStudent();
+        var student = await UptStudent(moodleUserId);
         var response = await Connect(student, Payload(student.MoodleToken));
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
         return student;

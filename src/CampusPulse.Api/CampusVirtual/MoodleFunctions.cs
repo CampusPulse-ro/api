@@ -30,11 +30,40 @@ public static partial class MoodleFunctions
     public const string Assignments = "mod_assign_get_assignments";
     public const string SubmissionStatus = "mod_assign_get_submission_status";
 
-    /// <summary>Only to read the connecting account's own email, so a token is kept only for the linked UPT account
-    /// (exactly, not by its username): <see cref="MoodleClient"/> sends it only as <c>field=id</c> with one value, the
-    /// token's own site user id from <see cref="SiteInfo"/>. Anything else it could look up (another user, by email or
-    /// username) is refused before it goes out.</summary>
+    /// <summary>Only to read the student's own record: the email, so a token is kept only for the linked UPT account
+    /// (exactly, not by its username), and the cohort code (<c>institution</c>, <c>l_ac_ctien_2023</c>), the student's
+    /// study year for the courses list. <see cref="MoodleClient"/> sends it only as <c>field=id</c> with one value, the
+    /// token's own site user id. Anything else it could look up (another user, by email or username) is refused before
+    /// it goes out.</summary>
     public const string OwnUser = "core_user_get_users_by_field";
+
+    /// <summary>The courses the student is enrolled in, with their progress (the courses list).</summary>
+    public const string UsersCourses = "core_enrol_get_users_courses";
+
+    /// <summary>Courses by id: category name (the study year), contacts (the teaching staff), image, summary.</summary>
+    public const string CoursesByField = "core_course_get_courses_by_field";
+
+    /// <summary>A course's sections and activities with their files (the course page, an activity's files).</summary>
+    public const string CourseContents = "core_course_get_contents";
+
+    /// <summary>An activity by its course module id: which course and module it is.</summary>
+    public const string CourseModule = "core_course_get_course_module";
+
+    /// <summary>The course staff's messaging state: can message, contacts only, online, photo.</summary>
+    public const string MemberInfo = "core_message_get_member_info";
+
+    /// <summary>The student's own grades in a course (raw values, ranges, feedback).</summary>
+    public const string GradeItems = "gradereport_user_get_grade_items";
+
+    /// <summary>A course's grade items with their category names (the headings of the grades view).</summary>
+    public const string GradeItemCategories = "core_grades_get_gradeitems";
+
+    /// <summary>A page activity's content (pages are HTML the course page opens in place).</summary>
+    public const string Pages = "mod_page_get_pages_by_courses";
+
+    /// <summary>Not a web service function: a file's bytes from <c>/webservice/pluginfile.php</c>, with the token. Named
+    /// so the usage log and the lists cover it.</summary>
+    public const string FileDownload = "webservice_pluginfile";
 
     /// <summary>Reserves an empty draft area id for an upload or an online text; stores nothing.</summary>
     public const string UnusedDraftItemId = "core_files_get_unused_draft_itemid";
@@ -57,6 +86,15 @@ public static partial class MoodleFunctions
         SubmissionStatus,
         UnusedDraftItemId,
         OwnUser,
+        UsersCourses,
+        CoursesByField,
+        CourseContents,
+        CourseModule,
+        MemberInfo,
+        GradeItems,
+        GradeItemCategories,
+        Pages,
+        FileDownload,
     };
 
     public static readonly IReadOnlySet<string> Write = new HashSet<string>(StringComparer.Ordinal)

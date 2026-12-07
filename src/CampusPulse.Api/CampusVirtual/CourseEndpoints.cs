@@ -1,0 +1,361 @@
+using System.Security.Claims;
+using System.Text.RegularExpressions;
+using CampusPulse.Api.Http;
+using CampusPulse.Api.RateLimiting;
+using CampusPulse.Api.Timetable;
+using CampusPulse.Api.Users;
+using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Infrastructure;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Net.Http.Headers;
+
+namespace CampusPulse.Api.CampusVirtual;
+
+/// <summary>
+/// Courses through the API (CampusPulse-ro/api#86): the courses list, a course's header and staff, its contents, re-tags
+/// and visits, its grades, any activity, search, history, and the file proxy. Errors as the other Campus Virtual endpoints
+/// (<see cref="CampusVirtualEndpoints"/>), plus 410 <c>campus-virtual-no-access</c> for a course Campus Virtual no longer
+/// gives (<c>historyAvailable</c>: CampusPulse kept it).
+/// </summary>
+public static partial class CourseEndpoints
+{
+    public static IEndpointRouteBuilder MapCampusVirtualCourses(this IEndpointRouteBuilder app)
+    {
+        var cv = app.MapGroup("/me/campus-virtual").RequireAuthorization().RequireRateLimiting(RateLimitSetup.CampusVirtualPolicy)
+            .WithTags("CampusVirtual");
+
+        cv.MapGet("/courses", List).WithName("GetCampusVirtualCourses").WithHttpCaching(HttpCacheScope.PerStudent).WithCourseReads();
+        cv.MapGet("/courses/{courseId:long}", Course).WithName("GetCampusVirtualCourse").WithHttpCaching(HttpCacheScope.PerStudent)
+            .WithCourseReads();
+        cv.MapGet("/courses/{courseId:long}/contents", Contents).WithName("GetCampusVirtualCourseContents")
+            .WithHttpCaching(HttpCacheScope.PerStudent).WithCourseReads();
+        cv.MapGet("/courses/{courseId:long}/grades", CourseGrades).WithName("GetCampusVirtualCourseGrades")
+            .WithHttpCaching(HttpCacheScope.PerStudent).WithCourseReads();
+        cv.MapGet("/activities/{cmid:long}", Activity).WithName("GetCampusVirtualActivity").WithHttpCaching(HttpCacheScope.PerStudent)
+            .WithCourseReads();
+
+        cv.MapPut("/courses/{courseId:long}/section-parts", Retag).WithName("SetCampusVirtualSectionParts")
+            .ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable).Produces(StatusCodes.Status401Unauthorized);
+        cv.MapPost("/courses/{courseId:long}/visits", Visit).WithName("RecordCampusVirtualCourseVisit")
+            .ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        cv.MapGet("/search", Search).WithName("SearchCampusVirtual").WithHttpCaching(HttpCacheScope.PerStudent)
+            .ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        cv.MapGet("/history", History).WithName("GetCampusVirtualHistory").WithHttpCaching(HttpCacheScope.PerStudent)
+            .ProducesProblem(StatusCodes.Status404NotFound).Produces(StatusCodes.Status401Unauthorized);
+        cv.MapGet("/history/{courseId:long}", Kept).WithName("GetCampusVirtualKeptCourse").WithHttpCaching(HttpCacheScope.PerStudent)
+            .ProducesProblem(StatusCodes.Status404NotFound).Produces(StatusCodes.Status401Unauthorized);
+        cv.MapDelete("/history/{courseId:long}", ForgetCourse).WithName("DeleteCampusVirtualKeptCourse")
+            .ProducesProblem(StatusCodes.Status404NotFound).Produces(StatusCodes.Status401Unauthorized);
+        cv.MapDelete("/history", ForgetAll).WithName("DeleteCampusVirtualHistory")
+            .ProducesProblem(StatusCodes.Status404NotFound).Produces(StatusCodes.Status401Unauthorized);
+
+        // Files have their own bucket: a viewer reads a PDF or a video in many ranges.
+        app.MapGet("/me/campus-virtual/files/{fileId:guid}", File).RequireAuthorization().RequireRateLimiting(RateLimitSetup.CampusVirtualFilesPolicy)
+            .WithTags("CampusVirtual").WithName("GetCampusVirtualFile")
+            .Produces(StatusCodes.Status200OK, contentType: "application/octet-stream")
+            .Produces(StatusCodes.Status206PartialContent, contentType: "application/octet-stream")
+            .Produces(StatusCodes.Status304NotModified)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblemWith(StatusCodes.Status502BadGateway, OpenApiProblems.CampusVirtualErrorProblem)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .Produces(StatusCodes.Status401Unauthorized);
+        return app;
+    }
+
+    private static RouteHandlerBuilder WithCourseReads(this RouteHandlerBuilder builder) => builder
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblemWith(StatusCodes.Status410Gone, OpenApiProblems.CampusVirtualNoAccessProblem)
+        .ProducesProblemWith(StatusCodes.Status502BadGateway, OpenApiProblems.CampusVirtualErrorProblem)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+        .Produces(StatusCodes.Status401Unauthorized);
+
+    /// <summary>The courses list, grouped as the app shows it: the student's year (this semester, the next, an earlier one),
+    /// other years they are in (nearest first), faculty and administration courses, and past years CampusPulse kept. The
+    /// student's year comes from their profile's cohort code, checked against their courses; within a group, the courses
+    /// of their timetable come first, in the order of their next classes.</summary>
+    internal static async Task<Results<Ok<CampusVirtualCourseList>, ProblemHttpResult>> List(ClaimsPrincipal principal, CampusPulseDbContext db,
+        CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualCourses courses, ILoggerFactory loggers,
+        CancellationToken cancellationToken)
+    {
+        var choices = await StudentTimetableChoices.ForCallerAsync(db, principal, cancellationToken);
+        return await CampusVirtualEndpoints.UseAsync<CampusVirtualCourseList>(principal, db, configuration, connections, loggers,
+            async open => TypedResults.Ok(await courses.ListAsync(open, choices, cancellationToken)), cancellationToken);
+    }
+
+    /// <summary>A course's header and teaching staff, with roles from the student's timetable where one person matches
+    /// unambiguously, and whether each can be messaged.</summary>
+    internal static async Task<Results<Ok<CampusVirtualCourseDetail>, ProblemHttpResult>> Course(long courseId, ClaimsPrincipal principal,
+        CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualCourses courses,
+        ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        var choices = await StudentTimetableChoices.ForCallerAsync(db, principal, cancellationToken);
+        return await CampusVirtualEndpoints.UseAsync<CampusVirtualCourseDetail>(principal, db, configuration, connections, loggers,
+            async open => TypedResults.Ok(await courses.DetailAsync(open, courseId, choices, cancellationToken)), cancellationToken);
+    }
+
+    /// <summary>A course's sections and items, grouped into the course and lab parts where the section names allow it
+    /// (<see cref="CourseContents"/>). Kept by CampusPulse for search, "new since your last visit" and history.</summary>
+    internal static Task<Results<Ok<CampusVirtualContents>, ProblemHttpResult>> Contents(long courseId, ClaimsPrincipal principal,
+        CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualCourses courses,
+        ILoggerFactory loggers, CancellationToken cancellationToken) =>
+        CampusVirtualEndpoints.UseAsync<CampusVirtualContents>(principal, db, configuration, connections, loggers,
+            async open => TypedResults.Ok(await courses.ContentsAsync(open, courseId, cancellationToken)), cancellationToken);
+
+    /// <summary>The student's grades in a course, by category. <c>available: false</c> for a course that shows none.</summary>
+    internal static Task<Results<Ok<CampusVirtualGrades>, ProblemHttpResult>> CourseGrades(long courseId, ClaimsPrincipal principal,
+        CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualCourses courses,
+        ILoggerFactory loggers, CancellationToken cancellationToken) =>
+        CampusVirtualEndpoints.UseAsync<CampusVirtualGrades>(principal, db, configuration, connections, loggers,
+            async open => TypedResults.Ok(await courses.GradesAsync(open, courseId, cancellationToken)), cancellationToken);
+
+    /// <summary>Any activity by its course module id: what every kind has, and what the API can show of its own (a page,
+    /// files, a link, a label). 404 when the student doesn't have it.</summary>
+    internal static Task<Results<Ok<CampusVirtualActivity>, ProblemHttpResult>> Activity(long cmid, ClaimsPrincipal principal,
+        CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualCourses courses,
+        ILoggerFactory loggers, CancellationToken cancellationToken) =>
+        CampusVirtualEndpoints.UseAsync<CampusVirtualActivity>(principal, db, configuration, connections, loggers,
+            async open => TypedResults.Ok(await courses.ActivityAsync(open, cmid, cancellationToken)), cancellationToken);
+
+    /// <summary>Saves the student's re-tags of a course's sections (section id → part; <c>info</c> isn't one: section 0
+    /// always is), replacing the earlier ones; an empty map resets them. Stored on CampusPulse only: nothing goes to Campus
+    /// Virtual. 400 for a section id that isn't a number, or more than 200.</summary>
+    internal static async Task<Results<Ok<CampusVirtualSectionParts>, ProblemHttpResult>> Retag(long courseId, CampusVirtualSectionParts request,
+        ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualCourses courses,
+        CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        if (configuration.Keys is null)
+        {
+            return CampusVirtualProblems.NotConfigured();
+        }
+
+        if (request.Parts.Count > 200 || request.Parts.Any(p => !SectionId().IsMatch(p.Key) || p.Value == CampusVirtualPart.Info))
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Not a re-tag",
+                detail: "Section ids are numbers, parts are course, lab, seminar, project, exam or other, and at most 200.");
+        }
+
+        return TypedResults.Ok(await courses.RetagAsync(userId, courseId, request.Parts, cancellationToken));
+    }
+
+    [GeneratedRegex("^[0-9]{1,18}$")]
+    private static partial Regex SectionId();
+
+    /// <summary>Records that the student left the course page now: from here, items added or changed are "new". Nothing
+    /// goes to Campus Virtual.</summary>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> Visit(long courseId, ClaimsPrincipal principal, CampusPulseDbContext db,
+        CampusVirtualConfiguration configuration, CampusVirtualCourses courses, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        if (configuration.Keys is null)
+        {
+            return CampusVirtualProblems.NotConfigured();
+        }
+
+        await courses.VisitAsync(userId, courseId, cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>Searches the names CampusPulse kept of the student's courses (courses, sections, activities, files) and
+    /// labels' text, in one course with <paramref name="course"/>: every word typed must start a word there, diacritics and
+    /// case ignored ("masurari" finds "Măsurări"). No call to Campus Virtual; a course is searchable once its page was
+    /// opened. 400 without at least two letters.</summary>
+    internal static async Task<Results<Ok<CampusVirtualSearchResults>, ProblemHttpResult>> Search(string q, long? course, ClaimsPrincipal principal,
+        CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualCourses courses, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        if (configuration.Keys is null)
+        {
+            return CampusVirtualProblems.NotConfigured();
+        }
+
+        var query = q.Trim();
+        if (query.Length is < 2 or > 100)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Not a search", detail: "Search with 2 to 100 characters.");
+        }
+
+        return TypedResults.Ok(await courses.SearchAsync(userId, query, course, cancellationToken));
+    }
+
+    /// <summary>The courses CampusPulse kept after Campus Virtual stopped giving access, by academic year.</summary>
+    internal static async Task<Results<Ok<CampusVirtualHistory>, ProblemHttpResult>> History(ClaimsPrincipal principal, CampusPulseDbContext db,
+        CampusVirtualCourses courses, CancellationToken cancellationToken) =>
+        await Caller.IdAsync(db, principal, cancellationToken) is { } userId
+            ? TypedResults.Ok(await courses.HistoryAsync(userId, cancellationToken))
+            : MeEndpoint.NoAccount();
+
+    /// <summary>What CampusPulse kept of a course: its structure and the student's grades, read-only. 404 when it kept
+    /// nothing.</summary>
+    internal static async Task<Results<Ok<CampusVirtualKeptCourseDetail>, ProblemHttpResult>> Kept(long courseId, ClaimsPrincipal principal,
+        CampusPulseDbContext db, CampusVirtualCourses courses, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        return await courses.KeptAsync(userId, courseId, cancellationToken) is { } kept ? TypedResults.Ok(kept) : CampusVirtualProblems.NotFound();
+    }
+
+    /// <summary>Deletes what CampusPulse kept of a course: 204, also when it kept nothing.</summary>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> ForgetCourse(long courseId, ClaimsPrincipal principal, CampusPulseDbContext db,
+        CampusVirtualCourses courses, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        await courses.ForgetAsync(userId, courseId, cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>Deletes everything CampusPulse kept of past courses: 204.</summary>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> ForgetAll(ClaimsPrincipal principal, CampusPulseDbContext db,
+        CampusVirtualCourses courses, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        await courses.ForgetAsync(userId, null, cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// A Campus Virtual file the student's own listings named, streamed from Campus Virtual with their token (never in a
+    /// logged URL): <c>Range</c> and <c>If-None-Match</c> passed through (206, 304), <c>ETag</c>, <c>Last-Modified</c>,
+    /// <c>Content-Range</c> back; <c>?download=true</c> as an attachment. The name comes from Campus Virtual's listing
+    /// (its own header mangles diacritics). 404 for a file id the student wasn't given or that Campus Virtual no longer
+    /// has. Per-student data: <c>private, no-store</c>.
+    /// </summary>
+    internal static async Task<IResult> File(Guid fileId, bool? download, HttpContext http, ClaimsPrincipal principal, CampusPulseDbContext db,
+        CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualFiles files, MoodleClient moodle,
+        ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        if (configuration.Keys is null)
+        {
+            return CampusVirtualProblems.NotConfigured();
+        }
+
+        var file = await files.FindAsync(userId, fileId, cancellationToken);
+        if (file is null)
+        {
+            return CampusVirtualProblems.NotFound();
+        }
+
+        var (connection, status) = await connections.OpenAsync(userId, cancellationToken);
+        if (connection is not { } open)
+        {
+            return status == CampusVirtualConnectionStatus.Reconnect ? CampusVirtualProblems.Reconnect() : CampusVirtualProblems.NotConnected();
+        }
+
+        var range = http.Request.Headers.Range.ToString();
+        var ifNoneMatch = http.Request.Headers.IfNoneMatch.ToString();
+        HttpResponseMessage answer;
+        try
+        {
+            answer = await moodle.GetFileAsync(open.Session, file.Url, RangePattern().IsMatch(range) ? range : null,
+                ifNoneMatch.Length is > 0 and <= 200 ? ifNoneMatch : null, cancellationToken);
+        }
+        catch (MoodleTokenRefusedException)
+        {
+            await connections.RefuseAsync(userId, open.Row.Nonce!, CancellationToken.None);
+            return CampusVirtualProblems.Reconnect();
+        }
+        catch (MoodleUnavailableException)
+        {
+            return CampusVirtualProblems.Unavailable();
+        }
+        catch (MoodleErrorException e) when (e.ErrorCode == "filenotfound")
+        {
+            return CampusVirtualProblems.NotFound();
+        }
+        catch (MoodleErrorException e)
+        {
+            return CampusVirtualProblems.Error(e);
+        }
+
+        return new FileProxyResult(answer, file, download == true);
+    }
+
+    [GeneratedRegex(@"^bytes=\d*-\d*(?:,\s*\d*-\d*){0,9}$")]
+    private static partial Regex RangePattern();
+
+    /// <summary>Copies Campus Virtual's answer to the client: status, the headers that matter, and the body.</summary>
+    private sealed class FileProxyResult(HttpResponseMessage answer, CampusVirtualFile file, bool download) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext http)
+        {
+            using (answer)
+            {
+                var response = http.Response;
+                response.StatusCode = (int)answer.StatusCode;
+                foreach (var header in new[] { HeaderNames.ETag, HeaderNames.AcceptRanges })
+                {
+                    if (answer.Headers.TryGetValues(header, out var values))
+                    {
+                        response.Headers[header] = values.ToArray();
+                    }
+                }
+
+                var content = answer.Content.Headers;
+                if (content.LastModified is { } lastModified)
+                {
+                    response.Headers.LastModified = lastModified.ToString("R");
+                }
+
+                if (content.ContentRange is { } contentRange)
+                {
+                    response.Headers.ContentRange = contentRange.ToString();
+                }
+
+                response.Headers.CacheControl = "private, no-store";
+                if (answer.StatusCode == System.Net.HttpStatusCode.NotModified)
+                {
+                    return;
+                }
+
+                var moodleType = content.ContentType?.MediaType;
+                response.ContentType = moodleType is null or "document/unknown" or "application/octet-stream" ? file.MimeType ?? "application/octet-stream"
+                    : moodleType;
+                if (content.ContentLength is { } length)
+                {
+                    response.ContentLength = length;
+                }
+
+                var disposition = new ContentDispositionHeaderValue(download ? "attachment" : "inline");
+                disposition.SetHttpFileName(System.IO.Path.GetFileName(file.FileName));
+                response.Headers.ContentDisposition = disposition.ToString();
+                await using var body = await answer.Content.ReadAsStreamAsync(http.RequestAborted);
+                await body.CopyToAsync(response.Body, http.RequestAborted);
+            }
+        }
+    }
+}
