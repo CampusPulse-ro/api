@@ -19,7 +19,12 @@ public enum CampusVirtualConnectionStatus
 }
 
 /// <summary>A student's usable connection: the session to call Moodle with, and the stored row it came from.</summary>
-public sealed record OpenConnection(MoodleSession Session, CampusVirtualConnection Row);
+public sealed record OpenConnection(MoodleSession Session, CampusVirtualConnection Row)
+{
+    /// <summary>The same connection used with nobody looking (the poller, the watches): no writes, no reads with a side effect
+    /// (<see cref="MoodleSession.Background"/>).</summary>
+    public OpenConnection InBackground() => this with { Session = Session with { Background = true } };
+}
 
 /// <summary>
 /// The students' stored Campus Virtual tokens (CampusPulse-ro/api#86): encrypted on the way in, decrypted only to call

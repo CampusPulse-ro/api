@@ -116,11 +116,13 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
 
     public async Task<PollChecks> PollAsync(Guid userId, PollChecks checks, CancellationToken cancellationToken)
     {
-        var (open, _) = await connections.OpenAsync(userId, cancellationToken);
-        if (open is null)
+        var (connection, _) = await connections.OpenAsync(userId, cancellationToken);
+        if (connection is null)
         {
             return PollChecks.None;
         }
+
+        var open = connection.InBackground(); // nobody is looking: nothing that records a view, no writes (api#112)
 
         // The student's own requests may make the row at the same moment (NotificationEndpoints.TouchAsync): made here the
         // same way, never inserted through the change tracker.
@@ -393,41 +395,33 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
         return found;
     }
 
-    /// <summary>"N of M handed in" per current course: each assignment's submission status (one call each; hence every few
-    /// hours, and at the next poll after a save through the API).</summary>
+    /// <summary>"N of M handed in" per current course, from the course's activity overview (one read each;
+    /// <see cref="AssignmentOverview"/>): never an assignment's own submission status, which logs "feedback viewed" for the
+    /// student when it shows them feedback (CampusPulse-ro/api#112). A course Moodle refuses, or whose overview is in a
+    /// language the API doesn't know, keeps its last count.</summary>
     private async Task CountsAsync(OpenConnection open, CancellationToken cancellationToken)
     {
-        var current = await CurrentCoursesAsync(open, cancellationToken);
-        if (current.Count == 0)
-        {
-            return;
-        }
-
-        var all = await CampusVirtualEndpoints.ReadAssignmentsAsync(moodle, open, null, cancellationToken);
         var now = time.GetUtcNow();
-        foreach (var (courseId, _) in current)
+        foreach (var (courseId, _) in await CurrentCoursesAsync(open, cancellationToken))
         {
-            var assignments = all.Where(a => a.CourseId == courseId).ToList();
-            int handedIn;
+            (int Total, int HandedIn)? counts;
             try
             {
-                handedIn = 0;
-                foreach (var assignment in assignments)
-                {
-                    var state = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignment.Id, cancellationToken);
-                    if (state.Status == CampusVirtualSubmissionStatus.Submitted)
-                    {
-                        handedIn++;
-                    }
-                }
+                counts = AssignmentOverview.Count(await moodle.ReadAsync(open.Session, MoodleFunctions.CourseOverview,
+                    new MoodleParams().Add("courseid", courseId).Add("modname", "assign"), cancellationToken));
             }
             catch (MoodleErrorException)
             {
-                continue; // an assignment it can't read (hidden meanwhile, access lost): this course keeps its last count
+                continue; // no access any more, or no overview for this course: it keeps its last count
+            }
+
+            if (counts is not { } known)
+            {
+                continue;
             }
 
             var row = await db.CampusVirtualCourses.FirstOrDefaultAsync(c => c.UserId == open.Session.UserId && c.CourseId == courseId, cancellationToken);
-            row?.AssignmentsCounted(assignments.Count, handedIn, now);
+            row?.AssignmentsCounted(known.Total, known.HandedIn, now);
         }
     }
 

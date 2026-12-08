@@ -149,6 +149,8 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
             ]);
             moodle.Submissions[101] = new FakeMoodle.Submission { Status = "submitted", CanEdit = false, CanSubmit = false };
             moodle.Submissions[102] = new FakeMoodle.Submission { Status = "draft" };
+            moodle.Answers[MoodleFunctions.CourseOverview] = fields => AssignmentOverviewTests.Overview(moodle, long.Parse(fields["courseid"],
+                System.Globalization.CultureInfo.InvariantCulture));
         }
 
         public CampusVirtualApp App { get; }
@@ -395,7 +397,26 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         Assert.Equal(PollChecks.Grades | PollChecks.Counts, new CampusVirtualPollerOptions().Due(state, lab.Clock.GetUtcNow()) & (PollChecks.Grades | PollChecks.Counts));
         await lab.Poll(student.Id, PollChecks.Grades | PollChecks.Counts);
         Assert.NotEmpty(app.Moodle.CallsOf("gradereport_user_get_grade_items"));
-        Assert.NotEmpty(app.Moodle.CallsOf("mod_assign_get_submission_status"));
+        Assert.NotEmpty(app.Moodle.CallsOf(MoodleFunctions.CourseOverview));
+        Assert.Empty(app.Moodle.CallsOf("mod_assign_get_submission_status")); // it would log "feedback viewed" (api#112)
+    }
+
+    /// <summary>A whole poll, every check due, the courses kept: nothing it calls records anything on Campus Virtual for
+    /// the student, and nothing is a write (CampusPulse-ro/api#112).</summary>
+    [PostgresFact]
+    public async Task A_poll_never_makes_a_read_with_a_side_effect_or_a_write()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        var before = app.Moodle.Calls.Count;
+
+        Assert.Equal(PollChecks.All, await lab.Poll(student.Id));
+        var polled = app.Moodle.Calls.Skip(before).Select(c => c.Function).ToList();
+        Assert.Contains(MoodleFunctions.CourseOverview, polled);
+        Assert.Contains("gradereport_user_get_grade_items", polled);
+        Assert.DoesNotContain(polled, f => MoodleFunctions.SideEffectReads.ContainsKey(f) || MoodleFunctions.Write.Contains(f));
     }
 
     [PostgresFact]

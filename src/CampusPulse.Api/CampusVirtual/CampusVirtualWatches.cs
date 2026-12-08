@@ -206,7 +206,8 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         foreach (var student in due.GroupBy(w => w.UserId))
         {
             var found = new List<NewNotification>();
-            var (connection, _) = await connections.OpenAsync(student.Key, cancellationToken);
+            var (opened, _) = await connections.OpenAsync(student.Key, cancellationToken);
+            var connection = opened?.InBackground(); // nobody is looking: nothing that records a view, no writes (api#112)
             var reminders = student.Any(w => !w.Asked)
                 && (await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(n => n.UserId == student.Key, cancellationToken))?.Reminders != false;
             foreach (var watch in student)

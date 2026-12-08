@@ -9,8 +9,10 @@ using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.CampusVirtual;
 
-/// <summary>One student's use of Campus Virtual: who (for the usage log) and their token (never logged).</summary>
-public sealed record MoodleSession(Guid UserId, string Token, long? SiteUserId = null)
+/// <summary>One student's use of Campus Virtual: who (for the usage log) and their token (never logged).
+/// <see cref="Background"/>: the poller's or the watches' use, nobody looking: <see cref="MoodleClient"/> then refuses every
+/// write and every read with a side effect (<see cref="MoodleFunctions.SideEffectReads"/>).</summary>
+public sealed record MoodleSession(Guid UserId, string Token, long? SiteUserId = null, bool Background = false)
 {
     public override string ToString() => $"MoodleSession {{ UserId = {UserId} }}"; // never the token
 }
@@ -335,6 +337,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         long length, CancellationToken cancellationToken)
     {
         Allow(MoodleFunctions.DraftUpload, MoodleFunctions.Write, "write");
+        CheckBackground(session, MoodleFunctions.DraftUpload, write: true);
         // The file's name goes as raw UTF-8 in filename="…", as browsers send it: Moodle (PHP) reads only that parameter,
         // and stores the RFC 2047 form .NET writes for any non-ASCII name (=?utf-8?B?…?=) literally (found on the lab).
         using var form = new MultipartContent("form-data")
@@ -406,6 +409,18 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         return null;
     }
 
+    /// <summary>Nobody is looking at a background session (the poller, the watches): it never writes, and never makes a read
+    /// that records something on Campus Virtual for the student (CampusPulse-ro/api#112).</summary>
+    private static void CheckBackground(MoodleSession session, string function, bool write)
+    {
+        if (session.Background && (write || MoodleFunctions.SideEffectReads.ContainsKey(function)))
+        {
+            throw new InvalidOperationException(write
+                ? $"{function} is a write: never from the background."
+                : $"{function} {MoodleFunctions.SideEffectReads[function]}: only from the student's own request, never from the background.");
+        }
+    }
+
     private static void Allow(string function, IReadOnlySet<string> list, string listName)
     {
         // Checked at every call: the lists are the contract with the student, and a function can't be smuggled past them.
@@ -423,6 +438,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
     private async Task<JsonElement> CallAsync(MoodleSession session, string function, MoodleParams? parameters, bool write,
         CancellationToken cancellationToken)
     {
+        CheckBackground(session, function, write);
         // Functions that act as a user take that user's id: only ever the token's own (MoodleFunctions.ActingUser).
         if (MoodleFunctions.ActingUser.TryGetValue(function, out var own)
             && (session.SiteUserId is not { } me || parameters?.Pairs.FirstOrDefault(p => p.Key == own).Value
