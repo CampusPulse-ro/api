@@ -52,6 +52,10 @@ public static class CampusVirtualProblems
         "campus-virtual-questionnaire-unsupported", "Answered on Campus Virtual",
         "This questionnaire has a page CampusPulse can't show (a question type or layout it doesn't know): answer it on Campus Virtual.");
 
+    public static ProblemHttpResult AttendanceUnsupported() => Problems.Of(StatusCodes.Status409Conflict,
+        "campus-virtual-attendance-unsupported", "Opened on Campus Virtual",
+        "This attendance's page isn't one CampusPulse can read (another version of the plugin): open it on Campus Virtual.");
+
     public static ProblemHttpResult InvalidInput(IReadOnlyList<CampusVirtualInputProblem> problems) => Problems.Of(
         StatusCodes.Status400BadRequest, "campus-virtual-invalid-input", "Not accepted by the activity's rules",
         "What was sent breaks the activity's rules (inputProblems), so nothing was written.",

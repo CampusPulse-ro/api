@@ -18,9 +18,10 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <item>answers only as the questionnaire's own field names (<c>response_&lt;type&gt;_&lt;question&gt;[_&lt;choice&gt;]</c>);</item>
 /// <item><c>appversioncode</c> fixed: it picks the plugin's current app templates, which the parser reads.</item>
 /// </list>
-/// Measured on the lab Moodle with UPT's plugin version: the reads log nothing but the web service call (no view, no
-/// completion, no last access); saving a page creates or updates the student's response in progress; submitting completes it
-/// (<c>attempt_submitted</c>, completion, the grade).
+/// Measured on the lab Moodle with UPT's plugin versions: the questionnaire's reads log nothing but the web service call (no
+/// view, no completion, no last access); saving a page creates or updates the student's response in progress; submitting
+/// completes it (<c>attempt_submitted</c>, completion, the grade). Attendance's view is a write (see
+/// <see cref="AttendanceView"/>); its self-marking form is a read.
 /// </summary>
 public static partial class MobileContent
 {
@@ -28,7 +29,12 @@ public static partial class MobileContent
     public const string AppVersionCode = "44000";
 
     public const string Questionnaire = "mod_questionnaire";
+    public const string Attendance = "mod_attendance";
     private const string View = "mobile_view_activity";
+    private const string UserForm = "mobile_user_form";
+
+    /// <summary>The longest session password sent.</summary>
+    public const int MaxPasswordChars = 255;
 
     /// <summary>The longest answer value sent (an essay, as HTML).</summary>
     public const int MaxValueChars = 65_536;
@@ -70,6 +76,35 @@ public static partial class MobileContent
         Build(Questionnaire, View, [("questionnaireid", Id(questionnaireId)), ("surveyid", Id(surveyId)), ("cmid", Id(cmid)),
             ("courseid", Id(courseId)), ("pagenum", Page(page)), ("completed", "0"), ("rid", Rid(rid)), ("submit", "1"), ("action", "submit"),
             ("appversioncode", AppVersionCode), .. fields.Select(f => (f.Key, f.Value))]);
+
+    // --- attendance (mod_attendance) ---
+
+    /// <summary>
+    /// The student's attendance as the official app opens it: the sessions from a few hours ago to a day ahead (each with
+    /// its status, or the way to mark it) and the summary. A <b>write</b>: for a session in progress that the teacher set to
+    /// assign a status on opening (no password), Moodle records it now (measured on the lab: from the caller's address, the
+    /// grade updated, and then the call fails with a coding error because the plugin's event lacks the session).
+    /// </summary>
+    public static MoodleParams AttendanceView(long cmid, long courseId) =>
+        Build(Attendance, View, [("cmid", Id(cmid)), ("courseid", Id(courseId))]);
+
+    /// <summary>A session's self-marking form (read): the statuses the student may choose, whether a password is needed, or
+    /// why it can't be marked.</summary>
+    public static MoodleParams AttendanceForm(long cmid, long courseId, long sessionId) =>
+        Build(Attendance, UserForm, [("cmid", Id(cmid)), ("courseid", Id(courseId)), ("sessid", Id(sessionId)), ("appversioncode", AppVersionCode)]);
+
+    /// <summary>Marks the student in a session with a status of its form (a write), with the session's password when it
+    /// has one. Moodle answers the view again.</summary>
+    public static MoodleParams AttendanceMark(long cmid, long courseId, long sessionId, long statusId, string? password)
+    {
+        List<(string, string)> args = [("cmid", Id(cmid)), ("courseid", Id(courseId)), ("sessid", Id(sessionId)), ("status", Id(statusId))];
+        if (password is not null)
+        {
+            args.Add(("studentpass", password));
+        }
+
+        return Build(Attendance, View, args);
+    }
 
     private static string Id(long id) => id > 0 ? id.ToString(CultureInfo.InvariantCulture) : throw new ArgumentOutOfRangeException(nameof(id));
 
@@ -121,6 +156,11 @@ public static partial class MobileContent
         var (isWrite, allowed) = (component, method) switch
         {
             (Questionnaire, View) => QuestionnaireUse(args),
+            // The view always writes (an automatic status), marking too; never a teacher's statusNN fields or anything else.
+            (Attendance, View) when args.ContainsKey("sessid") => Exactly(args, true,
+                args.ContainsKey("studentpass") ? ["cmid", "courseid", "sessid", "status", "studentpass"] : ["cmid", "courseid", "sessid", "status"]),
+            (Attendance, View) => Exactly(args, true, ["cmid", "courseid"]),
+            (Attendance, UserForm) => Exactly(args, false, ["cmid", "courseid", "sessid", "appversioncode"]),
             _ => throw Refused($"{component} {method} is not a use CampusPulse makes"),
         };
         if (isWrite != write)
@@ -137,7 +177,8 @@ public static partial class MobileContent
 
             var ok = name switch
             {
-                "cmid" or "courseid" or "submissionid" or "questionnaireid" or "surveyid" => PositiveId().IsMatch(value),
+                "cmid" or "courseid" or "submissionid" or "questionnaireid" or "surveyid" or "sessid" or "status" => PositiveId().IsMatch(value),
+                "studentpass" => value.Length is > 0 and <= MaxPasswordChars,
                 "rid" => Number().IsMatch(value),
                 "pagenum" => PositiveId().IsMatch(value) && value.Length <= 4,
                 "appversioncode" => value == AppVersionCode,
@@ -177,9 +218,9 @@ public static partial class MobileContent
         };
     }
 
-    /// <summary>A read takes exactly its arguments.</summary>
+    /// <summary>A use that takes exactly its arguments (the reads, and attendance's writes).</summary>
     private static (bool, HashSet<string>) Exactly(IReadOnlyDictionary<string, string> args, bool write, HashSet<string> names) =>
-        args.Keys.All(names.Contains) && names.All(args.ContainsKey) ? (write, names) : throw Refused("a read takes exactly its own arguments");
+        args.Keys.All(names.Contains) && names.All(args.ContainsKey) ? (write, names) : throw Refused("this use takes exactly its own arguments");
 
     /// <summary>A write takes all of its arguments, and answer fields besides.</summary>
     private static (bool, HashSet<string>) Required(IReadOnlyDictionary<string, string> args, bool write, HashSet<string> names) =>

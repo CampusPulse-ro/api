@@ -896,6 +896,31 @@ What is checked before a write and how it goes:
   Moodle also lists among the submitted ones). The reads log nothing on Campus Virtual but the web service call itself (no
   view, no completion); submitting logs `attempt_submitted` and completes the activity, as on the website.
 
+**Attendance** (`CampusVirtualAttendance`, #103). The plugin's web service functions aren't in the mobile service, so like
+the official app the API uses its mobile screens (`AttendanceViews.cs`), which set what can be done (measured on the lab
+with UPT's plugin version):
+
+| Method + path | Answer |
+|---|---|
+| `GET /me/campus-virtual/attendance/{cmid}` | name, the student's attendance `grade` (the gradebook's numbers; null when the course doesn't grade it or shows no grades), `cvUrl`. **Nothing on Campus Virtual is opened** (see below) |
+| `POST …/attendance/{cmid}/sessions` | `{ "confirm": true }`: opens the attendance as the official app does. `sessions` from a few hours ago to a day ahead (Moodle's window, 6 h back and 24 h ahead by default): `time` (Moodle's text) and `startsAt`/`endsAt` when it can be read, `group`, the student's `status`, and for a session they may mark now its `id` and `marking` (`statuses` to choose from, `passwordRequired`, `someHiddenByTime`, `notices`). `summary`: sessions taken, the points and percentage they earned, all sessions and their percentage, the most points and percentage still possible. `notices` (`passwordWrong`, `statusUnavailable`, `noStatus`, `sharedAddress`, `network`, `closed`, `unexplained`). `recordedWhileOpening`: opening made Campus Virtual record a status on its own (below) |
+| `POST …/attendance/{cmid}/sessions/{sessionId}` | `{ "statusId": 9, "password": "…", "confirm": true }`: marks the student in that session, when a fresh open offers it (else **409** `campus-virtual-not-allowed`) with one of its form's statuses (**400** `option`) and its password when it asks for one (**400** `password`; ignored when it doesn't). Moodle's answer must show the session marked, else **422** `campus-virtual-write-refused` (a wrong password: the plugin often loses the reason, so it says so). Answers the attendance as Moodle shows it after |
+
+What the plugin's mobile screens set:
+- **Opening the attendance is a write.** For a session in progress that the teacher set to assign a status on opening (no
+  password), Moodle records it as soon as the view is read, updates the grade, and then fails the call (the plugin's event
+  lacks the session id). So the API opens it only on the student's request with `confirm`, reads it again after that
+  failure, and says so (`recordedWhileOpening`). `GET` never opens it.
+- **No history**: only the sessions in Moodle's window, without their descriptions, and an id only for a session that can
+  be marked now. The summary is the plugin's own (its "points of all sessions" row repeats the percentage: left out).
+- **Marks come from CampusPulse's server's address.** Moodle records the caller's address with each mark (`ipaddress`): for
+  marks through the API, the server's, for every student. A session limited to the campus network can't be marked from
+  here, and one that refuses a second student from the same address takes only the first CampusPulse student's mark;
+  Moodle refuses both itself (the session shows no way to mark, or the mark isn't recorded). The plugin's template loses
+  the name of those two messages (it keys them by number): `unexplained`.
+- **Calls**: the activity two (the course module, the grade report); opening one or two, plus one per session to mark (its
+  form); a mark three or four.
+
 **Messages and people** (`CampusVirtualChat`; Campus Virtual's own messaging, UX spec 08). The shapes name no Moodle
 concept (`ChatConversation`, `ChatMessage`, `ChatPerson`, text ids, `channel: campusVirtual`), so a CampusPulse chat can sit
 beside it later as a channel of its own, never mixed in one thread.
@@ -1090,7 +1115,8 @@ only one submission comment at a time, `core_comment_delete_comments`, `core_mes
 data and a question's own fields (never `:flagged`, never `forcenew`), `mod_quiz_view_attempt` only to move a sequential
 attempt one page forward, and `core_question_update_flag`). `tool_mobile_get_content` is on both lists and goes out only
 as one of `MobileContent`'s pinned uses (an exact component and method, its arguments by name and shape, never a `userid`):
-a questionnaire's start page, a page, a submitted response (reads); saving a page, submitting (writes). Never
+a questionnaire's start page, a page, a submitted response, an attendance session's self-marking form (reads); saving a
+questionnaire page, submitting it, opening the attendance (it can record a status), marking a session (writes). Never
 `tool_mobile_call_external_functions` (it would call anything), `tool_mobile_get_autologin_key`, anything that changes
 the account, or any `*_view_*` function but `mod_quiz_view_attempt` (they record views and completion): those are refused
 even if added to a list. The office-file converter comes in a later PR.

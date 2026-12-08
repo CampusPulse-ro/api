@@ -1395,6 +1395,374 @@
         "restrict": [],
         "disabled": false
       }
+    },
+    {
+      "label": "attendance: view, a session that marks on opening",
+      "as": "student-api2",
+      "note": "Moodle records Present for the auto-assign session (from the server's address, the grade updated), then fails: the event lacks its session id",
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_view_activity",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 206
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          }
+        ]
+      },
+      "response": {
+        "exception": "core\\exception\\coding_exception",
+        "errorcode": "codingerror",
+        "message": "S-a detectat o eroare de codare, trebuie revizuită de un programator: The event mod_attendance\\event\\attendance_taken must specify sessionid."
+      }
+    },
+    {
+      "label": "attendance: view",
+      "as": "student-api2",
+      "note": "after it: Lab 4 present, Lab 5 (password) to mark, Lab 6 (campus network only) neither; the subnet message's key is lost (an associative array in the template)",
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_view_activity",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 206
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          }
+        ]
+      },
+      "response": {
+        "templates": [
+          {
+            "id": "main",
+            "html": "<div class=\"attendance_mobile_view_page\">\n    <core-course-module-info [module]=\"module\" description=\"&lt;p&gt;Mark yourself in the lab.&lt;/p&gt;\" component=\"mod_attendance\" componentId=\"206\"\n        [courseId]=\"courseId\">\n    </core-course-module-info>\n    <span class=\"messages\">\n        <ion-item class=\"ion-text-wrap\">\n            <ion-label>{{ 'plugin.mod_attendance.' | translate }}</ion-label>\n        </ion-item>\n    </span>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3>Present</h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3></h3>\n            <ion-button core-site-plugins-new-content component=\"mod_attendance\" method=\"mobile_user_form\" [args]=\"{cmid: 206, courseid: 3, sessid: 6, timestamp: 1796742686}\" [preSets]=\"{getFromCache: 0, saveToCache: 0}\" refreshOnSuccess=\"true\" samePage=\"true\">\n                {{ 'plugin.mod_attendance.submitattendance' | translate }}\n            </ion-button>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3></h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n    <ion-label>\n    <ion-grid>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                2\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointssessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                3 / 4\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentagesessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                75,0%\n            </ion-col>\n        </ion-row>\n\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionstotal' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                4\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointsallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                75,0%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentageallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                37,5%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepoints' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                7 / 8\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepercentage' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                87,5%\n            </ion-col>\n        </ion-row>\n\n    </ion-grid>\n    </ion-label>\n    </ion-item>\n</div>"
+          }
+        ],
+        "javascript": "",
+        "otherdata": [],
+        "files": [],
+        "restrict": [],
+        "disabled": false
+      }
+    },
+    {
+      "label": "attendance: form, password",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_user_form",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 206
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          },
+          {
+            "name": "sessid",
+            "value": 6
+          },
+          {
+            "name": "appversioncode",
+            "value": 44000
+          }
+        ]
+      },
+      "response": {
+        "templates": [
+          {
+            "id": "main",
+            "html": "<div class=\"attendance_mobile_user_form\">\n    <ion-card>\n        <ion-item class=\"ion-text-wrap\">\n            <ion-label>\n                <core-format-text text=\"&lt;p&gt;Mark yourself in the lab.&lt;/p&gt;\" component=\"mod_attendance\" componentId=\"206\" collapsible-item />\n            </ion-label>\n        </ion-item>\n    </ion-card>\n    <ion-item>\n        <ion-label>{{ 'plugin.mod_attendance.enterpassword' | translate }}:</ion-label>\n        <ion-input type=\"text\" name=\"studentpass\" [(ngModel)]=\"studentpass\"></ion-input>\n    </ion-item>\n    <ion-radio-group [(ngModel)]=\"status\" name=\"status\">\n        <ion-item class=\"ion-text-wrap\">\n            <ion-radio value=\"9\">Present</ion-radio>\n        </ion-item>\n        <ion-item class=\"ion-text-wrap\">\n            <ion-radio value=\"11\">Late</ion-radio>\n        </ion-item>\n        <ion-item class=\"ion-text-wrap\">\n            <ion-radio value=\"12\">Excused</ion-radio>\n        </ion-item>\n        <ion-item class=\"ion-text-wrap\">\n            <ion-radio value=\"10\">Absent</ion-radio>\n        </ion-item>\n    </ion-radio-group>\n    <ion-button class=\"ion-margin\" expand=\"block\" core-site-plugins-new-content component=\"mod_attendance\" method=\"mobile_view_activity\" [args]=\"{cmid: 206, courseid: 3, sessid: 6, status: status, studentpass: studentpass}\">\n        {{ 'plugin.mod_attendance.submitattendance' | translate }}\n    </ion-button>\n</div>"
+          }
+        ],
+        "javascript": "",
+        "otherdata": [],
+        "files": [],
+        "restrict": [],
+        "disabled": false
+      }
+    },
+    {
+      "label": "attendance: form, campus network only",
+      "as": "student-api2",
+      "note": "Lab 6: the subnet message, no statuses",
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_user_form",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 206
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          },
+          {
+            "name": "sessid",
+            "value": 7
+          },
+          {
+            "name": "appversioncode",
+            "value": 44000
+          }
+        ]
+      },
+      "response": {
+        "templates": [
+          {
+            "id": "main",
+            "html": "<div class=\"attendance_mobile_user_form\">\n    <ion-card>\n        <ion-item class=\"ion-text-wrap\">\n            <ion-label>\n                <core-format-text text=\"&lt;p&gt;Mark yourself in the lab.&lt;/p&gt;\" component=\"mod_attendance\" componentId=\"206\" collapsible-item />\n            </ion-label>\n        </ion-item>\n    </ion-card>\n            <span class=\"messages\">\n                <ion-item class=\"ion-text-wrap\">\n                    <ion-label>{{ 'plugin.mod_attendance.' | translate }}</ion-label>\n                </ion-item>\n            </span>\n</div>"
+          }
+        ],
+        "javascript": "",
+        "otherdata": [],
+        "files": [],
+        "restrict": [],
+        "disabled": false
+      }
+    },
+    {
+      "label": "attendance: mark, wrong password",
+      "as": "student-api2",
+      "note": "nothing recorded; Lab 5 still to mark; the message's key lost with the subnet one",
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_view_activity",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 206
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          },
+          {
+            "name": "sessid",
+            "value": 6
+          },
+          {
+            "name": "status",
+            "value": 9
+          },
+          {
+            "name": "studentpass",
+            "value": "nope"
+          }
+        ]
+      },
+      "response": {
+        "templates": [
+          {
+            "id": "main",
+            "html": "<div class=\"attendance_mobile_view_page\">\n    <core-course-module-info [module]=\"module\" description=\"&lt;p&gt;Mark yourself in the lab.&lt;/p&gt;\" component=\"mod_attendance\" componentId=\"206\"\n        [courseId]=\"courseId\">\n    </core-course-module-info>\n    <span class=\"messages\">\n        <ion-item class=\"ion-text-wrap\">\n            <ion-label>{{ 'plugin.mod_attendance.' | translate }}</ion-label>\n        </ion-item>\n    </span>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3>Present</h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3></h3>\n            <ion-button core-site-plugins-new-content component=\"mod_attendance\" method=\"mobile_user_form\" [args]=\"{cmid: 206, courseid: 3, sessid: 6, timestamp: 1796742696}\" [preSets]=\"{getFromCache: 0, saveToCache: 0}\" refreshOnSuccess=\"true\" samePage=\"true\">\n                {{ 'plugin.mod_attendance.submitattendance' | translate }}\n            </ion-button>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3></h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n    <ion-label>\n    <ion-grid>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                2\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointssessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                3 / 4\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentagesessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                75,0%\n            </ion-col>\n        </ion-row>\n\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionstotal' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                4\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointsallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                75,0%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentageallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                37,5%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepoints' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                7 / 8\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepercentage' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                87,5%\n            </ion-col>\n        </ion-row>\n\n    </ion-grid>\n    </ion-label>\n    </ion-item>\n</div>"
+          }
+        ],
+        "javascript": "",
+        "otherdata": [],
+        "files": [],
+        "restrict": [],
+        "disabled": false
+      }
+    },
+    {
+      "label": "attendance: mark",
+      "as": "student-api2",
+      "note": "Lab 5 recorded Present",
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_view_activity",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 206
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          },
+          {
+            "name": "sessid",
+            "value": 6
+          },
+          {
+            "name": "status",
+            "value": 9
+          },
+          {
+            "name": "studentpass",
+            "value": "lab-pass"
+          }
+        ]
+      },
+      "response": {
+        "templates": [
+          {
+            "id": "main",
+            "html": "<div class=\"attendance_mobile_view_page\">\n    <core-course-module-info [module]=\"module\" description=\"&lt;p&gt;Mark yourself in the lab.&lt;/p&gt;\" component=\"mod_attendance\" componentId=\"206\"\n        [courseId]=\"courseId\">\n    </core-course-module-info>\n    <span class=\"messages\">\n        <ion-item class=\"ion-text-wrap\">\n            <ion-label>{{ 'plugin.mod_attendance.' | translate }}</ion-label>\n        </ion-item>\n    </span>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3>Present</h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3>Present</h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3></h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n    <ion-label>\n    <ion-grid>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                3\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointssessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                5 / 6\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentagesessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                83,3%\n            </ion-col>\n        </ion-row>\n\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionstotal' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                4\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointsallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                83,3%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentageallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                62,5%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepoints' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                7 / 8\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepercentage' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                87,5%\n            </ion-col>\n        </ion-row>\n\n    </ion-grid>\n    </ion-label>\n    </ion-item>\n</div>"
+          }
+        ],
+        "javascript": "",
+        "otherdata": [],
+        "files": [],
+        "restrict": [],
+        "disabled": false
+      }
+    },
+    {
+      "label": "attendance: view, marked",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_view_activity",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 206
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          }
+        ]
+      },
+      "response": {
+        "templates": [
+          {
+            "id": "main",
+            "html": "<div class=\"attendance_mobile_view_page\">\n    <core-course-module-info [module]=\"module\" description=\"&lt;p&gt;Mark yourself in the lab.&lt;/p&gt;\" component=\"mod_attendance\" componentId=\"206\"\n        [courseId]=\"courseId\">\n    </core-course-module-info>\n    <span class=\"messages\">\n        <ion-item class=\"ion-text-wrap\">\n            <ion-label>{{ 'plugin.mod_attendance.' | translate }}</ion-label>\n        </ion-item>\n    </span>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3>Present</h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3>Present</h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3></h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n    <ion-label>\n    <ion-grid>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                3\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointssessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                5 / 6\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentagesessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                83,3%\n            </ion-col>\n        </ion-row>\n\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionstotal' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                4\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointsallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                83,3%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentageallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                62,5%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepoints' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                7 / 8\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepercentage' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                87,5%\n            </ion-col>\n        </ion-row>\n\n    </ion-grid>\n    </ion-label>\n    </ion-item>\n</div>"
+          }
+        ],
+        "javascript": "",
+        "otherdata": [],
+        "files": [],
+        "restrict": [],
+        "disabled": false
+      }
+    },
+    {
+      "label": "attendance plain: view",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_view_activity",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 161
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          }
+        ]
+      },
+      "response": {
+        "templates": [
+          {
+            "id": "main",
+            "html": "<div class=\"attendance_mobile_view_page\">\n    <core-course-module-info [module]=\"module\" description=\"&lt;p&gt;Sessions for the lab slots.&lt;/p&gt;\" component=\"mod_attendance\" componentId=\"161\"\n        [courseId]=\"courseId\">\n    </core-course-module-info>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3></h3>\n            <ion-button core-site-plugins-new-content component=\"mod_attendance\" method=\"mobile_user_form\" [args]=\"{cmid: 161, courseid: 3, sessid: 2, timestamp: 1796742711}\" [preSets]=\"{getFromCache: 0, saveToCache: 0}\" refreshOnSuccess=\"true\" samePage=\"true\">\n                {{ 'plugin.mod_attendance.submitattendance' | translate }}\n            </ion-button>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n    <ion-label>\n    <ion-grid>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                0\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointssessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                0 / 0\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentagesessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                0,0%\n            </ion-col>\n        </ion-row>\n\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionstotal' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                3\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointsallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                0,0%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentageallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                0,0%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepoints' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                6 / 6\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepercentage' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                100,0%\n            </ion-col>\n        </ion-row>\n\n    </ion-grid>\n    </ion-label>\n    </ion-item>\n</div>"
+          }
+        ],
+        "javascript": "",
+        "otherdata": [],
+        "files": [],
+        "restrict": [],
+        "disabled": false
+      }
+    },
+    {
+      "label": "attendance plain: form",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_user_form",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 161
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          },
+          {
+            "name": "sessid",
+            "value": 2
+          },
+          {
+            "name": "appversioncode",
+            "value": 44000
+          }
+        ]
+      },
+      "response": {
+        "templates": [
+          {
+            "id": "main",
+            "html": "<div class=\"attendance_mobile_user_form\">\n    <ion-card>\n        <ion-item class=\"ion-text-wrap\">\n            <ion-label>\n                <core-format-text text=\"&lt;p&gt;Sessions for the lab slots.&lt;/p&gt;\" component=\"mod_attendance\" componentId=\"161\" collapsible-item />\n            </ion-label>\n        </ion-item>\n    </ion-card>\n    <ion-radio-group [(ngModel)]=\"status\" name=\"status\">\n        <ion-item class=\"ion-text-wrap\">\n            <ion-radio value=\"5\">Present</ion-radio>\n        </ion-item>\n        <ion-item class=\"ion-text-wrap\">\n            <ion-radio value=\"7\">Late</ion-radio>\n        </ion-item>\n        <ion-item class=\"ion-text-wrap\">\n            <ion-radio value=\"8\">Excused</ion-radio>\n        </ion-item>\n        <ion-item class=\"ion-text-wrap\">\n            <ion-radio value=\"6\">Absent</ion-radio>\n        </ion-item>\n    </ion-radio-group>\n    <ion-button class=\"ion-margin\" expand=\"block\" core-site-plugins-new-content component=\"mod_attendance\" method=\"mobile_view_activity\" [args]=\"{cmid: 161, courseid: 3, sessid: 2, status: status, studentpass: studentpass}\">\n        {{ 'plugin.mod_attendance.submitattendance' | translate }}\n    </ion-button>\n</div>"
+          }
+        ],
+        "javascript": "",
+        "otherdata": [],
+        "files": [],
+        "restrict": [],
+        "disabled": false
+      }
+    },
+    {
+      "label": "attendance plain: mark",
+      "as": "student-api2",
+      "note": "Lab 2 recorded Late; once a session has a status the view shows it and no button (no change from the app)",
+      "request": {
+        "component": "mod_attendance",
+        "method": "mobile_view_activity",
+        "args": [
+          {
+            "name": "cmid",
+            "value": 161
+          },
+          {
+            "name": "courseid",
+            "value": 3
+          },
+          {
+            "name": "sessid",
+            "value": 2
+          },
+          {
+            "name": "status",
+            "value": 7
+          }
+        ]
+      },
+      "response": {
+        "templates": [
+          {
+            "id": "main",
+            "html": "<div class=\"attendance_mobile_view_page\">\n    <core-course-module-info [module]=\"module\" description=\"&lt;p&gt;Sessions for the lab slots.&lt;/p&gt;\" component=\"mod_attendance\" componentId=\"161\"\n        [courseId]=\"courseId\">\n    </core-course-module-info>\n    <ion-item>\n        <ion-label>\n            <h2>Tue 8 Dec 2026 4:34PM - 6:34PM</h2>\n            <h3></h3>\n            <h3>Late</h3>\n        </ion-label>\n    </ion-item>\n    <ion-item>\n    <ion-label>\n    <ion-grid>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                1\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointssessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                1 / 2\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentagesessionscompleted' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                50,0%\n            </ion-col>\n        </ion-row>\n\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.sessionstotal' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                3\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.pointsallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                50,0%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.percentageallsessions' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                16,7%\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepoints' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                5 / 6\n            </ion-col>\n        </ion-row>\n        <ion-row>\n            <ion-col size=\"9\" class=\"text-left ion-text-wrap\">\n                {{ 'plugin.mod_attendance.maxpossiblepercentage' | translate }}\n            </ion-col>\n            <ion-col size=\"2\" class=\"text-left\">\n                83,3%\n            </ion-col>\n        </ion-row>\n\n    </ion-grid>\n    </ion-label>\n    </ion-item>\n</div>"
+          }
+        ],
+        "javascript": "",
+        "otherdata": [],
+        "files": [],
+        "restrict": [],
+        "disabled": false
+      }
     }
   ]
 }

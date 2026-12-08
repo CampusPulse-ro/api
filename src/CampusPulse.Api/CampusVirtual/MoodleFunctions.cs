@@ -284,8 +284,9 @@ public static partial class MoodleFunctions
     /// (CampusPulse-ro/api#103). It runs any plugin method with any arguments and some of them write, so it is on both lists
     /// but goes out only as one of <see cref="CampusVirtual.MobileContent"/>'s pinned uses, each a read or a write by what it
     /// does (<see cref="MoodleClient"/> checks every call): a questionnaire's start page, a page with the response in progress,
-    /// a submitted response (reads); saving a page, submitting (writes, only from the student's request, after a fresh read of
-    /// the page and every answer checked against its question). Never with a <c>userid</c>.</summary>
+    /// a submitted response, an attendance session's self-marking form (reads); saving a questionnaire page, submitting it,
+    /// opening the attendance (a write: Moodle may record an automatic status), marking a session (writes, only from the
+    /// student's request with its confirmation, after a fresh read). Never with a <c>userid</c>, nor a teacher's fields.</summary>
     public const string MobileContent = "tool_mobile_get_content";
 
     /// <summary>Messaging functions that act as a user, and the parameter that names them: <see cref="MoodleClient"/> sends

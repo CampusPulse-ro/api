@@ -102,6 +102,8 @@ public static class ProblemTypes
             + "closed, or limit (as many watches as allowed)."),
         new("conversion-limit", [429], "The student has as many files waiting (reason pending) or of their own kept (kept) as allowed: "
             + "wait Retry-After seconds."),
+        new("campus-virtual-attendance-unsupported", [409], "An attendance page CampusPulse can't read (another plugin version): open it on "
+            + "Campus Virtual."),
         new("campus-virtual-questionnaire-unsupported", [409], "A questionnaire page CampusPulse can't show (a question type or layout it "
             + "doesn't know): open the questionnaire on Campus Virtual."),
         new("campus-virtual-quiz-changed", [409], "These questions (slots) changed since the read the answers were given on (another device "

@@ -12262,6 +12262,452 @@
         ]
       }
     },
+    "/me/campus-virtual/attendance/{cmid}": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualAttendance",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualAttendanceActivity"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/attendance/{cmid}/sessions": {
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "OpenCampusVirtualAttendance",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampusVirtualAttendanceOpen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualAttendanceSessions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/attendance/{cmid}/sessions/{sessionId}": {
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "MarkCampusVirtualAttendance",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampusVirtualAttendanceMark"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualAttendanceSessions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualNotAllowedProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/me/campus-virtual/files/{fileId}/preview": {
       "post": {
         "tags": [
@@ -16408,6 +16854,302 @@
           }
         }
       },
+      "CampusVirtualAttendanceActivity": {
+        "required": [
+          "cmid",
+          "courseId",
+          "name",
+          "grade",
+          "cvUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "cmid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "courseId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "grade": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualGradeValue"
+              }
+            ]
+          },
+          "cvUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "CampusVirtualAttendanceMark": {
+        "required": [
+          "statusId"
+        ],
+        "type": "object",
+        "properties": {
+          "statusId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "password": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confirm": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "CampusVirtualAttendanceMarking": {
+        "required": [
+          "passwordRequired",
+          "statuses",
+          "someHiddenByTime",
+          "notices"
+        ],
+        "type": "object",
+        "properties": {
+          "passwordRequired": {
+            "type": "boolean"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualAttendanceStatus"
+            }
+          },
+          "someHiddenByTime": {
+            "type": "boolean"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualAttendanceNotice"
+            }
+          }
+        }
+      },
+      "CampusVirtualAttendanceNotice": {
+        "enum": [
+          "passwordWrong",
+          "statusUnavailable",
+          "noStatus",
+          "sharedAddress",
+          "network",
+          "closed",
+          "unexplained"
+        ]
+      },
+      "CampusVirtualAttendanceOpen": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "CampusVirtualAttendanceSession": {
+        "required": [
+          "id",
+          "time",
+          "startsAt",
+          "endsAt",
+          "group",
+          "status",
+          "marking"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "time": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "group": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "marking": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualAttendanceMarking"
+              }
+            ]
+          }
+        }
+      },
+      "CampusVirtualAttendanceSessions": {
+        "required": [
+          "cmid",
+          "sessions",
+          "summary",
+          "notices",
+          "recordedWhileOpening"
+        ],
+        "type": "object",
+        "properties": {
+          "cmid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualAttendanceSession"
+            }
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CampusVirtualAttendanceSummary"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualAttendanceNotice"
+            }
+          },
+          "recordedWhileOpening": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CampusVirtualAttendanceStatus": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CampusVirtualAttendanceSummary": {
+        "required": [
+          "takenSessions",
+          "takenPoints",
+          "takenMaxPoints",
+          "takenPercentage",
+          "allSessions",
+          "allPercentage",
+          "maxPossiblePoints",
+          "maxPoints",
+          "maxPossiblePercentage"
+        ],
+        "type": "object",
+        "properties": {
+          "takenSessions": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "takenPoints": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "takenMaxPoints": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "takenPercentage": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "allSessions": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "allPercentage": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "maxPossiblePoints": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "maxPoints": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "maxPossiblePercentage": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "CampusVirtualChoice": {
         "required": [
           "cmid",
@@ -18017,7 +18759,8 @@
               "tooLong",
               "answer",
               "confirm",
-              "required"
+              "required",
+              "password"
             ],
             "type": "string",
             "description": "What is wrong."
@@ -22694,6 +23437,7 @@
           "conversion-unavailable",
           "campus-virtual-watch-refused",
           "conversion-limit",
+          "campus-virtual-attendance-unsupported",
           "campus-virtual-questionnaire-unsupported",
           "campus-virtual-quiz-changed",
           "https://tools.ietf.org/html/rfc9110#section-15.5.1",
@@ -22703,7 +23447,7 @@
           "https://tools.ietf.org/html/rfc9110#section-15.6.5"
         ],
         "type": "string",
-        "description": "A problem's type: the stable value a client switches on (the title and detail are for people). The RFC 9110 links are problems without a type of their own (read the title).\n\n- `invalid-request` (400): The request doesn't match the contract: a body that is missing, isn't JSON or lacks a required field, or a query parameter of the wrong type.\n- `body-too-large` (413): The request body is over the size limit (this API only takes small JSON bodies).\n- `rate-limited` (429): Too many requests from this client (or one test notification a minute): wait Retry-After seconds.\n- `account-gone` (404): The token is valid but its account doesn't exist (deleted, maybe on another device): sign out.\n- `sign-in-unavailable` (503): This server can't issue sessions (no signing key).\n- `refresh-invalid` (401): The refresh token is unknown, expired, revoked or already used: sign out.\n- `microsoft-unavailable` (503): UPT sign-in isn't configured, or Microsoft's keys can't be loaded.\n- `microsoft-token-invalid` (422): The Microsoft token isn't a UPT access token for this app.\n- `upt-previously-linked` (409): The student unlinked this UPT account from an account: offer to reconnect it or make a new one. Carries emailHint.\n- `nothing-to-reconnect` (409): The UPT account is linked, or was never unlinked: sign in with it instead.\n- `account-uses-another-email` (409): An account's email was changed away from this address. Carries emailHint and uptLinked.\n- `invalid-email` (400): Not a plain email address.\n- `invalid-code` (400): The code is wrong, expired or used (the attempt counts). At /me/email/change/verify it is the new address's code, with wrongCodes.\n- `code-burned` (400): The 5th wrong attempt: the code can't be used any more, ask for a new one.\n- `invalid-current-code` (400): At /me/email/change/verify: the current address's code is wrong, expired or used. With wrongCodes.\n- `current-code-burned` (400): At /me/email/change/verify: the current address's code is burned. With wrongCodes.\n- `current-code-required` (400): At /me/email/change/verify: the account has no UPT linked, so currentCode is needed.\n- `too-many-codes` (429): Too many codes for this address: wait Retry-After seconds.\n- `email-unavailable` (503): No email can be sent: no sender, or sending failed (the code was withdrawn).\n- `identity-in-use` (409): That UPT account belongs to another CampusPulse account.\n- `already-linked` (409): The account has another UPT account linked.\n- `last-sign-in-method` (409): The account has no verified email, so UPT can't be unlinked.\n- `email-already-verified` (409): The account has an email: change it with /me/email/change/*.\n- `no-email` (409): The account has no email to change: add one with /me/email/start.\n- `email-unchanged` (409): The address is the account's email already.\n- `email-in-use` (409): Another account signs in with this address.\n- `email-changed` (409): The account's email changed since the codes were sent: start again.\n- `invalid-deadline` (400): A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099).\n- `deadline-limit` (409): The student has the most deadlines allowed.\n- `campus-virtual-not-configured` (503): This server can't keep Campus Virtual connections (no key).\n- `campus-virtual-not-connected` (409): Campus Virtual isn't connected (never, or the student disconnected it or unlinked UPT): offer \"Connect\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-reconnect` (409): Campus Virtual refused the connection's token (it expired; the token is dropped): offer \"Your access expired, connect again\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-token-invalid` (422): PUT /me/campus-virtual: not a token, or one Campus Virtual refuses.\n- `campus-virtual-needs-upt` (409): PUT /me/campus-virtual: the account has no UPT account linked: link it first.\n- `campus-virtual-wrong-account` (409): PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account.\n- `campus-virtual-unavailable` (502): Campus Virtual can't be reached, or didn't answer as Moodle does.\n- `campus-virtual-error` (502): Campus Virtual answered with an error: its code in moodleError, its message in detail.\n- `campus-virtual-not-allowed` (409): A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says why when it is known (not open, closed, submitted or answered, locked).\n- `campus-virtual-choice-full` (409): A choice option filled before the answer arrived (optionId, when one option was asked for): choose another.\n- `campus-virtual-review-unavailable` (409): A quiz attempt's review isn't open now (the quiz's review options; the quiz's attempts say whether and when it opens: reviewAvailable, reviewOpensAt).\n- `campus-virtual-cannot-block-staff` (409): PUT /me/campus-virtual/people/{userId}/block: the person is teaching staff, whom Campus Virtual never blocks (they may message anyone); nothing was sent.\n- `campus-virtual-invalid-input` (400): What was sent breaks the activity's rules (inputProblems), so nothing was written.\n- `campus-virtual-write-refused` (422): Campus Virtual answered the write but didn't make it: its reasons in reasons.\n- `campus-virtual-no-access` (410): Campus Virtual no longer gives this student access to the course (UPT unenrols past years); historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId}).\n- `campus-virtual-link-expired` (403): A file link (GET /campus-virtual/files/{fileId}?exp=&sig=, or …/preview?…) is past its expiry: ask for a new one (POST /me/campus-virtual/files/{fileId}/link, or …/preview/link).\n- `campus-virtual-quiz-not-in-app` (409): The quiz's attempt is taken on Campus Virtual (attemptReason: the secure window, Safe Exam Browser, a question type the app doesn't draw (unsupportedTypes) or a rule it doesn't handle); nothing was sent.\n- `campus-virtual-quiz-not-allowed` (409): A fresh read says Moodle wouldn't take this in the attempt now, so nothing was sent: refusal says why (preventReasons: Moodle's own sentences when an attempt can't start).\n- `campus-virtual-quiz-password-needed` (409): The quiz has a password and none is kept for this attempt: ask the student, then POST /me/campus-virtual/quizzes/{cmid}/attempts with it (it continues the attempt).\n- `campus-virtual-quiz-password-wrong` (422): Moodle didn't accept the quiz password; nothing was started.\n- `conversion-unsupported` (422): The office-file converter doesn't take this file: reason type (not one it converts), tooBig (over 50 MB) or passwordProtected. Offer the download.\n- `conversion-failed` (422): LibreOffice couldn't convert the file (reason load, crash or timeout); tried again once LibreOffice changes. Offer the download.\n- `conversion-unavailable` (503): The converter can't be used right now: reason off (not running), busy (it stayed busy too long), source (Campus Virtual didn't give the file), error (ours) or full (no room for students' own files). Offer the download; asking again later starts afresh.\n- `campus-virtual-watch-refused` (409): POST /me/campus-virtual/watches: nothing to watch: reason open (it is open already), closed, or limit (as many watches as allowed).\n- `conversion-limit` (429): The student has as many files waiting (reason pending) or of their own kept (kept) as allowed: wait Retry-After seconds.\n- `campus-virtual-questionnaire-unsupported` (409): A questionnaire page CampusPulse can't show (a question type or layout it doesn't know): open the questionnaire on Campus Virtual.\n- `campus-virtual-quiz-changed` (409): These questions (slots) changed since the read the answers were given on (another device or Campus Virtual in a browser saved them): read them again; nothing was sent.\n- `https://tools.ietf.org/html/rfc9110#section-15.5.1` (400): A 400 without a type of its own (a study group, subject offer, reminder time, push token or date range that isn't valid; a list of file ids to link that is empty or too long).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.5` (404): A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no such Campus Virtual assignment, activity, file or kept course, questionnaire page or submission; a file link that isn't one this server signed).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.1` (500): An unexpected error (logged with requestId).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.3` (502): The push service couldn't be reached.\n- `https://tools.ietf.org/html/rfc9110#section-15.6.5` (504): The request took too long and was cancelled."
+        "description": "A problem's type: the stable value a client switches on (the title and detail are for people). The RFC 9110 links are problems without a type of their own (read the title).\n\n- `invalid-request` (400): The request doesn't match the contract: a body that is missing, isn't JSON or lacks a required field, or a query parameter of the wrong type.\n- `body-too-large` (413): The request body is over the size limit (this API only takes small JSON bodies).\n- `rate-limited` (429): Too many requests from this client (or one test notification a minute): wait Retry-After seconds.\n- `account-gone` (404): The token is valid but its account doesn't exist (deleted, maybe on another device): sign out.\n- `sign-in-unavailable` (503): This server can't issue sessions (no signing key).\n- `refresh-invalid` (401): The refresh token is unknown, expired, revoked or already used: sign out.\n- `microsoft-unavailable` (503): UPT sign-in isn't configured, or Microsoft's keys can't be loaded.\n- `microsoft-token-invalid` (422): The Microsoft token isn't a UPT access token for this app.\n- `upt-previously-linked` (409): The student unlinked this UPT account from an account: offer to reconnect it or make a new one. Carries emailHint.\n- `nothing-to-reconnect` (409): The UPT account is linked, or was never unlinked: sign in with it instead.\n- `account-uses-another-email` (409): An account's email was changed away from this address. Carries emailHint and uptLinked.\n- `invalid-email` (400): Not a plain email address.\n- `invalid-code` (400): The code is wrong, expired or used (the attempt counts). At /me/email/change/verify it is the new address's code, with wrongCodes.\n- `code-burned` (400): The 5th wrong attempt: the code can't be used any more, ask for a new one.\n- `invalid-current-code` (400): At /me/email/change/verify: the current address's code is wrong, expired or used. With wrongCodes.\n- `current-code-burned` (400): At /me/email/change/verify: the current address's code is burned. With wrongCodes.\n- `current-code-required` (400): At /me/email/change/verify: the account has no UPT linked, so currentCode is needed.\n- `too-many-codes` (429): Too many codes for this address: wait Retry-After seconds.\n- `email-unavailable` (503): No email can be sent: no sender, or sending failed (the code was withdrawn).\n- `identity-in-use` (409): That UPT account belongs to another CampusPulse account.\n- `already-linked` (409): The account has another UPT account linked.\n- `last-sign-in-method` (409): The account has no verified email, so UPT can't be unlinked.\n- `email-already-verified` (409): The account has an email: change it with /me/email/change/*.\n- `no-email` (409): The account has no email to change: add one with /me/email/start.\n- `email-unchanged` (409): The address is the account's email already.\n- `email-in-use` (409): Another account signs in with this address.\n- `email-changed` (409): The account's email changed since the codes were sent: start again.\n- `invalid-deadline` (400): A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099).\n- `deadline-limit` (409): The student has the most deadlines allowed.\n- `campus-virtual-not-configured` (503): This server can't keep Campus Virtual connections (no key).\n- `campus-virtual-not-connected` (409): Campus Virtual isn't connected (never, or the student disconnected it or unlinked UPT): offer \"Connect\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-reconnect` (409): Campus Virtual refused the connection's token (it expired; the token is dropped): offer \"Your access expired, connect again\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-token-invalid` (422): PUT /me/campus-virtual: not a token, or one Campus Virtual refuses.\n- `campus-virtual-needs-upt` (409): PUT /me/campus-virtual: the account has no UPT account linked: link it first.\n- `campus-virtual-wrong-account` (409): PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account.\n- `campus-virtual-unavailable` (502): Campus Virtual can't be reached, or didn't answer as Moodle does.\n- `campus-virtual-error` (502): Campus Virtual answered with an error: its code in moodleError, its message in detail.\n- `campus-virtual-not-allowed` (409): A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says why when it is known (not open, closed, submitted or answered, locked).\n- `campus-virtual-choice-full` (409): A choice option filled before the answer arrived (optionId, when one option was asked for): choose another.\n- `campus-virtual-review-unavailable` (409): A quiz attempt's review isn't open now (the quiz's review options; the quiz's attempts say whether and when it opens: reviewAvailable, reviewOpensAt).\n- `campus-virtual-cannot-block-staff` (409): PUT /me/campus-virtual/people/{userId}/block: the person is teaching staff, whom Campus Virtual never blocks (they may message anyone); nothing was sent.\n- `campus-virtual-invalid-input` (400): What was sent breaks the activity's rules (inputProblems), so nothing was written.\n- `campus-virtual-write-refused` (422): Campus Virtual answered the write but didn't make it: its reasons in reasons.\n- `campus-virtual-no-access` (410): Campus Virtual no longer gives this student access to the course (UPT unenrols past years); historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId}).\n- `campus-virtual-link-expired` (403): A file link (GET /campus-virtual/files/{fileId}?exp=&sig=, or …/preview?…) is past its expiry: ask for a new one (POST /me/campus-virtual/files/{fileId}/link, or …/preview/link).\n- `campus-virtual-quiz-not-in-app` (409): The quiz's attempt is taken on Campus Virtual (attemptReason: the secure window, Safe Exam Browser, a question type the app doesn't draw (unsupportedTypes) or a rule it doesn't handle); nothing was sent.\n- `campus-virtual-quiz-not-allowed` (409): A fresh read says Moodle wouldn't take this in the attempt now, so nothing was sent: refusal says why (preventReasons: Moodle's own sentences when an attempt can't start).\n- `campus-virtual-quiz-password-needed` (409): The quiz has a password and none is kept for this attempt: ask the student, then POST /me/campus-virtual/quizzes/{cmid}/attempts with it (it continues the attempt).\n- `campus-virtual-quiz-password-wrong` (422): Moodle didn't accept the quiz password; nothing was started.\n- `conversion-unsupported` (422): The office-file converter doesn't take this file: reason type (not one it converts), tooBig (over 50 MB) or passwordProtected. Offer the download.\n- `conversion-failed` (422): LibreOffice couldn't convert the file (reason load, crash or timeout); tried again once LibreOffice changes. Offer the download.\n- `conversion-unavailable` (503): The converter can't be used right now: reason off (not running), busy (it stayed busy too long), source (Campus Virtual didn't give the file), error (ours) or full (no room for students' own files). Offer the download; asking again later starts afresh.\n- `campus-virtual-watch-refused` (409): POST /me/campus-virtual/watches: nothing to watch: reason open (it is open already), closed, or limit (as many watches as allowed).\n- `conversion-limit` (429): The student has as many files waiting (reason pending) or of their own kept (kept) as allowed: wait Retry-After seconds.\n- `campus-virtual-attendance-unsupported` (409): An attendance page CampusPulse can't read (another plugin version): open it on Campus Virtual.\n- `campus-virtual-questionnaire-unsupported` (409): A questionnaire page CampusPulse can't show (a question type or layout it doesn't know): open the questionnaire on Campus Virtual.\n- `campus-virtual-quiz-changed` (409): These questions (slots) changed since the read the answers were given on (another device or Campus Virtual in a browser saved them): read them again; nothing was sent.\n- `https://tools.ietf.org/html/rfc9110#section-15.5.1` (400): A 400 without a type of its own (a study group, subject offer, reminder time, push token or date range that isn't valid; a list of file ids to link that is empty or too long).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.5` (404): A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no such Campus Virtual assignment, activity, file or kept course, questionnaire page or submission; a file link that isn't one this server signed).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.1` (500): An unexpected error (logged with requestId).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.3` (502): The push service couldn't be reached.\n- `https://tools.ietf.org/html/rfc9110#section-15.6.5` (504): The request took too long and was cancelled."
       },
       "ProgrammeResponse": {
         "required": [
