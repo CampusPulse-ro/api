@@ -65,12 +65,14 @@ public sealed record CampusVirtualQuizAttempt(long Id, int Number, CampusVirtual
 /// <see cref="Reason"/> and the <see cref="UnsupportedTypes"/>), whether the student may start one now (else Moodle's own
 /// <see cref="PreventReasons"/>, in the student's language), the attempts, the best grade and the teacher's feedback for it.
 /// <see cref="AccessRules"/>: Moodle's own sentences for the rules ("Time limit: 10 min"). <see cref="CvUrl"/>: the quiz's
-/// page on Campus Virtual (where a secure-window attempt is taken).
+/// page on Campus Virtual (where a secure-window attempt is taken). <see cref="Watched"/>: the student asked to be told when
+/// it opens (a <c>quizOpens</c> watch, api#101).
 /// </summary>
 public sealed record CampusVirtualQuiz(long Cmid, long Id, long CourseId, string Name, string IntroHtml, DateTimeOffset? OpensAt,
     DateTimeOffset? ClosesAt, CampusVirtualQuizState State, double? MaxGrade, CampusVirtualQuizRules Rules, CampusVirtualQuizAttemptMode AttemptMode,
     CampusVirtualQuizAttemptReason? Reason, IReadOnlyList<string> UnsupportedTypes, bool CanStart, IReadOnlyList<string> PreventReasons,
-    IReadOnlyList<string> AccessRules, IReadOnlyList<CampusVirtualQuizAttempt> Attempts, double? BestGrade, string? OverallFeedbackHtml, string CvUrl);
+    IReadOnlyList<string> AccessRules, IReadOnlyList<CampusVirtualQuizAttempt> Attempts, double? BestGrade, string? OverallFeedbackHtml, string CvUrl,
+    bool Watched = false);
 
 /// <summary>A question's state after the attempt, from Moodle's own (<c>gradedright</c>, <c>needsgrading</c>…);
 /// <see cref="Info"/> for a description, which has none.</summary>
@@ -324,16 +326,14 @@ public static class QuizReviewHtml
                     {
                         var input = r.QuerySelector("input[type=radio], input[type=checkbox]")!;
                         var label = r.QuerySelector("[data-region=answer-label]") ?? r.QuerySelector("label");
-                        var number = label?.QuerySelector(".answernumber");
-                        var labelText = number?.TextContent ?? "";
-                        number?.Remove();
+                        var labelText = QuizQuestionHtml.AnswerNumber(label);
                         foreach (var specific in r.QuerySelectorAll(".specificfeedback"))
                         {
                             specific.Remove();
                         }
 
                         var content = label?.QuerySelector(".flex-fill") ?? label;
-                        return new CampusVirtualQuizChoice(labelText.Trim(), clean(content?.InnerHtml ?? ""), input.HasAttribute("checked"), CorrectOf(r));
+                        return new CampusVirtualQuizChoice(labelText, clean(content?.InnerHtml ?? ""), input.HasAttribute("checked"), CorrectOf(r));
                     }).ToList();
                     return new CampusVirtualQuizResponse(several ? CampusVirtualQuizResponseKind.SeveralChoices : CampusVirtualQuizResponseKind.OneChoice,
                         Choices: choices);

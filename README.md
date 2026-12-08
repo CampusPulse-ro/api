@@ -767,10 +767,10 @@ own). Nothing else reads a discussion's posts.
 
 | Endpoint | Answers |
 |---|---|
-| `GET /me/campus-virtual/choices/{cmid}` | `kind` (`choice`, `group`), window and `state` (`open`, `notOpen`, `closed`), `allowMultiple` and `allowUpdate` (null for a group choice: the plugin doesn't give them), options (`capacity`, `taken`, `full`, `chosen`, the group, the **`slot`** its name gives: weekday and time, English or Romanian, and **`clashes`**: the student's classes of other courses at that time in the next two weeks of their timetable), `canAnswer`, `canRemove` and `reason` |
+| `GET /me/campus-virtual/choices/{cmid}` | `kind` (`choice`, `group`), window and `state` (`open`, `notOpen`, `closed`), `allowMultiple` and `allowUpdate` (null for a group choice: the plugin doesn't give them), options (`capacity`, `taken`, `full`, `chosen`, the group, the **`slot`** its name gives: weekday and time, English or Romanian, and **`clashes`**: the student's classes of other courses at that time in the next two weeks of their timetable), `canAnswer`, `canRemove` and `reason`; `watched`: the student asked to be told when it opens ([watches](#watches)) |
 | `PUT /me/campus-virtual/choices/{cmid}/answer` | `{ optionIds }`: answers (a group choice: joins that course group), checked against a fresh read: open, the choice's options, not full, one unless multiple answers are allowed (always one for a group choice), changeable. **409** `campus-virtual-choice-full` (`optionId`) when the place went first, **409** `campus-virtual-not-allowed` (`reason`), **400** (`empty`, `tooMany`, `option`). Answers the choice |
 | `DELETE …/choices/{cmid}/answer` | withdraws the answer (leaves the group) while open and changeable |
-| `GET /me/campus-virtual/signups?course=` | the open and upcoming choices and group choices of the student's current courses, open ones first (soonest closing), with the student's answer |
+| `GET /me/campus-virtual/signups?course=` | the open and upcoming choices and group choices of the student's current courses, open ones first (soonest closing), with the student's answer; each with `watched` (a `signupOpens` watch of the student's) |
 
 <a id="watches"></a>**Watches: "Remind me" when it opens** (`CampusVirtualWatches`, #99; UX spec 09 §9.1, 06 §6.2): a sign-up
 (a choice or group choice, the lab slots) or a quiz that hasn't opened yet.
@@ -785,6 +785,11 @@ What the student is told (the inbox and a push, kinds below; `target` opens the 
 - **quizOpens**, 10 minutes before (when the watch was made before that): "`<quiz>` opens in 10 min, at 10:00"; and at
   the opening: "`<quiz>` is open, closes 10:15". Title: the course.
 - **signupOpens**, at the opening: "`<name>`: open now. 4 places" (the free places, when every option has a limit).
+- **A quiz the student didn't watch** (#101): every 6 hours the poller looks at the quizzes of the student's current
+  courses (one call) and follows those that open within a week on its own; 10 minutes before one opens it puts
+  "`<quiz>` opens in 10 min, at 10:00" (`quizOpens`) in the inbox, **never pushed**, and nothing more. These are no
+  watches of the student's: not in `GET /watches`, not `watched`; watching one makes it theirs (told as above, pushed).
+  With `reminders` off none are followed or told.
 
 The poller reads a watch only when it is due: 10 minutes before a quiz opens, at the opening, and every 6 hours before
 that in case the teacher moved it, never twice within a minute; at most 20 a tick (`MaxWatchesPerTick`), so within 15 s
@@ -809,7 +814,7 @@ view is logged and no completion changes; the attempt itself is below):
 
 | Endpoint | Answers |
 |---|---|
-| `GET /me/campus-virtual/quizzes/{cmid}` | name, intro, `opensAt`/`closesAt`, `state` (`notOpen`, `open`, `closed`), `maxGrade`; `rules` as codes (`timeLimitSeconds`, `attemptsAllowed` (0 = unlimited), `password`, `secureWindow`, `safeExamBrowser`, `sequential`, `questionsPerPage`, `overdue` (`autoSubmit`, `gracePeriod` + `graceSeconds`, `autoAbandon`), `behaviour`; null where Moodle hides the setting, as it does while a quiz is closed: nothing is guessed); **`attemptMode`** `inApp` or `campusVirtual` with `reason`: `secureWindow`, `safeExamBrowser`, `unsupportedTypes` (+ `unsupportedTypes`: the types the app won't draw, today the two drag-onto-an-image ones) or `notInAppYet` (an access rule the app doesn't handle, such as an IP address restriction, which Moodle would check against the API's address; or certainty-based marking); `canStart` and Moodle's `preventReasons` and `accessRules` (its own sentences, in the student's language); `attempts` (number, state `inProgress`/`overdue`/`finished`/`abandoned`, times, `grade` when Moodle shows it, **`reviewAvailable`** now (null: unknown, the quiz's review settings are hidden) and `reviewOpensAt`); `bestGrade` and the teacher's `overallFeedbackHtml` for it; `cvUrl`, the quiz's page on Campus Virtual, where a secure-window attempt is taken |
+| `GET /me/campus-virtual/quizzes/{cmid}` | name, intro, `opensAt`/`closesAt`, `state` (`notOpen`, `open`, `closed`), `maxGrade`; `rules` as codes (`timeLimitSeconds`, `attemptsAllowed` (0 = unlimited), `password`, `secureWindow`, `safeExamBrowser`, `sequential`, `questionsPerPage`, `overdue` (`autoSubmit`, `gracePeriod` + `graceSeconds`, `autoAbandon`), `behaviour`; null where Moodle hides the setting, as it does while a quiz is closed: nothing is guessed); **`attemptMode`** `inApp` or `campusVirtual` with `reason`: `secureWindow`, `safeExamBrowser`, `unsupportedTypes` (+ `unsupportedTypes`: the types the app won't draw, today the two drag-onto-an-image ones) or `notInAppYet` (an access rule the app doesn't handle, such as an IP address restriction, which Moodle would check against the API's address; or certainty-based marking); `canStart` and Moodle's `preventReasons` and `accessRules` (its own sentences, in the student's language); `attempts` (number, state `inProgress`/`overdue`/`finished`/`abandoned`, times, `grade` when Moodle shows it, **`reviewAvailable`** now (null: unknown, the quiz's review settings are hidden) and `reviewOpensAt`); `bestGrade` and the teacher's `overallFeedbackHtml` for it; `cvUrl`, the quiz's page on Campus Virtual, where a secure-window attempt is taken; `watched`: the student asked to be told when it opens (a `quizOpens` watch) |
 | `GET …/quizzes/{cmid}/attempts/{attemptId}/review` | a finished attempt as its review options allow: per question `slot`, `number` ("i" for a description), `type`, `page`, `state` (`correct`, `partial`, `incorrect`, `needsGrading`, `answered`, `notAnswered`, `info`), `mark`/`maxMark`, `questionHtml`, the student's **`response`** as data (`kind`: `oneChoice`/`severalChoices` with `choices` (label, html, selected, correct), `text` (+ `unit`), `essay` (`essayHtml`), `matching` (`matches`: stem, options, chosen, correct), `ordering` (`order`), `none` for a description, or `html`: Moodle's own formulation, sanitised and read-only, for a type the app doesn't draw yet), `feedbackHtml`, `rightAnswerHtml` when shown, `files` (essay attachments, through the file proxy). **409** `campus-virtual-review-unavailable` when the review isn't open; 404 for another quiz's attempt |
 
 Where an attempt is taken follows the teacher's settings (Sebastian's decision): the secure window (every UPT quiz today,
@@ -836,8 +841,9 @@ proxy, bare `/pluginfile.php/` ones (quiz HTML has them) through the web service
 
 **Questions** (`QuizQuestionHtml`): Moodle's question HTML becomes `html` (the question's text, sanitised, with a
 `<span data-cp-gap="…">` where a gap sits; images through the file proxy) and `input`, by `kind`: `oneChoice` /
-`severalChoices` (`options`: value, label as numbered, html, selected, correct and per-choice feedback after a Check;
-`canClear`), `text` (short answer, numerical, calculated: `text`, `size`, `inline`, `units`/`unit`/`unitsBefore`), `essay`
+`severalChoices` (`options`: value, label as numbered ("a.", "1.", empty without numbering; Moodle's `ERR`, its mark
+for a numbering style it doesn't know, counts as none, here and in the review), html, selected, correct and per-choice
+feedback after a Check; `canClear`), `text` (short answer, numerical, calculated: `text`, `size`, `inline`, `units`/`unit`/`unitsBefore`), `essay`
 (`format` editor/plain/monospaced/none, the text, word limits, lines, `attachments` rules and `files`; `textHasEmbeddedFiles`:
 images pasted on Campus Virtual, which a save from here would lose, so its text changes there only), `matching` (`stems`
 choosing from `options`), `ordering` (`items` in their current order, `horizontal`), `gaps` (cloze, select missing words,
@@ -928,7 +934,7 @@ What it finds, each once (a unique source key per student):
   discussion already announced, and grading ones (`feedbackavailable`, quiz graded), which bring the grades check
   forward instead, so the grade itself is told.
 - **quizOpens**, **signupOpens**: the openings the student watches ([watches](#watches)), at their minute, whatever
-  the polls above.
+  the polls above; and, in the inbox only, the quizzes of their courses about to open that they didn't watch.
 - Nothing from before the student connected: the first poll of each kind is the baseline.
 - Grades and counts cover the student's current courses (not ended) that the courses list has kept a row for: the
   poller makes no course rows of its own (and upserts its state row), so it never races the student's own requests. A
@@ -944,6 +950,7 @@ the inbox or the badges in the last 15 minutes (`active_at`, the database's cloc
 | Announcements | 15 min | 1 h |
 | Grades | 1 h, and right after a grading notification | 3 h, idem |
 | Counts (handed in, attempted) | 6 h, and at the next tick after a save through the API | 6 h |
+| Upcoming quizzes (followed for "opens soon", [watches](#watches)) | 6 h | 6 h |
 
 A tick every 15 s (`TickSeconds`) takes at most 30 students with checks due (`MaxStudentsPerTick`, the most overdue
 first) and polls them one at a time, so their calls share **the global cap** (below) with the students' own requests;

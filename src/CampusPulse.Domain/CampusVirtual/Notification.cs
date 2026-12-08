@@ -144,6 +144,9 @@ public sealed class CampusVirtualPollState
 
     public DateTimeOffset? CountsAt { get; set; }
 
+    /// <summary>When the student's upcoming quizzes were last looked for (api#101).</summary>
+    public DateTimeOffset? QuizzesAt { get; set; }
+
     /// <summary>Messages and announcements up to this time were seen: newer ones notify.</summary>
     public DateTimeOffset? MessagesSeenUntil { get; set; }
 

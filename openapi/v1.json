@@ -15714,6 +15714,10 @@
           },
           "cvUrl": {
             "type": "string"
+          },
+          "watched": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -17916,6 +17920,10 @@
           },
           "cvUrl": {
             "type": "string"
+          },
+          "watched": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -19490,6 +19498,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "watched": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
