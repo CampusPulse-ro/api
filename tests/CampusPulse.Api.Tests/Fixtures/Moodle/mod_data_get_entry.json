@@ -1,0 +1,162 @@
+{
+  "function": "mod_data_get_entry",
+  "calls": [
+    {
+      "label": "gallery, the new entry",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "entryid": 12,
+        "returncontents": 1
+      },
+      "response": {
+        "entry": {
+          "id": 12,
+          "userid": 10,
+          "groupid": 0,
+          "dataid": 1,
+          "timecreated": 1796744163,
+          "timemodified": 1796744163,
+          "approved": false,
+          "canmanageentry": true,
+          "fullname": "Agent API2",
+          "contents": [
+            {
+              "id": 130,
+              "fieldid": 10,
+              "recordid": 12,
+              "content": null,
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 131,
+              "fieldid": 11,
+              "recordid": 12,
+              "content": null,
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 121,
+              "fieldid": 1,
+              "recordid": 12,
+              "content": "Agent entry ăîșț",
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 122,
+              "fieldid": 2,
+              "recordid": 12,
+              "content": "<p>Line one</p><p>Line two 😀</p>",
+              "content1": "1",
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 123,
+              "fieldid": 3,
+              "recordid": 12,
+              "content": "4.5",
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 124,
+              "fieldid": 4,
+              "recordid": 12,
+              "content": "1795132800",
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 125,
+              "fieldid": 5,
+              "recordid": 12,
+              "content": "menu3",
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 126,
+              "fieldid": 6,
+              "recordid": 12,
+              "content": "radioopt2",
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 127,
+              "fieldid": 7,
+              "recordid": 12,
+              "content": "opt2##opt4",
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 128,
+              "fieldid": 8,
+              "recordid": 12,
+              "content": "multimenu2",
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            },
+            {
+              "id": 129,
+              "fieldid": 9,
+              "recordid": 12,
+              "content": "https://example.org/agent",
+              "content1": null,
+              "content2": null,
+              "content3": null,
+              "content4": null,
+              "files": []
+            }
+          ],
+          "tags": []
+        },
+        "entryviewcontents": "<div id=\"defaulttemplate-single\" class=\"my-5\">\n    <div class=\"defaulttemplate-single-body my-5\">\n        <div class=\"row my-6\">\n            <div class=\"col-auto\"><a href=\"http://localhost:8095/user/view.php?id=10&amp;course=5\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-64\" title=\"Agent API2\" aria-label=\"Agent API2\" role=\"img\">AA</span></a></div>\n            <div class=\"col\">\n                <div class=\"row h-100\">\n                    <div class=\"col-3 align-self-center\">\n                        <a href=\"http://localhost:8095/user/view.php?id=10&amp;course=5\"></a><br/><span class=\"data-timeinfo\"><span title=\"Tuesday, 8 December 2026, 17:36\">8 Dec 2026</span></span>\n                    </div>\n                    <div class=\"col-4 col-md-6 text-end align-self-center data-timeinfo\">\n                        <span class=\"fw-bold \">Ultima modificare&nbsp;</span><span title=\"Tuesday, 8 December 2026, 17:36\">8 Dec 2026</span>\n                    </div>\n                    <div class=\"col-4 col-md-3 ms-auto align-self-center d-flex flex-row-reverse\">\n                        <div><div class=\"action-menu moodle-actionmenu entry-actionsmenu\" id=\"action-menu-0\" data-enhance=\"moodle-core-actionmenu\">\n\n        <div class=\"menubar d-flex \" id=\"action-menu-0-menubar\">\n\n            \n\n\n                <div class=\"action-menu-trigger\">\n                    <div class=\"dropdown\">\n                        <a\n                            href=\"#\"\n                            tabindex=\"0\"\n                            class=\"btn btn-icon d-flex no-caret  dropdown-toggle icon-no-margin\"\n                            id=\"action-menu-toggle-0\"\n                            aria-label=\"Acțiuni\"\n                            data-bs-toggle=\"dropdown\"\n                            role=\"button\"\n                            aria-haspopup=\"true\"\n                            aria-expanded=\"false\"\n                            aria-controls=\"action-menu-0-menu\"\n                            title=\"Acțiuni\"\n                        >\n                            \n                            <i class=\"icon fa fa-ellipsis-vertical fa-fw \" aria-hidden=\"true\" ></i><span class=\"visually-hidden\">Acțiuni</span>\n                                \n                            <b class=\"caret\"></b>\n                        </a>\n                            <div class=\"dropdown-menu menu dropdown-menu-end\" id=\"action-menu-0-menu\" data-rel=\"menu-content\" aria-labelledby=\"action-menu-toggle-0\" role=\"menu\">\n                                                                <a href=\"http://localhost:8095/mod/data/edit.php?id=133&amp;rid=12&amp;backto=http%253A%252F%252Flocalhost%253A8095%252Fmod%252Fdata%252Fview.php%253Fid%253D133%2526rid%253D12%2526mode%253Dsingle\" class=\"dropdown-item menu-action\" role=\"menuitem\" tabindex=\"-1\" >\n                                <span class=\"menu-action-text\">Editează</span>\n                        </a>\n                                                                <a href=\"http://localhost:8095/mod/data/view.php?id=133&amp;delete=12&amp;mode=single\" class=\"dropdown-item menu-action\" role=\"menuitem\" tabindex=\"-1\" >\n                                <span class=\"menu-action-text\">Șterge</span>\n                        </a>\n                            </div>\n                    </div>\n                </div>\n\n        </div>\n\n</div></div>\n                        <div class=\"ms-auto my-auto \"></div>\n                    </div>\n                </div>\n            </div>\n        </div>\n        <hr/>\n\n        <div class=\"my-6\">\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Title</span>\n                <p class=\"mt-2\">Agent entry ăîșț</p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Description</span>\n                <p class=\"mt-2\"><div class=\"data-field-html\"><p>Line one</p><p>Line two 😀</p></div></p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Team size</span>\n                <p class=\"mt-2\">4.5</p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Demo date</span>\n                <p class=\"mt-2\">20 November 2026</p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Platform</span>\n                <p class=\"mt-2\">menu3</p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Status</span>\n                <p class=\"mt-2\">radioopt2</p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Tags</span>\n                <p class=\"mt-2\">opt2<br />\nopt4<br />\n</p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Languages</span>\n                <p class=\"mt-2\">multimenu2<br />\n</p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Repository</span>\n                <p class=\"mt-2\"><a class=\"data-field-link\" href=\"https://example.org/agent\">https://example.org/agent</a></p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Report</span>\n                <p class=\"mt-2\"></p>\n            </div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Screenshot</span>\n                <p class=\"mt-2\"></p>\n            </div>\n        <div class=\"tag_otherfields \">\n</div>\n            <div class=\"mt-4\">\n                <span class=\"fw-bold\">Etichete</span>\n                <p class=\"mt-2\"></p>\n            </div>\n        </div>\n    </div>\n</div><div style=\"display:none\" id=\"cmt-tmpl\"><div class=\"comment-message\"><div class=\"comment-message-meta me-3\"><span class=\"picture\">___picture___</span><span class=\"user fw-bold\">___name___</span> - <span class=\"time\">___time___</span></div><div class=\"text\">___content___</div></div></div><div class=\"mdl-left\"><a class=\"showcommentsnonjs\" href=\"http://localhost:8095/webservice/rest/server.php?nonjscomment=1&amp;comment_itemid=12&amp;commentcontext=156&amp;comment_component=mod_data&amp;comment_area=database_entry\">Afișează comentariile</a><a class=\"comment-link\" id=\"comment-link-6b1823ea98811\" href=\"#\" role=\"button\" aria-expanded=\"false\"><img id=\"comment-img-6b1823ea98811\" class=\"icon\" src=\"http://localhost:8095/theme/image.php/boost/core/1796739347/t/collapsed\" alt=\"Comentarii\" /><span id=\"comment-link-text-6b1823ea98811\">Comentarii (<span class=\"comment-link-count\">0</span>)</span></a><div id=\"comment-ctrl-6b1823ea98811\" class=\"comment-ctrl\"><ul id=\"comment-list-6b1823ea98811\" class=\"comment-list\"><li class=\"first\"></li></ul><div id=\"comment-pagination-6b1823ea98811\" class=\"comment-pagination\"></div><div class=\"comment-area\"><div class=\"db\"><label for=\"dlg-content-6b1823ea98811\" class=\"visually-hidden\">Comentariu</label><textarea name=\"content\" rows=\"2\" id=\"dlg-content-6b1823ea98811\" aria-label=\"Adaugă un comentariu...\" placeholder=\"Adaugă un comentariu...\" cols=\"20\"></textarea></div><div class=\"fd mt-1\" id=\"comment-action-6b1823ea98811\"><a id=\"comment-action-post-6b1823ea98811\" href=\"#\">Salvează comentariile</a></div></div><div class=\"clearer\"></div></div></div>",
+        "ratinginfo": {
+          "contextid": 156,
+          "component": "mod_data",
+          "ratingarea": "entry",
+          "canviewall": null,
+          "canviewany": null,
+          "scales": [],
+          "ratings": []
+        },
+        "warnings": []
+      }
+    }
+  ]
+}

@@ -171,6 +171,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             MobileContent.Check(parameters, write: true);
         }
 
+        CheckActivityWrite(function, parameters);
         return await CallAsync(session, function, parameters, write: true, cancellationToken);
     }
 
@@ -255,6 +256,67 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
 
     [GeneratedRegex(@"^data\[(\d+)\]\[(name|value)\]$")]
     private static partial Regex QuizDataKey();
+
+    /// <summary>The parameters a feedback page save and a database entry may go out with (CampusPulse-ro/api#103): their own ids
+    /// (each once), and the items' or fields' values in Moodle's list form, numbered from 0 in order. A feedback answer's name is
+    /// an item's field; a database value names its field by number, and a part of it (<c>subfield</c>) only among the parts the
+    /// API fills. Never a course (a site feedback's), a group, or anything else.</summary>
+    private static void CheckActivityWrite(string function, MoodleParams parameters)
+    {
+        (string[] Ids, string List)? rule = function switch
+        {
+            MoodleFunctions.FeedbackProcessPage => (["feedbackid", "page", "goprevious"], "responses"),
+            MoodleFunctions.DatabaseAddEntry => (["databaseid"], "data"),
+            _ => null,
+        };
+        if (rule is null)
+        {
+            return;
+        }
+
+        var (ids, list) = rule.Value;
+
+        var feedback = function == MoodleFunctions.FeedbackProcessPage;
+        var ok = ids.All(k => parameters.Pairs.Count(p => p.Key == k) == 1 && IdValue().IsMatch(parameters.Pairs.First(p => p.Key == k).Value));
+        var next = 0;
+        foreach (var (key, value) in parameters.Pairs.Where(p => !ids.Contains(p.Key)))
+        {
+            var m = ListKey().Match(key);
+            if (!ok || !m.Success || m.Groups[1].Value != list || !int.TryParse(m.Groups[2].ValueSpan, out var index) || index > next)
+            {
+                ok = false;
+                break;
+            }
+
+            ok = (m.Groups[3].Value, feedback) switch
+            {
+                ("name", true) => FeedbackResponseName().IsMatch(value),
+                ("value", _) => true,
+                ("fieldid", false) => IdValue().IsMatch(value),
+                ("subfield", false) => value is "" or "content1" or "itemid" or "day" or "month" or "year",
+                _ => false,
+            };
+            if (index == next && m.Groups[3].Value is "name" or "fieldid")
+            {
+                next++;
+            }
+        }
+
+        if (!ok)
+        {
+            throw new InvalidOperationException($"{function} is allowed only with its own ids and the items' values.");
+        }
+    }
+
+    [GeneratedRegex(@"^(responses|data)\[(\d{1,4})\]\[(name|value|fieldid|subfield)\]$")]
+    private static partial Regex ListKey();
+
+    [GeneratedRegex(@"^[0-9]{1,10}$")]
+    private static partial Regex IdValue();
+
+    /// <summary>A feedback item's field: <c>multichoice_12</c>, a checkbox <c>multichoice_12[3]</c>, <c>numeric_8</c>…</summary>
+    [GeneratedRegex(@"^(multichoice|multichoicerated|numeric|textfield|textarea)_[0-9]{1,10}(\[[0-9]{1,3}\])?$")]
+    private static partial Regex FeedbackResponseName();
 
     /// <summary>A question's own field (<c>q99:2_answer</c>, <c>q99:2_:sequencecheck</c>, <c>q99:9_answer:itemid</c>,
     /// <c>q104:1_-submit</c>), never its flag.</summary>

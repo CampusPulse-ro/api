@@ -282,6 +282,8 @@ api.MapCampusVirtualWatches();
 api.MapCampusVirtualQuizzes();
 api.MapCampusVirtualQuestionnaires();
 api.MapCampusVirtualAttendance();
+api.MapCampusVirtualFeedbacks();
+api.MapCampusVirtualDatabases();
 api.MapCampusVirtualConversions();
 api.MapCampusVirtualChat();
 api.MapNotifications();

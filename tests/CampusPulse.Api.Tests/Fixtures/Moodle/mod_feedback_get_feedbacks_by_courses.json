@@ -1,0 +1,52 @@
+{
+  "function": "mod_feedback_get_feedbacks_by_courses",
+  "calls": [
+    {
+      "label": "c1 (student-api2)",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "courseids": [
+          3
+        ]
+      },
+      "response": {
+        "feedbacks": [
+          {
+            "id": 1,
+            "course": 3,
+            "name": "Course feedback",
+            "intro": "<p>Two pages, every item type.</p>",
+            "introformat": 1,
+            "lang": null,
+            "anonymous": 2,
+            "multiple_submit": false,
+            "autonumbering": false,
+            "page_after_submitformat": 1,
+            "publish_stats": false,
+            "completionsubmit": true,
+            "coursemodule": 107,
+            "introfiles": []
+          },
+          {
+            "id": 2,
+            "course": 3,
+            "name": "Lab survey (every item, ranges, a dependency)",
+            "intro": "<p>Items as the editing form makes them.</p>",
+            "introformat": 1,
+            "lang": null,
+            "anonymous": 2,
+            "multiple_submit": false,
+            "autonumbering": false,
+            "page_after_submitformat": 1,
+            "publish_stats": false,
+            "completionsubmit": false,
+            "coursemodule": 207,
+            "introfiles": []
+          }
+        ],
+        "warnings": []
+      }
+    }
+  ]
+}

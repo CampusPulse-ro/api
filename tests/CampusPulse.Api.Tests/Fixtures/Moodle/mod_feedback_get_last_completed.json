@@ -1,0 +1,25 @@
+{
+  "function": "mod_feedback_get_last_completed",
+  "calls": [
+    {
+      "label": "full",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "feedbackid": 2
+      },
+      "response": {
+        "completed": {
+          "id": 8,
+          "feedback": 2,
+          "userid": 10,
+          "timemodified": 1796744127,
+          "random_response": 0,
+          "anonymous_response": 2,
+          "courseid": 0
+        },
+        "warnings": []
+      }
+    }
+  ]
+}

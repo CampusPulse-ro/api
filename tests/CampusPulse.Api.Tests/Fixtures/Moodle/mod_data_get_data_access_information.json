@@ -1,0 +1,45 @@
+{
+  "function": "mod_data_get_data_access_information",
+  "calls": [
+    {
+      "label": "gallery",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "databaseid": 1
+      },
+      "response": {
+        "groupid": 0,
+        "canaddentry": true,
+        "canmanageentries": false,
+        "canapprove": false,
+        "timeavailable": true,
+        "inreadonlyperiod": false,
+        "numentries": 0,
+        "entrieslefttoadd": 0,
+        "entrieslefttoview": 0,
+        "warnings": []
+      }
+    },
+    {
+      "label": "gallery, after adding",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "databaseid": 1
+      },
+      "response": {
+        "groupid": 0,
+        "canaddentry": true,
+        "canmanageentries": false,
+        "canapprove": false,
+        "timeavailable": true,
+        "inreadonlyperiod": false,
+        "numentries": 1,
+        "entrieslefttoadd": 0,
+        "entrieslefttoview": 0,
+        "warnings": []
+      }
+    }
+  ]
+}

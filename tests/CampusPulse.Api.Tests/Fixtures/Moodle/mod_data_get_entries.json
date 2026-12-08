@@ -1,0 +1,983 @@
+{
+  "function": "mod_data_get_entries",
+  "calls": [
+    {
+      "label": "gallery, first page",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "databaseid": 1,
+        "returncontents": 1,
+        "page": 0,
+        "perpage": 20
+      },
+      "response": {
+        "entries": [
+          {
+            "id": 1,
+            "userid": 4,
+            "groupid": 0,
+            "dataid": 1,
+            "timecreated": 1796654547,
+            "timemodified": 1796654547,
+            "approved": false,
+            "canmanageentry": false,
+            "fullname": "Șerban Testoiu",
+            "contents": [
+              {
+                "id": 1,
+                "fieldid": 1,
+                "recordid": 1,
+                "content": "Campus map app",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 2,
+                "fieldid": 2,
+                "recordid": 1,
+                "content": "<p>A map of the campus.</p>",
+                "content1": "1",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 3,
+                "fieldid": 3,
+                "recordid": 1,
+                "content": "3",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 4,
+                "fieldid": 5,
+                "recordid": 1,
+                "content": "menu1",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 5,
+                "fieldid": 6,
+                "recordid": 1,
+                "content": "radioopt2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 6,
+                "fieldid": 7,
+                "recordid": 1,
+                "content": "opt1##opt3",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 7,
+                "fieldid": 8,
+                "recordid": 1,
+                "content": "multimenu1",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 8,
+                "fieldid": 9,
+                "recordid": 1,
+                "content": "https://example.org/repo",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 9,
+                "fieldid": 10,
+                "recordid": 1,
+                "content": null,
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 10,
+                "fieldid": 11,
+                "recordid": 1,
+                "content": null,
+                "content1": "",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              }
+            ],
+            "tags": []
+          },
+          {
+            "id": 3,
+            "userid": 3,
+            "groupid": 0,
+            "dataid": 1,
+            "timecreated": 1796655558,
+            "timemodified": 1796655558,
+            "approved": false,
+            "canmanageentry": false,
+            "fullname": "Test Student",
+            "contents": [
+              {
+                "id": 22,
+                "fieldid": 1,
+                "recordid": 3,
+                "content": "Lab gallery entry ăîșț",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 23,
+                "fieldid": 2,
+                "recordid": 3,
+                "content": "<p>Long description 😀</p>",
+                "content1": "1",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 24,
+                "fieldid": 3,
+                "recordid": 3,
+                "content": "4",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 25,
+                "fieldid": 4,
+                "recordid": 3,
+                "content": "1799971200",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 26,
+                "fieldid": 5,
+                "recordid": 3,
+                "content": "menu2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 27,
+                "fieldid": 6,
+                "recordid": 3,
+                "content": "radioopt1",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 28,
+                "fieldid": 7,
+                "recordid": 3,
+                "content": "opt1##opt2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 29,
+                "fieldid": 8,
+                "recordid": 3,
+                "content": "multimenu1##multimenu3",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 30,
+                "fieldid": 9,
+                "recordid": 3,
+                "content": "https://example.org/project",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 31,
+                "fieldid": 10,
+                "recordid": 3,
+                "content": "Lab 1 - Statement.pdf",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "Lab 1 - Statement.pdf",
+                    "filepath": "/",
+                    "filesize": 1908,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/31/Lab%201%20-%20Statement.pdf",
+                    "timemodified": 1796655559,
+                    "mimetype": "application/pdf",
+                    "isexternalfile": false,
+                    "icon": "f/pdf"
+                  }
+                ]
+              },
+              {
+                "id": 32,
+                "fieldid": 11,
+                "recordid": 3,
+                "content": "diagram.png",
+                "content1": "Screenshot",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "diagram.png",
+                    "filepath": "/",
+                    "filesize": 14883,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/32/diagram.png",
+                    "timemodified": 1796655559,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  },
+                  {
+                    "filename": "thumb_diagram.png",
+                    "filepath": "/",
+                    "filesize": 1026139,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/32/thumb_diagram.png",
+                    "timemodified": 1796655559,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  }
+                ]
+              }
+            ],
+            "tags": []
+          },
+          {
+            "id": 5,
+            "userid": 3,
+            "groupid": 0,
+            "dataid": 1,
+            "timecreated": 1796656093,
+            "timemodified": 1796656093,
+            "approved": false,
+            "canmanageentry": false,
+            "fullname": "Test Student",
+            "contents": [
+              {
+                "id": 44,
+                "fieldid": 1,
+                "recordid": 5,
+                "content": "Lab gallery entry ăîșț",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 45,
+                "fieldid": 2,
+                "recordid": 5,
+                "content": "<p>Long description 😀</p>",
+                "content1": "1",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 46,
+                "fieldid": 3,
+                "recordid": 5,
+                "content": "4",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 47,
+                "fieldid": 4,
+                "recordid": 5,
+                "content": "1799971200",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 48,
+                "fieldid": 5,
+                "recordid": 5,
+                "content": "menu2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 49,
+                "fieldid": 6,
+                "recordid": 5,
+                "content": "radioopt1",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 50,
+                "fieldid": 7,
+                "recordid": 5,
+                "content": "opt1##opt2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 51,
+                "fieldid": 8,
+                "recordid": 5,
+                "content": "multimenu1##multimenu3",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 52,
+                "fieldid": 9,
+                "recordid": 5,
+                "content": "https://example.org/project",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 53,
+                "fieldid": 10,
+                "recordid": 5,
+                "content": "Lab 1 - Statement.pdf",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "Lab 1 - Statement.pdf",
+                    "filepath": "/",
+                    "filesize": 1908,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/53/Lab%201%20-%20Statement.pdf",
+                    "timemodified": 1796656094,
+                    "mimetype": "application/pdf",
+                    "isexternalfile": false,
+                    "icon": "f/pdf"
+                  }
+                ]
+              },
+              {
+                "id": 54,
+                "fieldid": 11,
+                "recordid": 5,
+                "content": "diagram.png",
+                "content1": "Screenshot",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "diagram.png",
+                    "filepath": "/",
+                    "filesize": 14883,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/54/diagram.png",
+                    "timemodified": 1796656094,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  },
+                  {
+                    "filename": "thumb_diagram.png",
+                    "filepath": "/",
+                    "filesize": 1026139,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/54/thumb_diagram.png",
+                    "timemodified": 1796656094,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  }
+                ]
+              }
+            ],
+            "tags": []
+          },
+          {
+            "id": 7,
+            "userid": 3,
+            "groupid": 0,
+            "dataid": 1,
+            "timecreated": 1796656774,
+            "timemodified": 1796656774,
+            "approved": false,
+            "canmanageentry": false,
+            "fullname": "Test Student",
+            "contents": [
+              {
+                "id": 66,
+                "fieldid": 1,
+                "recordid": 7,
+                "content": "Lab gallery entry ăîșț",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 67,
+                "fieldid": 2,
+                "recordid": 7,
+                "content": "<p>Long description 😀</p>",
+                "content1": "1",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 68,
+                "fieldid": 3,
+                "recordid": 7,
+                "content": "4",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 69,
+                "fieldid": 4,
+                "recordid": 7,
+                "content": "1799971200",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 70,
+                "fieldid": 5,
+                "recordid": 7,
+                "content": "menu2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 71,
+                "fieldid": 6,
+                "recordid": 7,
+                "content": "radioopt1",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 72,
+                "fieldid": 7,
+                "recordid": 7,
+                "content": "opt1##opt2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 73,
+                "fieldid": 8,
+                "recordid": 7,
+                "content": "multimenu1##multimenu3",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 74,
+                "fieldid": 9,
+                "recordid": 7,
+                "content": "https://example.org/project",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 75,
+                "fieldid": 10,
+                "recordid": 7,
+                "content": "Lab 1 - Statement.pdf",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "Lab 1 - Statement.pdf",
+                    "filepath": "/",
+                    "filesize": 1908,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/75/Lab%201%20-%20Statement.pdf",
+                    "timemodified": 1796656775,
+                    "mimetype": "application/pdf",
+                    "isexternalfile": false,
+                    "icon": "f/pdf"
+                  }
+                ]
+              },
+              {
+                "id": 76,
+                "fieldid": 11,
+                "recordid": 7,
+                "content": "diagram.png",
+                "content1": "Screenshot",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "diagram.png",
+                    "filepath": "/",
+                    "filesize": 14883,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/76/diagram.png",
+                    "timemodified": 1796656775,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  },
+                  {
+                    "filename": "thumb_diagram.png",
+                    "filepath": "/",
+                    "filesize": 1026139,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/76/thumb_diagram.png",
+                    "timemodified": 1796656775,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  }
+                ]
+              }
+            ],
+            "tags": []
+          },
+          {
+            "id": 9,
+            "userid": 3,
+            "groupid": 0,
+            "dataid": 1,
+            "timecreated": 1796657285,
+            "timemodified": 1796657285,
+            "approved": false,
+            "canmanageentry": false,
+            "fullname": "Test Student",
+            "contents": [
+              {
+                "id": 88,
+                "fieldid": 1,
+                "recordid": 9,
+                "content": "Lab gallery entry ăîșț",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 89,
+                "fieldid": 2,
+                "recordid": 9,
+                "content": "<p>Long description 😀</p>",
+                "content1": "1",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 90,
+                "fieldid": 3,
+                "recordid": 9,
+                "content": "4",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 91,
+                "fieldid": 4,
+                "recordid": 9,
+                "content": "1799971200",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 92,
+                "fieldid": 5,
+                "recordid": 9,
+                "content": "menu2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 93,
+                "fieldid": 6,
+                "recordid": 9,
+                "content": "radioopt1",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 94,
+                "fieldid": 7,
+                "recordid": 9,
+                "content": "opt1##opt2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 95,
+                "fieldid": 8,
+                "recordid": 9,
+                "content": "multimenu1##multimenu3",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 96,
+                "fieldid": 9,
+                "recordid": 9,
+                "content": "https://example.org/project",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 97,
+                "fieldid": 10,
+                "recordid": 9,
+                "content": "Lab 1 - Statement.pdf",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "Lab 1 - Statement.pdf",
+                    "filepath": "/",
+                    "filesize": 1908,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/97/Lab%201%20-%20Statement.pdf",
+                    "timemodified": 1796657286,
+                    "mimetype": "application/pdf",
+                    "isexternalfile": false,
+                    "icon": "f/pdf"
+                  }
+                ]
+              },
+              {
+                "id": 98,
+                "fieldid": 11,
+                "recordid": 9,
+                "content": "diagram.png",
+                "content1": "Screenshot",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "diagram.png",
+                    "filepath": "/",
+                    "filesize": 14883,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/98/diagram.png",
+                    "timemodified": 1796657286,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  },
+                  {
+                    "filename": "thumb_diagram.png",
+                    "filepath": "/",
+                    "filesize": 1026139,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/98/thumb_diagram.png",
+                    "timemodified": 1796657286,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  }
+                ]
+              }
+            ],
+            "tags": []
+          },
+          {
+            "id": 11,
+            "userid": 3,
+            "groupid": 0,
+            "dataid": 1,
+            "timecreated": 1796657926,
+            "timemodified": 1796657926,
+            "approved": false,
+            "canmanageentry": false,
+            "fullname": "Test Student",
+            "contents": [
+              {
+                "id": 114,
+                "fieldid": 5,
+                "recordid": 11,
+                "content": "menu2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 115,
+                "fieldid": 6,
+                "recordid": 11,
+                "content": "radioopt1",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 116,
+                "fieldid": 7,
+                "recordid": 11,
+                "content": "opt1##opt2",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 117,
+                "fieldid": 8,
+                "recordid": 11,
+                "content": "multimenu1##multimenu3",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 118,
+                "fieldid": 9,
+                "recordid": 11,
+                "content": "https://example.org/project",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 119,
+                "fieldid": 10,
+                "recordid": 11,
+                "content": "Lab 1 - Statement.pdf",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "Lab 1 - Statement.pdf",
+                    "filepath": "/",
+                    "filesize": 1908,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/119/Lab%201%20-%20Statement.pdf",
+                    "timemodified": 1796657927,
+                    "mimetype": "application/pdf",
+                    "isexternalfile": false,
+                    "icon": "f/pdf"
+                  }
+                ]
+              },
+              {
+                "id": 120,
+                "fieldid": 11,
+                "recordid": 11,
+                "content": "diagram.png",
+                "content1": "Screenshot",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": [
+                  {
+                    "filename": "diagram.png",
+                    "filepath": "/",
+                    "filesize": 14883,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/120/diagram.png",
+                    "timemodified": 1796657927,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  },
+                  {
+                    "filename": "thumb_diagram.png",
+                    "filepath": "/",
+                    "filesize": 1026139,
+                    "fileurl": "http://localhost:8095/webservice/pluginfile.php/156/mod_data/content/120/thumb_diagram.png",
+                    "timemodified": 1796657927,
+                    "mimetype": "image/png",
+                    "isexternalfile": false,
+                    "icon": "f/image"
+                  }
+                ]
+              },
+              {
+                "id": 110,
+                "fieldid": 1,
+                "recordid": 11,
+                "content": "Lab gallery entry ăîșț",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 111,
+                "fieldid": 2,
+                "recordid": 11,
+                "content": "<p>Long description 😀</p>",
+                "content1": "1",
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 112,
+                "fieldid": 3,
+                "recordid": 11,
+                "content": "4",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              },
+              {
+                "id": 113,
+                "fieldid": 4,
+                "recordid": 11,
+                "content": "1799971200",
+                "content1": null,
+                "content2": null,
+                "content3": null,
+                "content4": null,
+                "files": []
+              }
+            ],
+            "tags": []
+          }
+        ],
+        "totalcount": 6,
+        "totalfilesize": 5214650,
+        "listviewcontents": "<div class=\"defaulttemplate-listentry my-5 p-5 card\">\n    <div class=\"row my-6\">\n        <div class=\"col-auto\"><a href=\"http://localhost:8095/user/view.php?id=4&amp;course=5\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-64\" title=\"Șerban Testoiu\" aria-label=\"Șerban Testoiu\" role=\"img\">ȘT</span></a></div>\n        <div class=\"col\">\n            <div class=\"row h-100\">\n                <div class=\"col-3 align-self-center\">\n                    <a href=\"http://localhost:8095/user/view.php?id=4&amp;course=5\">Șerban Testoiu</a><br/><span class=\"data-timeinfo\"><span title=\"Monday, 7 December 2026, 16:42\">7 Dec 2026</span></span>\n                </div>\n                <div class=\"col-4 col-md-6 text-end align-self-center data-timeinfo\">\n                    <span class=\"fw-bold \">Ultima modificare&nbsp;</span><span title=\"Monday, 7 December 2026, 16:42\">7 Dec 2026</span>\n                </div>\n                <div class=\"col-4 col-md-3 ms-auto align-self-center d-flex flex-row-reverse\">\n                    <div><div class=\"action-menu moodle-actionmenu entry-actionsmenu\" id=\"action-menu-0\" data-enhance=\"moodle-core-actionmenu\">\n\n        <div class=\"menubar d-flex \" id=\"action-menu-0-menubar\">\n\n            \n\n\n                <div class=\"action-menu-trigger\">\n                    <div class=\"dropdown\">\n                        <a\n                            href=\"#\"\n                            tabindex=\"0\"\n                            class=\"btn btn-icon d-flex no-caret  dropdown-toggle icon-no-margin\"\n                            id=\"action-menu-toggle-0\"\n                            aria-label=\"Acțiuni\"\n                            data-bs-toggle=\"dropdown\"\n                            role=\"button\"\n                            aria-haspopup=\"true\"\n                            aria-expanded=\"false\"\n                            aria-controls=\"action-menu-0-menu\"\n                            title=\"Acțiuni\"\n                        >\n                            \n                            <i class=\"icon fa fa-ellipsis-vertical fa-fw \" aria-hidden=\"true\" ></i><span class=\"visually-hidden\">Acțiuni</span>\n                                \n                            <b class=\"caret\"></b>\n                        </a>\n                            <div class=\"dropdown-menu menu dropdown-menu-end\" id=\"action-menu-0-menu\" data-rel=\"menu-content\" aria-labelledby=\"action-menu-toggle-0\" role=\"menu\">\n                                                                <a href=\"http://localhost:8095/mod/data/view.php?id=133&amp;page=0&amp;rid=1&amp;filter=1\" class=\"dropdown-item menu-action\" role=\"menuitem\" tabindex=\"-1\" >\n                                <span class=\"menu-action-text\">Afișați mai multe</span>\n                        </a>\n                            </div>\n                    </div>\n                </div>\n\n        </div>\n\n</div></div>\n                    <div class=\"ms-auto my-auto \"></div>\n                </div>\n            </div>\n        </div>\n    </div>\n    <hr/>\n\n    <div class=\"defaulttemplate-list-body\">\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Title</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">Campus map app</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Description</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><div class=\"data-field-html\"><p>A map of the campus.</p></div></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Team size</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">3</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Demo date</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Platform</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">menu1</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Status</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">radioopt2</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Tags</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">opt1<br />\nopt3<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Languages</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">multimenu1<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Repository</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"https://example.org/repo\">https://example.org/repo</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Report</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Screenshot</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"></div>\n            </div>\n            <div class=\"mb-4\">\n                <span class=\"fw-bold\">Etichete</span>\n                <p class=\"mt-2\"></p>\n            </div>\n    </div>\n</div><div class=\"defaulttemplate-listentry my-5 p-5 card\">\n    <div class=\"row my-6\">\n        <div class=\"col-auto\"><a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-64\" title=\"Test Student\" aria-label=\"Test Student\" role=\"img\">TS</span></a></div>\n        <div class=\"col\">\n            <div class=\"row h-100\">\n                <div class=\"col-3 align-self-center\">\n                    <a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\">Test Student</a><br/><span class=\"data-timeinfo\"><span title=\"Monday, 7 December 2026, 16:59\">7 Dec 2026</span></span>\n                </div>\n                <div class=\"col-4 col-md-6 text-end align-self-center data-timeinfo\">\n                    <span class=\"fw-bold \">Ultima modificare&nbsp;</span><span title=\"Monday, 7 December 2026, 16:59\">7 Dec 2026</span>\n                </div>\n                <div class=\"col-4 col-md-3 ms-auto align-self-center d-flex flex-row-reverse\">\n                    <div><div class=\"action-menu moodle-actionmenu entry-actionsmenu\" id=\"action-menu-1\" data-enhance=\"moodle-core-actionmenu\">\n\n        <div class=\"menubar d-flex \" id=\"action-menu-1-menubar\">\n\n            \n\n\n                <div class=\"action-menu-trigger\">\n                    <div class=\"dropdown\">\n                        <a\n                            href=\"#\"\n                            tabindex=\"0\"\n                            class=\"btn btn-icon d-flex no-caret  dropdown-toggle icon-no-margin\"\n                            id=\"action-menu-toggle-1\"\n                            aria-label=\"Acțiuni\"\n                            data-bs-toggle=\"dropdown\"\n                            role=\"button\"\n                            aria-haspopup=\"true\"\n                            aria-expanded=\"false\"\n                            aria-controls=\"action-menu-1-menu\"\n                            title=\"Acțiuni\"\n                        >\n                            \n                            <i class=\"icon fa fa-ellipsis-vertical fa-fw \" aria-hidden=\"true\" ></i><span class=\"visually-hidden\">Acțiuni</span>\n                                \n                            <b class=\"caret\"></b>\n                        </a>\n                            <div class=\"dropdown-menu menu dropdown-menu-end\" id=\"action-menu-1-menu\" data-rel=\"menu-content\" aria-labelledby=\"action-menu-toggle-1\" role=\"menu\">\n                                                                <a href=\"http://localhost:8095/mod/data/view.php?id=133&amp;page=0&amp;rid=3&amp;filter=1\" class=\"dropdown-item menu-action\" role=\"menuitem\" tabindex=\"-1\" >\n                                <span class=\"menu-action-text\">Afișați mai multe</span>\n                        </a>\n                            </div>\n                    </div>\n                </div>\n\n        </div>\n\n</div></div>\n                    <div class=\"ms-auto my-auto \"></div>\n                </div>\n            </div>\n        </div>\n    </div>\n    <hr/>\n\n    <div class=\"defaulttemplate-list-body\">\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Title</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">Lab gallery entry ăîșț</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Description</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><div class=\"data-field-html\"><p>Long description 😀</p></div></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Team size</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">4</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Demo date</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">15 January 2027</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Platform</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">menu2</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Status</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">radioopt1</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Tags</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">opt1<br />\nopt2<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Languages</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">multimenu1<br />\nmultimenu3<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Repository</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"https://example.org/project\">https://example.org/project</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Report</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><img class=\"icon \" width=\"16\" height=\"16\" alt=\"Document PDF\" title=\"Document PDF\" src=\"http://localhost:8095/theme/image.php/boost/core/1796739347/f/pdf\" />&nbsp;<a class=\"data-field-link\" href=\"http://localhost:8095/pluginfile.php/156/mod_data/content/31/Lab%201%20-%20Statement.pdf\" >Lab 1 - Statement.pdf</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Screenshot</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"http://localhost:8095/mod/data/view.php?d=1&amp;rid=3\"><img  src=\"http://localhost:8095/pluginfile.php/156/mod_data/content/32/thumb_diagram.png\" alt=\"Screenshot\" title=\"Screenshot\" class=\"list_picture\"/></a></div>\n            </div>\n            <div class=\"mb-4\">\n                <span class=\"fw-bold\">Etichete</span>\n                <p class=\"mt-2\"></p>\n            </div>\n    </div>\n</div><div class=\"defaulttemplate-listentry my-5 p-5 card\">\n    <div class=\"row my-6\">\n        <div class=\"col-auto\"><a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-64\" title=\"Test Student\" aria-label=\"Test Student\" role=\"img\">TS</span></a></div>\n        <div class=\"col\">\n            <div class=\"row h-100\">\n                <div class=\"col-3 align-self-center\">\n                    <a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\">Test Student</a><br/><span class=\"data-timeinfo\"><span title=\"Monday, 7 December 2026, 17:08\">7 Dec 2026</span></span>\n                </div>\n                <div class=\"col-4 col-md-6 text-end align-self-center data-timeinfo\">\n                    <span class=\"fw-bold \">Ultima modificare&nbsp;</span><span title=\"Monday, 7 December 2026, 17:08\">7 Dec 2026</span>\n                </div>\n                <div class=\"col-4 col-md-3 ms-auto align-self-center d-flex flex-row-reverse\">\n                    <div><div class=\"action-menu moodle-actionmenu entry-actionsmenu\" id=\"action-menu-2\" data-enhance=\"moodle-core-actionmenu\">\n\n        <div class=\"menubar d-flex \" id=\"action-menu-2-menubar\">\n\n            \n\n\n                <div class=\"action-menu-trigger\">\n                    <div class=\"dropdown\">\n                        <a\n                            href=\"#\"\n                            tabindex=\"0\"\n                            class=\"btn btn-icon d-flex no-caret  dropdown-toggle icon-no-margin\"\n                            id=\"action-menu-toggle-2\"\n                            aria-label=\"Acțiuni\"\n                            data-bs-toggle=\"dropdown\"\n                            role=\"button\"\n                            aria-haspopup=\"true\"\n                            aria-expanded=\"false\"\n                            aria-controls=\"action-menu-2-menu\"\n                            title=\"Acțiuni\"\n                        >\n                            \n                            <i class=\"icon fa fa-ellipsis-vertical fa-fw \" aria-hidden=\"true\" ></i><span class=\"visually-hidden\">Acțiuni</span>\n                                \n                            <b class=\"caret\"></b>\n                        </a>\n                            <div class=\"dropdown-menu menu dropdown-menu-end\" id=\"action-menu-2-menu\" data-rel=\"menu-content\" aria-labelledby=\"action-menu-toggle-2\" role=\"menu\">\n                                                                <a href=\"http://localhost:8095/mod/data/view.php?id=133&amp;page=0&amp;rid=5&amp;filter=1\" class=\"dropdown-item menu-action\" role=\"menuitem\" tabindex=\"-1\" >\n                                <span class=\"menu-action-text\">Afișați mai multe</span>\n                        </a>\n                            </div>\n                    </div>\n                </div>\n\n        </div>\n\n</div></div>\n                    <div class=\"ms-auto my-auto \"></div>\n                </div>\n            </div>\n        </div>\n    </div>\n    <hr/>\n\n    <div class=\"defaulttemplate-list-body\">\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Title</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">Lab gallery entry ăîșț</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Description</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><div class=\"data-field-html\"><p>Long description 😀</p></div></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Team size</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">4</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Demo date</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">15 January 2027</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Platform</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">menu2</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Status</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">radioopt1</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Tags</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">opt1<br />\nopt2<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Languages</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">multimenu1<br />\nmultimenu3<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Repository</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"https://example.org/project\">https://example.org/project</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Report</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><img class=\"icon \" width=\"16\" height=\"16\" alt=\"Document PDF\" title=\"Document PDF\" src=\"http://localhost:8095/theme/image.php/boost/core/1796739347/f/pdf\" />&nbsp;<a class=\"data-field-link\" href=\"http://localhost:8095/pluginfile.php/156/mod_data/content/53/Lab%201%20-%20Statement.pdf\" >Lab 1 - Statement.pdf</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Screenshot</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"http://localhost:8095/mod/data/view.php?d=1&amp;rid=5\"><img  src=\"http://localhost:8095/pluginfile.php/156/mod_data/content/54/thumb_diagram.png\" alt=\"Screenshot\" title=\"Screenshot\" class=\"list_picture\"/></a></div>\n            </div>\n            <div class=\"mb-4\">\n                <span class=\"fw-bold\">Etichete</span>\n                <p class=\"mt-2\"></p>\n            </div>\n    </div>\n</div><div class=\"defaulttemplate-listentry my-5 p-5 card\">\n    <div class=\"row my-6\">\n        <div class=\"col-auto\"><a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-64\" title=\"Test Student\" aria-label=\"Test Student\" role=\"img\">TS</span></a></div>\n        <div class=\"col\">\n            <div class=\"row h-100\">\n                <div class=\"col-3 align-self-center\">\n                    <a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\">Test Student</a><br/><span class=\"data-timeinfo\"><span title=\"Monday, 7 December 2026, 17:19\">7 Dec 2026</span></span>\n                </div>\n                <div class=\"col-4 col-md-6 text-end align-self-center data-timeinfo\">\n                    <span class=\"fw-bold \">Ultima modificare&nbsp;</span><span title=\"Monday, 7 December 2026, 17:19\">7 Dec 2026</span>\n                </div>\n                <div class=\"col-4 col-md-3 ms-auto align-self-center d-flex flex-row-reverse\">\n                    <div><div class=\"action-menu moodle-actionmenu entry-actionsmenu\" id=\"action-menu-3\" data-enhance=\"moodle-core-actionmenu\">\n\n        <div class=\"menubar d-flex \" id=\"action-menu-3-menubar\">\n\n            \n\n\n                <div class=\"action-menu-trigger\">\n                    <div class=\"dropdown\">\n                        <a\n                            href=\"#\"\n                            tabindex=\"0\"\n                            class=\"btn btn-icon d-flex no-caret  dropdown-toggle icon-no-margin\"\n                            id=\"action-menu-toggle-3\"\n                            aria-label=\"Acțiuni\"\n                            data-bs-toggle=\"dropdown\"\n                            role=\"button\"\n                            aria-haspopup=\"true\"\n                            aria-expanded=\"false\"\n                            aria-controls=\"action-menu-3-menu\"\n                            title=\"Acțiuni\"\n                        >\n                            \n                            <i class=\"icon fa fa-ellipsis-vertical fa-fw \" aria-hidden=\"true\" ></i><span class=\"visually-hidden\">Acțiuni</span>\n                                \n                            <b class=\"caret\"></b>\n                        </a>\n                            <div class=\"dropdown-menu menu dropdown-menu-end\" id=\"action-menu-3-menu\" data-rel=\"menu-content\" aria-labelledby=\"action-menu-toggle-3\" role=\"menu\">\n                                                                <a href=\"http://localhost:8095/mod/data/view.php?id=133&amp;page=0&amp;rid=7&amp;filter=1\" class=\"dropdown-item menu-action\" role=\"menuitem\" tabindex=\"-1\" >\n                                <span class=\"menu-action-text\">Afișați mai multe</span>\n                        </a>\n                            </div>\n                    </div>\n                </div>\n\n        </div>\n\n</div></div>\n                    <div class=\"ms-auto my-auto \"></div>\n                </div>\n            </div>\n        </div>\n    </div>\n    <hr/>\n\n    <div class=\"defaulttemplate-list-body\">\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Title</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">Lab gallery entry ăîșț</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Description</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><div class=\"data-field-html\"><p>Long description 😀</p></div></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Team size</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">4</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Demo date</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">15 January 2027</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Platform</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">menu2</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Status</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">radioopt1</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Tags</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">opt1<br />\nopt2<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Languages</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">multimenu1<br />\nmultimenu3<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Repository</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"https://example.org/project\">https://example.org/project</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Report</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><img class=\"icon \" width=\"16\" height=\"16\" alt=\"Document PDF\" title=\"Document PDF\" src=\"http://localhost:8095/theme/image.php/boost/core/1796739347/f/pdf\" />&nbsp;<a class=\"data-field-link\" href=\"http://localhost:8095/pluginfile.php/156/mod_data/content/75/Lab%201%20-%20Statement.pdf\" >Lab 1 - Statement.pdf</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Screenshot</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"http://localhost:8095/mod/data/view.php?d=1&amp;rid=7\"><img  src=\"http://localhost:8095/pluginfile.php/156/mod_data/content/76/thumb_diagram.png\" alt=\"Screenshot\" title=\"Screenshot\" class=\"list_picture\"/></a></div>\n            </div>\n            <div class=\"mb-4\">\n                <span class=\"fw-bold\">Etichete</span>\n                <p class=\"mt-2\"></p>\n            </div>\n    </div>\n</div><div class=\"defaulttemplate-listentry my-5 p-5 card\">\n    <div class=\"row my-6\">\n        <div class=\"col-auto\"><a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-64\" title=\"Test Student\" aria-label=\"Test Student\" role=\"img\">TS</span></a></div>\n        <div class=\"col\">\n            <div class=\"row h-100\">\n                <div class=\"col-3 align-self-center\">\n                    <a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\">Test Student</a><br/><span class=\"data-timeinfo\"><span title=\"Monday, 7 December 2026, 17:28\">7 Dec 2026</span></span>\n                </div>\n                <div class=\"col-4 col-md-6 text-end align-self-center data-timeinfo\">\n                    <span class=\"fw-bold \">Ultima modificare&nbsp;</span><span title=\"Monday, 7 December 2026, 17:28\">7 Dec 2026</span>\n                </div>\n                <div class=\"col-4 col-md-3 ms-auto align-self-center d-flex flex-row-reverse\">\n                    <div><div class=\"action-menu moodle-actionmenu entry-actionsmenu\" id=\"action-menu-4\" data-enhance=\"moodle-core-actionmenu\">\n\n        <div class=\"menubar d-flex \" id=\"action-menu-4-menubar\">\n\n            \n\n\n                <div class=\"action-menu-trigger\">\n                    <div class=\"dropdown\">\n                        <a\n                            href=\"#\"\n                            tabindex=\"0\"\n                            class=\"btn btn-icon d-flex no-caret  dropdown-toggle icon-no-margin\"\n                            id=\"action-menu-toggle-4\"\n                            aria-label=\"Acțiuni\"\n                            data-bs-toggle=\"dropdown\"\n                            role=\"button\"\n                            aria-haspopup=\"true\"\n                            aria-expanded=\"false\"\n                            aria-controls=\"action-menu-4-menu\"\n                            title=\"Acțiuni\"\n                        >\n                            \n                            <i class=\"icon fa fa-ellipsis-vertical fa-fw \" aria-hidden=\"true\" ></i><span class=\"visually-hidden\">Acțiuni</span>\n                                \n                            <b class=\"caret\"></b>\n                        </a>\n                            <div class=\"dropdown-menu menu dropdown-menu-end\" id=\"action-menu-4-menu\" data-rel=\"menu-content\" aria-labelledby=\"action-menu-toggle-4\" role=\"menu\">\n                                                                <a href=\"http://localhost:8095/mod/data/view.php?id=133&amp;page=0&amp;rid=9&amp;filter=1\" class=\"dropdown-item menu-action\" role=\"menuitem\" tabindex=\"-1\" >\n                                <span class=\"menu-action-text\">Afișați mai multe</span>\n                        </a>\n                            </div>\n                    </div>\n                </div>\n\n        </div>\n\n</div></div>\n                    <div class=\"ms-auto my-auto \"></div>\n                </div>\n            </div>\n        </div>\n    </div>\n    <hr/>\n\n    <div class=\"defaulttemplate-list-body\">\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Title</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">Lab gallery entry ăîșț</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Description</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><div class=\"data-field-html\"><p>Long description 😀</p></div></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Team size</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">4</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Demo date</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">15 January 2027</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Platform</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">menu2</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Status</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">radioopt1</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Tags</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">opt1<br />\nopt2<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Languages</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">multimenu1<br />\nmultimenu3<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Repository</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"https://example.org/project\">https://example.org/project</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Report</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><img class=\"icon \" width=\"16\" height=\"16\" alt=\"Document PDF\" title=\"Document PDF\" src=\"http://localhost:8095/theme/image.php/boost/core/1796739347/f/pdf\" />&nbsp;<a class=\"data-field-link\" href=\"http://localhost:8095/pluginfile.php/156/mod_data/content/97/Lab%201%20-%20Statement.pdf\" >Lab 1 - Statement.pdf</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Screenshot</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"http://localhost:8095/mod/data/view.php?d=1&amp;rid=9\"><img  src=\"http://localhost:8095/pluginfile.php/156/mod_data/content/98/thumb_diagram.png\" alt=\"Screenshot\" title=\"Screenshot\" class=\"list_picture\"/></a></div>\n            </div>\n            <div class=\"mb-4\">\n                <span class=\"fw-bold\">Etichete</span>\n                <p class=\"mt-2\"></p>\n            </div>\n    </div>\n</div><div class=\"defaulttemplate-listentry my-5 p-5 card\">\n    <div class=\"row my-6\">\n        <div class=\"col-auto\"><a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\" class=\"d-inline-block aabtn\"><span class=\"userinitials size-64\" title=\"Test Student\" aria-label=\"Test Student\" role=\"img\">TS</span></a></div>\n        <div class=\"col\">\n            <div class=\"row h-100\">\n                <div class=\"col-3 align-self-center\">\n                    <a href=\"http://localhost:8095/user/view.php?id=3&amp;course=5\">Test Student</a><br/><span class=\"data-timeinfo\"><span title=\"Monday, 7 December 2026, 17:38\">7 Dec 2026</span></span>\n                </div>\n                <div class=\"col-4 col-md-6 text-end align-self-center data-timeinfo\">\n                    <span class=\"fw-bold \">Ultima modificare&nbsp;</span><span title=\"Monday, 7 December 2026, 17:38\">7 Dec 2026</span>\n                </div>\n                <div class=\"col-4 col-md-3 ms-auto align-self-center d-flex flex-row-reverse\">\n                    <div><div class=\"action-menu moodle-actionmenu entry-actionsmenu\" id=\"action-menu-5\" data-enhance=\"moodle-core-actionmenu\">\n\n        <div class=\"menubar d-flex \" id=\"action-menu-5-menubar\">\n\n            \n\n\n                <div class=\"action-menu-trigger\">\n                    <div class=\"dropdown\">\n                        <a\n                            href=\"#\"\n                            tabindex=\"0\"\n                            class=\"btn btn-icon d-flex no-caret  dropdown-toggle icon-no-margin\"\n                            id=\"action-menu-toggle-5\"\n                            aria-label=\"Acțiuni\"\n                            data-bs-toggle=\"dropdown\"\n                            role=\"button\"\n                            aria-haspopup=\"true\"\n                            aria-expanded=\"false\"\n                            aria-controls=\"action-menu-5-menu\"\n                            title=\"Acțiuni\"\n                        >\n                            \n                            <i class=\"icon fa fa-ellipsis-vertical fa-fw \" aria-hidden=\"true\" ></i><span class=\"visually-hidden\">Acțiuni</span>\n                                \n                            <b class=\"caret\"></b>\n                        </a>\n                            <div class=\"dropdown-menu menu dropdown-menu-end\" id=\"action-menu-5-menu\" data-rel=\"menu-content\" aria-labelledby=\"action-menu-toggle-5\" role=\"menu\">\n                                                                <a href=\"http://localhost:8095/mod/data/view.php?id=133&amp;page=0&amp;rid=11&amp;filter=1\" class=\"dropdown-item menu-action\" role=\"menuitem\" tabindex=\"-1\" >\n                                <span class=\"menu-action-text\">Afișați mai multe</span>\n                        </a>\n                            </div>\n                    </div>\n                </div>\n\n        </div>\n\n</div></div>\n                    <div class=\"ms-auto my-auto \"></div>\n                </div>\n            </div>\n        </div>\n    </div>\n    <hr/>\n\n    <div class=\"defaulttemplate-list-body\">\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Title</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">Lab gallery entry ăîșț</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Description</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><div class=\"data-field-html\"><p>Long description 😀</p></div></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Team size</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">4</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Demo date</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">15 January 2027</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Platform</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">menu2</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Status</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">radioopt1</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Tags</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">opt1<br />\nopt2<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Languages</div>\n                <div class=\"col-8 col-lg-9 ms-n3\">multimenu1<br />\nmultimenu3<br />\n</div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Repository</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"https://example.org/project\">https://example.org/project</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Report</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><img class=\"icon \" width=\"16\" height=\"16\" alt=\"Document PDF\" title=\"Document PDF\" src=\"http://localhost:8095/theme/image.php/boost/core/1796739347/f/pdf\" />&nbsp;<a class=\"data-field-link\" href=\"http://localhost:8095/pluginfile.php/156/mod_data/content/119/Lab%201%20-%20Statement.pdf\" >Lab 1 - Statement.pdf</a></div>\n            </div>\n            <div class=\"row my-3 align-items-start justify-content-start\">\n                <div class=\"col-4 col-lg-3 fw-bold\">Screenshot</div>\n                <div class=\"col-8 col-lg-9 ms-n3\"><a class=\"data-field-link\" href=\"http://localhost:8095/mod/data/view.php?d=1&amp;rid=11\"><img  src=\"http://localhost:8095/pluginfile.php/156/mod_data/content/120/thumb_diagram.png\" alt=\"Screenshot\" title=\"Screenshot\" class=\"list_picture\"/></a></div>\n            </div>\n            <div class=\"mb-4\">\n                <span class=\"fw-bold\">Etichete</span>\n                <p class=\"mt-2\"></p>\n            </div>\n    </div>\n</div>",
+        "warnings": []
+      }
+    }
+  ]
+}

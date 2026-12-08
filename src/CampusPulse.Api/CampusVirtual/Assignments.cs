@@ -66,6 +66,10 @@ public enum CampusVirtualNotEditable
     Locked,
     NothingToSubmit,
     NotAllowed,
+
+    /// <summary>It needs something CampusPulse can't send (a database's required file, picture or location field): done on
+    /// Campus Virtual.</summary>
+    NeedsCampusVirtual,
 }
 
 /// <summary>What the student may do now: <see cref="Edit"/> (save text or files), <see cref="SubmitForGrading"/> (a draft
@@ -74,7 +78,7 @@ public sealed record CampusVirtualActions(bool Edit, bool SubmitForGrading, Camp
 
 public enum CampusVirtualInputProblemKind
 {
-    /// <summary>Nothing to save: no text and no files.</summary>
+    /// <summary>Nothing to save: no text and no files (a database entry: no field filled in).</summary>
     Empty,
 
     /// <summary>The text has more words than the assignment allows (<c>words</c>, <c>limit</c>).</summary>
@@ -120,21 +124,26 @@ public enum CampusVirtualInputProblemKind
     /// <summary>Two files of the new set have the same name (<c>name</c>), kept or new.</summary>
     Duplicate,
 
-    /// <summary>The text is longer than it may be (<c>max</c> characters).</summary>
+    /// <summary>The text is longer than it may be (<c>max</c> characters; a feedback item's <c>questionId</c>, a database
+    /// field's <c>fieldId</c>).</summary>
     TooLong,
 
     /// <summary>A quiz answer doesn't fit its question (<c>slot</c>; <c>name</c>: the gap, stem or field it is about): a choice,
     /// unit or option the question doesn't have, an order that isn't every item once, an answer to a question that takes
     /// none. For a questionnaire, <c>questionId</c> (and <c>name</c>: <c>value</c>, <c>values</c>, <c>rows</c>, <c>other</c>,
     /// <c>question</c>): a value the question doesn't offer, a number or date that isn't one, a slider outside its range or
-    /// step, a question not on the page or answered twice.</summary>
+    /// step, a question not on the page or answered twice. For a feedback activity, <c>questionId</c> is the item's id
+    /// (<c>name</c>: <c>value</c>, <c>values</c>, <c>question</c>; a number outside the item's range is a <c>value</c>). For a
+    /// database entry, <c>fieldId</c> (<c>name</c>: <c>value</c>, <c>values</c>, <c>field</c>: a field the entry can't take, or
+    /// given twice).</summary>
     Answer,
 
-    /// <summary>Finishing a quiz attempt or submitting a questionnaire needs <c>confirm: true</c> (the client's second
-    /// confirmation step).</summary>
+    /// <summary>Finishing a quiz attempt, submitting a questionnaire or a feedback activity, or adding a database entry needs
+    /// <c>confirm: true</c> (the client's second confirmation step).</summary>
     Confirm,
 
-    /// <summary>A questionnaire question that needs an answer has none (<c>questionId</c>).</summary>
+    /// <summary>A questionnaire question or feedback item that needs an answer has none (<c>questionId</c>), or a database's
+    /// required field (<c>fieldId</c>).</summary>
     Required,
 
     /// <summary>The attendance session asks for its password and none was given.</summary>
@@ -152,7 +161,8 @@ public sealed record CampusVirtualInputProblem(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? MaxBytes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Types = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Slot = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? QuestionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? QuestionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? FieldId = null);
 
 /// <summary>A file the student wants to submit: its name and size, declared before its bytes arrive.</summary>
 public sealed record PickedFile(string Name, long Bytes);

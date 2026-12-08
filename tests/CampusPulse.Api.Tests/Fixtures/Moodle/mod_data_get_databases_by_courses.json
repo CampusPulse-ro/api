@@ -1,0 +1,53 @@
+{
+  "function": "mod_data_get_databases_by_courses",
+  "calls": [
+    {
+      "label": "c3 (student-api2)",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "courseids": [
+          5
+        ]
+      },
+      "response": {
+        "databases": [
+          {
+            "id": 1,
+            "course": 5,
+            "name": "Project gallery (database)",
+            "intro": "<p>Add your project: every field type.</p>",
+            "introformat": 1,
+            "lang": null,
+            "comments": true,
+            "timeavailablefrom": 0,
+            "timeavailableto": 0,
+            "timeviewfrom": 0,
+            "timeviewto": 0,
+            "requiredentries": 0,
+            "requiredentriestoview": 0,
+            "maxentries": 0,
+            "rssarticles": 0,
+            "singletemplate": null,
+            "listtemplate": null,
+            "listtemplateheader": null,
+            "listtemplatefooter": null,
+            "addtemplate": null,
+            "rsstemplate": null,
+            "rsstitletemplate": null,
+            "csstemplate": null,
+            "jstemplate": null,
+            "asearchtemplate": null,
+            "approval": false,
+            "manageapproved": true,
+            "defaultsort": 0,
+            "defaultsortdir": 0,
+            "coursemodule": 133,
+            "introfiles": []
+          }
+        ],
+        "warnings": []
+      }
+    }
+  ]
+}

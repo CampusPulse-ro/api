@@ -1,0 +1,202 @@
+{
+  "function": "mod_feedback_process_page",
+  "calls": [
+    {
+      "label": "full, page 0 without the required item",
+      "as": "student-api2",
+      "note": "refused without a word: jumpto null, completed false",
+      "request": {
+        "feedbackid": 2,
+        "page": 0,
+        "responses": [
+          {
+            "name": "multichoice_14[1]",
+            "value": "1"
+          }
+        ]
+      },
+      "response": {
+        "jumpto": null,
+        "completed": false,
+        "completionpagecontents": "",
+        "siteaftersubmit": "",
+        "warnings": []
+      }
+    },
+    {
+      "label": "full, page 0",
+      "as": "student-api2",
+      "note": "a checkbox goes as name[n] = n, n the option's number",
+      "request": {
+        "feedbackid": 2,
+        "page": 0,
+        "responses": [
+          {
+            "name": "multichoice_13",
+            "value": "3"
+          },
+          {
+            "name": "multichoice_14[1]",
+            "value": "1"
+          },
+          {
+            "name": "multichoice_14[3]",
+            "value": "3"
+          },
+          {
+            "name": "multichoice_15",
+            "value": "2"
+          }
+        ]
+      },
+      "response": {
+        "jumpto": 1,
+        "completed": false,
+        "completionpagecontents": "",
+        "siteaftersubmit": "",
+        "warnings": []
+      }
+    },
+    {
+      "label": "full, page 1, number out of range",
+      "as": "student-api2",
+      "note": "refused without a word",
+      "request": {
+        "feedbackid": 2,
+        "page": 1,
+        "responses": [
+          {
+            "name": "multichoicerated_18",
+            "value": "2"
+          },
+          {
+            "name": "numeric_19",
+            "value": "99"
+          }
+        ]
+      },
+      "response": {
+        "jumpto": null,
+        "completed": false,
+        "completionpagecontents": "",
+        "siteaftersubmit": "",
+        "warnings": []
+      }
+    },
+    {
+      "label": "full, page 1, text over its maximum",
+      "as": "student-api2",
+      "note": "refused without a word",
+      "request": {
+        "feedbackid": 2,
+        "page": 1,
+        "responses": [
+          {
+            "name": "multichoicerated_18",
+            "value": "2"
+          },
+          {
+            "name": "numeric_19",
+            "value": "12"
+          },
+          {
+            "name": "textfield_20",
+            "value": "Supercalifragilistic"
+          }
+        ]
+      },
+      "response": {
+        "jumpto": null,
+        "completed": false,
+        "completionpagecontents": "",
+        "siteaftersubmit": "",
+        "warnings": []
+      }
+    },
+    {
+      "label": "full, back from page 1",
+      "as": "student-api2",
+      "note": "saves page 1 as sent, back to page 0",
+      "request": {
+        "feedbackid": 2,
+        "page": 1,
+        "responses": [
+          {
+            "name": "multichoice_17[2]",
+            "value": "2"
+          }
+        ],
+        "goprevious": 1
+      },
+      "response": {
+        "jumpto": 0,
+        "completed": false,
+        "completionpagecontents": "",
+        "siteaftersubmit": "",
+        "warnings": []
+      }
+    },
+    {
+      "label": "full, page 1 (submits)",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "feedbackid": 2,
+        "page": 1,
+        "responses": [
+          {
+            "name": "multichoice_17[2]",
+            "value": "2"
+          },
+          {
+            "name": "multichoice_17[3]",
+            "value": "3"
+          },
+          {
+            "name": "multichoicerated_18",
+            "value": "2"
+          },
+          {
+            "name": "numeric_19",
+            "value": "12.5"
+          },
+          {
+            "name": "textfield_20",
+            "value": "Clear ăîșț"
+          },
+          {
+            "name": "textarea_21",
+            "value": "Line one\nLine two 😀"
+          }
+        ]
+      },
+      "response": {
+        "jumpto": 0,
+        "completed": true,
+        "completionpagecontents": "<div class=\"no-overflow\"><p>Thanks for the survey!</p></div>",
+        "siteaftersubmit": "",
+        "warnings": []
+      }
+    },
+    {
+      "label": "full, again after submitting",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "feedbackid": 2,
+        "page": 0,
+        "responses": [
+          {
+            "name": "multichoice_13",
+            "value": "1"
+          }
+        ]
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "this_feedback_is_already_submitted",
+        "message": "Ați completat deja această activitate."
+      }
+    }
+  ]
+}

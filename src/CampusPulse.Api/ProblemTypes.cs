@@ -71,7 +71,8 @@ public static class ProblemTypes
         new("campus-virtual-unavailable", [502], "Campus Virtual can't be reached, or didn't answer as Moodle does."),
         new("campus-virtual-error", [502], "Campus Virtual answered with an error: its code in moodleError, its message in detail."),
         new("campus-virtual-not-allowed", [409], "A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says "
-            + "why when it is known (not open, closed, submitted or answered, locked)."),
+            + "why when it is known (not open, closed, submitted or answered, locked, or needsCampusVirtual: a part only Campus Virtual can "
+            + "send)."),
         new("campus-virtual-choice-full", [409], "A choice option filled before the answer arrived (optionId, when one option was asked for): "
             + "choose another."),
         new("campus-virtual-review-unavailable", [409], "A quiz attempt's review isn't open now (the quiz's review options; the "
@@ -106,6 +107,8 @@ public static class ProblemTypes
             + "Campus Virtual."),
         new("campus-virtual-questionnaire-unsupported", [409], "A questionnaire page CampusPulse can't show (a question type or layout it "
             + "doesn't know): open the questionnaire on Campus Virtual."),
+        new("campus-virtual-feedback-unsupported", [409], "A feedback activity page with an item CampusPulse doesn't know (a captcha, "
+            + "another plugin's item): answer it on Campus Virtual."),
         new("campus-virtual-quiz-changed", [409], "These questions (slots) changed since the read the answers were given on (another device "
             + "or Campus Virtual in a browser saved them): read them again; nothing was sent."),
 
@@ -114,8 +117,8 @@ public static class ProblemTypes
         new(Rfc9110 + "15.5.1", [400], "A 400 without a type of its own (a study group, subject offer, reminder time, push token or date "
             + "range that isn't valid; a list of file ids to link that is empty or too long)."),
         new(Rfc9110 + "15.5.5", [404], "A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no "
-            + "such Campus Virtual assignment, activity, file or kept course, questionnaire page or submission; a file link that isn't one this "
-            + "server signed)."),
+            + "such Campus Virtual assignment, activity, file or kept course, questionnaire or feedback page, submission or database; a file "
+            + "link that isn't one this server signed)."),
         new(Rfc9110 + "15.6.1", [500], "An unexpected error (logged with requestId)."),
         new(Rfc9110 + "15.6.3", [502], "The push service couldn't be reached."),
         new(Rfc9110 + "15.6.5", [504], "The request took too long and was cancelled."),
