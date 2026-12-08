@@ -174,6 +174,31 @@ public sealed class RequestLimitTests
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await client.SendAsync(PutSettings($$"""{ "studyGroupId": null, "padding": "{{new string('x', 8192)}}" }"""))).StatusCode);
     }
 
+    /// <summary>A questionnaire page's answers can carry essays: a page save and a submit take more than the general limit,
+    /// up to their own (512 KiB, under nginx's 1 MB for ordinary calls); past it, 413.</summary>
+    [Fact]
+    public async Task A_questionnaire_page_takes_more_than_the_general_limit_up_to_its_own()
+    {
+        using var factory = new KestrelFactory();
+        factory.UseKestrel(0);
+        factory.StartServer();
+        var client = factory.CreateClient();
+        HttpRequestMessage Post(string path, int chars)
+        {
+            var body = $$"""{ "page": 3, "confirm": true, "move": "next", "answers": [{ "questionId": 75, "value": "{{new string('x', chars)}}" }] }""";
+            var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestAuth.Token(oid: "oid-ana"));
+            return request;
+        }
+
+        foreach (var path in new[] { "/me/campus-virtual/questionnaires/204/pages/3", "/me/campus-virtual/questionnaires/204/submit" })
+        {
+            Assert.NotEqual(HttpStatusCode.RequestEntityTooLarge, (await client.SendAsync(Post(path, 100_000))).StatusCode);
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge,
+                (await client.SendAsync(Post(path, (int)CampusVirtual.QuestionnaireEndpoints.MaxAnswersBodyBytes))).StatusCode);
+        }
+    }
+
     private sealed class SlowFactory : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)

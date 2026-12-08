@@ -359,7 +359,9 @@ public sealed class MoodleClientTests
             Assert.False(MoodleFunctions.IsNever(function), function);
         }
 
-        Assert.Empty(MoodleFunctions.Read.Intersect(MoodleFunctions.Write));
+        // A function is a read or a write; the one on both is tool_mobile_get_content, whose every use is pinned as one or the
+        // other (MobileContent.Check, MobileContentTests).
+        Assert.Equal([MoodleFunctions.MobileContent], MoodleFunctions.Read.Intersect(MoodleFunctions.Write));
         Assert.True(MoodleFunctions.IsNever("tool_mobile_call_external_functions"));
         Assert.True(MoodleFunctions.IsNever("core_auth_confirm_user"));
         Assert.True(MoodleFunctions.IsNever("mod_resource_view_resource"));

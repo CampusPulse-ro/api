@@ -102,6 +102,8 @@ public static class ProblemTypes
             + "closed, or limit (as many watches as allowed)."),
         new("conversion-limit", [429], "The student has as many files waiting (reason pending) or of their own kept (kept) as allowed: "
             + "wait Retry-After seconds."),
+        new("campus-virtual-questionnaire-unsupported", [409], "A questionnaire page CampusPulse can't show (a question type or layout it "
+            + "doesn't know): open the questionnaire on Campus Virtual."),
         new("campus-virtual-quiz-changed", [409], "These questions (slots) changed since the read the answers were given on (another device "
             + "or Campus Virtual in a browser saved them): read them again; nothing was sent."),
 
@@ -110,7 +112,8 @@ public static class ProblemTypes
         new(Rfc9110 + "15.5.1", [400], "A 400 without a type of its own (a study group, subject offer, reminder time, push token or date "
             + "range that isn't valid; a list of file ids to link that is empty or too long)."),
         new(Rfc9110 + "15.5.5", [404], "A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no "
-            + "such Campus Virtual assignment, activity, file or kept course; a file link that isn't one this server signed)."),
+            + "such Campus Virtual assignment, activity, file or kept course, questionnaire page or submission; a file link that isn't one this "
+            + "server signed)."),
         new(Rfc9110 + "15.6.1", [500], "An unexpected error (logged with requestId)."),
         new(Rfc9110 + "15.6.3", [502], "The push service couldn't be reached."),
         new(Rfc9110 + "15.6.5", [504], "The request took too long and was cancelled."),

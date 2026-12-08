@@ -43,6 +43,15 @@ public static class CampusVirtualProblems
         "A fresh read of Campus Virtual says it wouldn't accept this change, so nothing was sent.",
         reason is null ? null : new Dictionary<string, object?> { ["reason"] = reason });
 
+    /// <summary>409 <c>campus-virtual-not-allowed</c> with Moodle's own reason (a questionnaire closed, answered already) or
+    /// the API's (a page that can't move that way).</summary>
+    public static ProblemHttpResult NotAllowedBecause(string detail) => Problems.Of(StatusCodes.Status409Conflict,
+        "campus-virtual-not-allowed", "Campus Virtual doesn't allow this now", detail);
+
+    public static ProblemHttpResult QuestionnaireUnsupported() => Problems.Of(StatusCodes.Status409Conflict,
+        "campus-virtual-questionnaire-unsupported", "Answered on Campus Virtual",
+        "This questionnaire has a page CampusPulse can't show (a question type or layout it doesn't know): answer it on Campus Virtual.");
+
     public static ProblemHttpResult InvalidInput(IReadOnlyList<CampusVirtualInputProblem> problems) => Problems.Of(
         StatusCodes.Status400BadRequest, "campus-virtual-invalid-input", "Not accepted by the activity's rules",
         "What was sent breaks the activity's rules (inputProblems), so nothing was written.",
