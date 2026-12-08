@@ -153,6 +153,27 @@ public sealed class RequestLimitTests
         Assert.False(health.Headers.Contains("Server"));
     }
 
+    /// <summary>A quiz attempt's answers can carry an essay: those calls take more than the general limit (here 1 KiB), up
+    /// to their own (2 MB).</summary>
+    [Fact]
+    public async Task A_quiz_answers_call_takes_more_than_the_general_limit()
+    {
+        using var factory = new KestrelFactory();
+        factory.UseKestrel(0);
+        factory.StartServer();
+        var client = factory.CreateClient();
+        var essay = $$"""{ "answers": [{ "slot": 8, "sequenceCheck": 1, "text": "{{new string('x', 8192)}}" }] }""";
+        var request = new HttpRequestMessage(HttpMethod.Put, "/me/campus-virtual/quizzes/109/attempts/99/answers")
+        {
+            Content = new StringContent(essay, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestAuth.Token(oid: "oid-ana"));
+
+        // Past the body limit, on to the app (which then can't reach its database here).
+        Assert.NotEqual(HttpStatusCode.RequestEntityTooLarge, (await client.SendAsync(request)).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await client.SendAsync(PutSettings($$"""{ "studyGroupId": null, "padding": "{{new string('x', 8192)}}" }"""))).StatusCode);
+    }
+
     private sealed class SlowFactory : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)

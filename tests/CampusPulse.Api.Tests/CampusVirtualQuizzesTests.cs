@@ -248,9 +248,10 @@ public sealed class CampusVirtualQuizzesApiTests(PostgresAppFactory factory) : I
         Assert.Equal((CampusVirtualQuizAttemptReason?)CampusVirtualQuizAttemptReason.UnsupportedTypes, allTypes.Reason);
         Assert.Equal(["ddimageortext", "ddmarker"], allTypes.UnsupportedTypes);
 
+        // Every type drawn, no secure window: taken in the app.
         var sequential = await app.Read<CampusVirtualQuiz>(await app.Get(student, "/me/campus-virtual/quizzes/111"));
-        Assert.Equal(((CampusVirtualQuizAttemptReason?)CampusVirtualQuizAttemptReason.NotInAppYet, (bool?)true),
-            (sequential.Reason, sequential.Rules.Sequential));
+        Assert.Equal((CampusVirtualQuizAttemptMode.InApp, (CampusVirtualQuizAttemptReason?)null, (bool?)true),
+            (sequential.AttemptMode, sequential.Reason, sequential.Rules.Sequential));
 
         var closed = await app.Read<CampusVirtualQuiz>(await app.Get(student, "/me/campus-virtual/quizzes/118"));
         Assert.Equal((CampusVirtualQuizState.Closed, false), (closed.State, closed.CanStart));

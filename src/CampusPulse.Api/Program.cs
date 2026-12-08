@@ -60,7 +60,8 @@ builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadReq
 
 // The contract describes the error bodies too (OpenApiProblems): every type, and each response's extension fields.
 builder.Services.AddOpenApi(options =>
-    ForumPostForm.AddForumPostFormSchema(SaveSubmissionForm.AddSubmissionFormSchema(options.AddBearerSecurity())).AddProblemSchemas());
+    QuizAttachmentsForm.AddQuizAttachmentsFormSchema(ForumPostForm.AddForumPostFormSchema(SaveSubmissionForm.AddSubmissionFormSchema(
+        options.AddBearerSecurity()))).AddProblemSchemas());
 
 builder.Services.AddSingleton(TimeProvider.System);
 

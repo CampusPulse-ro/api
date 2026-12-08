@@ -36,6 +36,7 @@ public static class OpenApiProblems
     public const string CampusVirtualInputProblem = "CampusVirtualInputProblem";
     public const string CampusVirtualWriteRefusedProblem = "CampusVirtualWriteRefusedProblem";
     public const string CampusVirtualNoAccessProblem = "CampusVirtualNoAccessProblem";
+    public const string CampusVirtualQuizProblem = "CampusVirtualQuizProblem";
     private const string ProblemJson = "application/problem+json";
 
     /// <summary>A ProblemDetails response of <paramref name="status"/> whose body is the documented
@@ -199,7 +200,7 @@ public static class OpenApiProblems
             Type = JsonSchemaType.Object,
             Description = "Why what was sent breaks the activity's rules. kind says which; the other fields are there when it has them: "
                 + "tooManyWords (words, limit), tooMany (max), tooBig (name, maxBytes), wrongType (name, types), sizeMismatch (name), subject (max), "
-                + "tooLong (max).",
+                + "tooLong (max); a quiz answer's problem also has its slot, and answer the part it is about (name).",
             Properties = new Dictionary<string, IOpenApiSchema>
             {
                 ["kind"] = EnumOf<CampusVirtual.CampusVirtualInputProblemKind>("What is wrong."),
@@ -214,6 +215,7 @@ public static class OpenApiProblems
                     Items = Text("An extension, as .pdf."),
                     Description = "The types the assignment accepts.",
                 },
+                ["slot"] = Integer("A quiz answer's problem: the question's slot."),
             },
             Required = new HashSet<string> { "kind" },
         };
@@ -239,6 +241,34 @@ public static class OpenApiProblems
                 },
             },
             ["historyAvailable"]);
+        schemas[CampusVirtualQuizProblem] = Extended(document,
+            "The 409 of a quiz attempt's calls: campus-virtual-quiz-not-in-app (attemptReason, unsupportedTypes), campus-virtual-quiz-not-allowed "
+            + "(refusal; preventReasons when an attempt can't start), campus-virtual-quiz-changed (slots); campus-virtual-quiz-password-needed, "
+            + "campus-virtual-not-connected and campus-virtual-reconnect have none.",
+            new Dictionary<string, IOpenApiSchema>
+            {
+                ["attemptReason"] = EnumOf<CampusVirtual.CampusVirtualQuizAttemptReason>("Why the attempt is taken on Campus Virtual."),
+                ["unsupportedTypes"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Array,
+                    Items = Text("A question type, as ddmarker."),
+                    Description = "The quiz's question types the app doesn't draw.",
+                },
+                ["refusal"] = EnumOf<CampusVirtual.CampusVirtualQuizRefusal>("Why the attempt doesn't take this now."),
+                ["preventReasons"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Array,
+                    Items = Text("A reason, in the student's language."),
+                    Description = "cannotStart: Moodle's own reasons.",
+                },
+                ["slots"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Array,
+                    Items = Integer("A question's slot."),
+                    Description = "campus-virtual-quiz-changed: the questions saved elsewhere since they were read.",
+                },
+            },
+            []);
         schemas[CampusVirtualWriteRefusedProblem] = Extended(document,
             "The 422 of Campus Virtual's writes: campus-virtual-write-refused, Moodle's reasons as plain text (often one).",
             new Dictionary<string, IOpenApiSchema> { ["reasons"] = new OpenApiSchema { Type = JsonSchemaType.Array, Items = Text("A reason.") } },

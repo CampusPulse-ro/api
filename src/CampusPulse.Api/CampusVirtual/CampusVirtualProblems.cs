@@ -65,8 +65,37 @@ public static class CampusVirtualProblems
     public static ProblemHttpResult NotFound() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found",
         detail: "Campus Virtual has no such thing for this student, or CampusPulse doesn't.");
 
+    public static ProblemHttpResult QuizNotInApp(CampusVirtualQuizAttemptReason reason, IReadOnlyList<string> unsupportedTypes) => Problems.Of(
+        StatusCodes.Status409Conflict, "campus-virtual-quiz-not-in-app", "Taken on Campus Virtual",
+        "This quiz's attempt is taken on Campus Virtual (attemptReason), so nothing was sent.",
+        new Dictionary<string, object?> { ["attemptReason"] = reason, ["unsupportedTypes"] = unsupportedTypes });
+
+    public static ProblemHttpResult QuizNotAllowed(CampusVirtualQuizRefusal refusal, IReadOnlyList<string>? preventReasons = null) => Problems.Of(
+        StatusCodes.Status409Conflict, "campus-virtual-quiz-not-allowed", "Not now in this attempt",
+        preventReasons is { Count: > 0 } ? string.Join(" ", preventReasons) : "A fresh read says Campus Virtual wouldn't take this now, so nothing was sent.",
+        preventReasons is null
+            ? new Dictionary<string, object?> { ["refusal"] = refusal }
+            : new Dictionary<string, object?> { ["refusal"] = refusal, ["preventReasons"] = preventReasons });
+
+    public static ProblemHttpResult QuizPasswordNeeded() => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-quiz-password-needed",
+        "The quiz password is needed", "This quiz has a password: start (or continue) the attempt with it.");
+
+    public static ProblemHttpResult QuizPasswordWrong() => Problems.Of(StatusCodes.Status422UnprocessableEntity, "campus-virtual-quiz-password-wrong",
+        "That password isn't right", "Campus Virtual didn't accept the quiz password; nothing was started.");
+
+    public static ProblemHttpResult QuizChanged(IReadOnlyList<int> slots) => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-quiz-changed",
+        "Changed somewhere else", "These questions were saved somewhere else since they were read (another device, or Campus Virtual in a "
+        + "browser): read them again. Nothing was sent.", new Dictionary<string, object?> { ["slots"] = slots });
+
     public static ProblemHttpResult WriteRefused(MoodleWriteRefusedException e) => Problems.Of(StatusCodes.Status422UnprocessableEntity,
         "campus-virtual-write-refused", "Campus Virtual didn't make the change",
         string.Join(" ", e.Reasons.Where(r => r.Length > 0)) is { Length: > 0 } detail ? detail : null,
         new Dictionary<string, object?> { ["reasons"] = e.Reasons });
+}
+
+/// <summary>A problem found deep inside a Campus Virtual request (a quiz attempt's fresh read refusing it):
+/// <see cref="CampusVirtualEndpoints.UseAsync{T}"/> answers it as it is.</summary>
+public sealed class CampusVirtualProblemException(ProblemHttpResult problem) : Exception(problem.ProblemDetails.Title)
+{
+    public ProblemHttpResult Problem { get; } = problem;
 }

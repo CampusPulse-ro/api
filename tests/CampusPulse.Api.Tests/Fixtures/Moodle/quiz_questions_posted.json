@@ -1,0 +1,498 @@
+{
+  "function": "quiz_questions_posted",
+  "calls": [
+    {
+      "label": "what the lab posted per type",
+      "request": null,
+      "response": [
+        {
+          "qtype": "description",
+          "slot": 1,
+          "page": 0,
+          "posted": [
+            {
+              "name": "q99:1_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:1_:sequencecheck",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "qtype": "multichoice",
+          "slot": 2,
+          "page": 1,
+          "posted": [
+            {
+              "name": "q99:2_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:2_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:2_answer",
+              "value": "0"
+            }
+          ]
+        },
+        {
+          "qtype": "multichoice",
+          "slot": 3,
+          "page": 2,
+          "posted": [
+            {
+              "name": "q99:3_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:3_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:3_choice0",
+              "value": "1"
+            },
+            {
+              "name": "q99:3_choice1",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "qtype": "truefalse",
+          "slot": 4,
+          "page": 3,
+          "posted": [
+            {
+              "name": "q99:4_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:4_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:4_answer",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "qtype": "shortanswer",
+          "slot": 5,
+          "page": 4,
+          "posted": [
+            {
+              "name": "q99:5_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:5_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:5_answer",
+              "value": "frog"
+            }
+          ]
+        },
+        {
+          "qtype": "numerical",
+          "slot": 6,
+          "page": 5,
+          "posted": [
+            {
+              "name": "q99:6_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:6_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:6_answer",
+              "value": "3.14"
+            }
+          ]
+        },
+        {
+          "qtype": "numerical",
+          "slot": 7,
+          "page": 6,
+          "posted": [
+            {
+              "name": "q99:7_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:7_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:7_answer",
+              "value": "29.7"
+            },
+            {
+              "name": "q99:7_unit",
+              "value": "cm"
+            }
+          ]
+        },
+        {
+          "qtype": "essay",
+          "slot": 8,
+          "page": 7,
+          "posted": [
+            {
+              "name": "q99:8_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:8_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:8_answer",
+              "value": "<p>My essay: <strong>bold</strong>, a list<ul><li>one</li></ul> and emoji 😀 ăîșț.</p>"
+            },
+            {
+              "name": "q99:8_answerformat",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "qtype": "essay",
+          "slot": 9,
+          "page": 8,
+          "posted": [
+            {
+              "name": "q99:9_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:9_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:9_answer",
+              "value": "<p>My essay: <strong>bold</strong>, a list<ul><li>one</li></ul> and emoji 😀 ăîșț.</p>"
+            },
+            {
+              "name": "q99:9_answerformat",
+              "value": "1"
+            },
+            {
+              "name": "q99:9_answer:itemid",
+              "value": "338511134"
+            },
+            {
+              "name": "q99:9_attachments",
+              "value": "759732997"
+            }
+          ]
+        },
+        {
+          "qtype": "essay",
+          "slot": 10,
+          "page": 9,
+          "posted": [
+            {
+              "name": "q99:10_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:10_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:10_answer",
+              "value": "<p>My essay: <strong>bold</strong>, a list<ul><li>one</li></ul> and emoji 😀 ăîșț.</p>"
+            },
+            {
+              "name": "q99:10_answerformat",
+              "value": "2"
+            }
+          ]
+        },
+        {
+          "qtype": "match",
+          "slot": 11,
+          "page": 10,
+          "posted": [
+            {
+              "name": "q99:11_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:11_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:11_sub0",
+              "value": "1"
+            },
+            {
+              "name": "q99:11_sub1",
+              "value": "1"
+            },
+            {
+              "name": "q99:11_sub2",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "qtype": "randomsamatch",
+          "slot": 12,
+          "page": 11,
+          "posted": [
+            {
+              "name": "q99:12_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:12_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:12_sub0",
+              "value": "1"
+            },
+            {
+              "name": "q99:12_sub1",
+              "value": "1"
+            },
+            {
+              "name": "q99:12_sub2",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "qtype": "ddwtos",
+          "slot": 13,
+          "page": 12,
+          "posted": [
+            {
+              "name": "q99:13_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:13_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:13_p1",
+              "value": "2"
+            },
+            {
+              "name": "q99:13_p2",
+              "value": "3"
+            },
+            {
+              "name": "q99:13_p3",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "qtype": "gapselect",
+          "slot": 14,
+          "page": 13,
+          "posted": [
+            {
+              "name": "q99:14_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:14_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:14_p1",
+              "value": "1"
+            },
+            {
+              "name": "q99:14_p2",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "qtype": "ddimageortext",
+          "slot": 15,
+          "page": 14,
+          "posted": [
+            {
+              "name": "q99:15_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:15_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:15_p1",
+              "value": "2"
+            },
+            {
+              "name": "q99:15_p2",
+              "value": "3"
+            },
+            {
+              "name": "q99:15_p3",
+              "value": "1"
+            },
+            {
+              "name": "q99:15_p4",
+              "value": "2"
+            },
+            {
+              "name": "q99:15_p5",
+              "value": "3"
+            },
+            {
+              "name": "q99:15_p6",
+              "value": "1"
+            },
+            {
+              "name": "q99:15_p7",
+              "value": "2"
+            },
+            {
+              "name": "q99:15_p8",
+              "value": "3"
+            }
+          ]
+        },
+        {
+          "qtype": "ddmarker",
+          "slot": 16,
+          "page": 15,
+          "posted": [
+            {
+              "name": "q99:16_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:16_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:16_c1",
+              "value": "100,100"
+            },
+            {
+              "name": "q99:16_c2",
+              "value": "100,100"
+            }
+          ]
+        },
+        {
+          "qtype": "multianswer",
+          "slot": 17,
+          "page": 16,
+          "posted": [
+            {
+              "name": "q99:17_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:17_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:17_sub1_answer",
+              "value": "frog"
+            },
+            {
+              "name": "q99:17_sub2_answer",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "qtype": "calculated",
+          "slot": 18,
+          "page": 17,
+          "posted": [
+            {
+              "name": "q99:18_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:18_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:18_answer",
+              "value": "5"
+            }
+          ]
+        },
+        {
+          "qtype": "calculatedsimple",
+          "slot": 19,
+          "page": 18,
+          "posted": [
+            {
+              "name": "q99:19_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:19_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:19_answer",
+              "value": "5"
+            }
+          ]
+        },
+        {
+          "qtype": "calculatedmulti",
+          "slot": 20,
+          "page": 19,
+          "posted": [
+            {
+              "name": "q99:20_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:20_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:20_answer",
+              "value": "0"
+            }
+          ]
+        },
+        {
+          "qtype": "ordering",
+          "slot": 21,
+          "page": 20,
+          "posted": [
+            {
+              "name": "q99:21_:flagged",
+              "value": "0"
+            },
+            {
+              "name": "q99:21_:sequencecheck",
+              "value": "1"
+            },
+            {
+              "name": "q99:21_response_27",
+              "value": "ordering_item_8af0f5c3edad8d8e158ff27b9f03afac,ordering_item_971fd8cc345d8bd9f92e9f7d88fdf20c,ordering_item_0ba29c6a1afacf586b03a26162c72274,ordering_item_5a35edab0f2bf86dfa3901baa8c235dc,ordering_item_ac5fc041de63c8c5b34d0aabb96cf33d,ordering_item_497031794414a552435f90151ac3b54b"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

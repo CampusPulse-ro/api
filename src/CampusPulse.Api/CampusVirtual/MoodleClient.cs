@@ -96,6 +96,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             throw new InvalidOperationException($"{function} is allowed only for assignment submission comments.");
         }
 
+        CheckQuizAttemptCall(function, parameters);
         return await CallAsync(session, function, parameters, write: false, cancellationToken);
     }
 
@@ -154,8 +155,101 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             throw new InvalidOperationException($"{function} is allowed only for one comment on an assignment submission.");
         }
 
+        if (function == MoodleFunctions.QuizViewAttempt)
+        {
+            throw new InvalidOperationException($"{function} is allowed only through {nameof(MoveQuizAttemptForwardAsync)}.");
+        }
+
+        CheckQuizAttemptCall(function, parameters);
         return await CallAsync(session, function, parameters, write: true, cancellationToken);
     }
+
+    /// <summary>
+    /// Moves the student's sequential quiz attempt <paramref name="attemptId"/> to <paramref name="page"/>
+    /// (<see cref="MoodleFunctions.QuizViewAttempt"/>, the one <c>*_view_*</c> call allowed: nothing else moves a sequential
+    /// attempt's current page). Only after a fresh read showed the attempt on the page before <paramref name="page"/>, so a
+    /// sequential attempt only ever moves forward, one page at a time; <paramref name="parameters"/> carries the quiz password
+    /// when the quiz has one.
+    /// </summary>
+    public Task<JsonElement> MoveQuizAttemptForwardAsync(MoodleSession session, long attemptId, int page, MoodleParams? password,
+        CancellationToken cancellationToken)
+    {
+        Allow(MoodleFunctions.QuizViewAttempt, MoodleFunctions.Write, "write");
+        var parameters = new MoodleParams().Add("attemptid", attemptId).Add("page", page);
+        foreach (var pair in password?.Pairs ?? [])
+        {
+            parameters.Add(pair.Key, pair.Value);
+        }
+
+        CheckQuizAttemptCall(MoodleFunctions.QuizViewAttempt, parameters);
+        return CallAsync(session, MoodleFunctions.QuizViewAttempt, parameters, write: true, cancellationToken);
+    }
+
+    /// <summary>The parameters each quiz attempt function may go out with: its ids, the quiz password as the only preflight
+    /// data, and answers only as a question's own fields (<c>q&lt;usage&gt;:&lt;slot&gt;_…</c>, never <c>:flagged</c>: flags go
+    /// through <see cref="MoodleFunctions.UpdateQuestionFlag"/> alone). Never <c>forcenew</c>, never a page's redo or any other
+    /// form field Moodle reads from a whole page post.</summary>
+    private static void CheckQuizAttemptCall(string function, MoodleParams? parameters)
+    {
+        string[]? fixedKeys = function switch
+        {
+            MoodleFunctions.QuizStartAttempt => ["quizid"],
+            MoodleFunctions.QuizAttemptData or MoodleFunctions.QuizViewAttempt => ["attemptid", "page"],
+            MoodleFunctions.QuizAttemptSummary => ["attemptid"],
+            MoodleFunctions.QuizSaveAttempt => ["attemptid"],
+            MoodleFunctions.QuizProcessAttempt => ["attemptid", "finishattempt", "timeup"],
+            MoodleFunctions.UpdateQuestionFlag => ["qubaid", "questionid", "qaid", "slot", "checksum", "newstate"],
+            _ => null,
+        };
+        if (fixedKeys is null)
+        {
+            return;
+        }
+
+        var pairs = parameters?.Pairs ?? [];
+        var keys = pairs.Select(p => p.Key).ToList();
+        var takesData = function is MoodleFunctions.QuizSaveAttempt or MoodleFunctions.QuizProcessAttempt;
+        var takesPassword = function != MoodleFunctions.UpdateQuestionFlag;
+        var ok = fixedKeys.All(k => keys.Count(x => x == k) == 1);
+        var data = 0;
+        foreach (var (key, value) in pairs)
+        {
+            if (fixedKeys.Contains(key, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            if (takesPassword && ((key == "preflightdata[0][name]" && value == "quizpassword") || key == "preflightdata[0][value]"))
+            {
+                continue;
+            }
+
+            if (takesData && QuizDataKey().Match(key) is { Success: true } match)
+            {
+                // data[i][name] is a question field (never its flag); data[i][value] follows its own name.
+                ok &= match.Groups[2].Value == "name"
+                    ? QuizFieldName().IsMatch(value) && match.Groups[1].Value == data.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : keys.Contains($"data[{match.Groups[1].Value}][name]");
+                data += match.Groups[2].Value == "name" ? 1 : 0;
+                continue;
+            }
+
+            ok = false;
+        }
+
+        if (!ok || keys.Contains("preflightdata[0][name]") != keys.Contains("preflightdata[0][value]"))
+        {
+            throw new InvalidOperationException($"{function} is allowed only with its ids, the quiz password and the questions' own fields.");
+        }
+    }
+
+    [GeneratedRegex(@"^data\[(\d+)\]\[(name|value)\]$")]
+    private static partial Regex QuizDataKey();
+
+    /// <summary>A question's own field (<c>q99:2_answer</c>, <c>q99:2_:sequencecheck</c>, <c>q99:9_answer:itemid</c>,
+    /// <c>q104:1_-submit</c>), never its flag.</summary>
+    [GeneratedRegex(@"^q\d+:\d+_(?!:flagged$)[A-Za-z0-9_:\-]{1,64}$")]
+    private static partial Regex QuizFieldName();
 
     /// <summary>
     /// Streams one file of exactly <paramref name="length"/> bytes into the student's private draft area
@@ -487,7 +581,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         }
 
         var message = Text(body, "message") ?? Text(body, "error");
-        return new MoodleErrorException(Slug(errorCode), message is null ? null : MoodleText.Plain(message));
+        return new MoodleErrorException(Slug(errorCode, message), message is null ? null : MoodleText.Plain(message));
     }
 
     private static string OutcomeOf(Exception error) => error switch
@@ -554,9 +648,25 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
     private static string? Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    /// <summary>An error code as Moodle writes them (<c>invalidrecord</c>, <c>nopermissions</c>); anything else, which
-    /// could carry text, is <c>unknown</c>.</summary>
-    private static string Slug(string code) => ErrorCodeShape().IsMatch(code) ? code : "unknown";
+    /// <summary>
+    /// An error code as Moodle writes them (<c>invalidrecord</c>, <c>nopermissions</c>). The quiz throws a few with a sentence
+    /// for a code (measured on the lab): <c>Out of sequence access</c> and <c>Invalid page number</c> get slugs of their own,
+    /// and a failed preflight check (the quiz password: Moodle throws the access rule's own message, in the student's
+    /// language, as the code of a <c>quiz</c> exception, so its message is <c>quiz/&lt;that sentence&gt;</c>) is
+    /// <see cref="QuizPreflightFailed"/>. Anything else, which could carry text, is <c>unknown</c>.
+    /// </summary>
+    private static string Slug(string code, string? message) =>
+        ErrorCodeShape().IsMatch(code) ? code
+        : code == "Out of sequence access" ? QuizOutOfSequence
+        : code == "Invalid page number" ? "invalidpagenumber"
+        : message is not null && message.StartsWith("quiz/", StringComparison.Ordinal) ? QuizPreflightFailed
+        : "unknown";
+
+    /// <summary>The slug of Moodle's "Out of sequence access": a page of a sequential attempt that isn't the current one.</summary>
+    public const string QuizOutOfSequence = "outofsequenceaccess";
+
+    /// <summary>The slug of a quiz's failed preflight check: the quiz password was wrong or missing.</summary>
+    public const string QuizPreflightFailed = "quizpreflightfailed";
 
     [GeneratedRegex("^[a-z0-9_]{1,64}$")]
     private static partial Regex ErrorCodeShape();

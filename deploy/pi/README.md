@@ -196,8 +196,8 @@ connection.
   stay inside the unit's writable `BindPaths` folder or the API refuses to start); secrets stay in the
   env files.
 - nginx: [`nginx-campuspulse.conf`](nginx-campuspulse.conf) (both names; DNS: CNAMEs to `thorsp.net`; TLS by
-  certbot, cert `campuspulse`; bodies up to 1 MB, except a Campus Virtual submission's, up to 105 MB, which has its own
-  `location`) and [`nginx-campuspulse-request-id.conf`](nginx-campuspulse-request-id.conf) in
+  certbot, cert `campuspulse`; bodies up to 1 MB, except Campus Virtual's submissions, forum posts and quiz attempts'
+  writes (answers can carry an essay, an essay its attachments), up to 105 MB, which have their own `location`) and [`nginx-campuspulse-request-id.conf`](nginx-campuspulse-request-id.conf) in
   `/etc/nginx/conf.d/`.
 - tinyproxy: write [`tinyproxy.conf`](tinyproxy.conf) to `/etc/tinyproxy/` and [`egress-allow`](egress-allow) to
   `/etc/tinyproxy/campuspulse-allow` BEFORE `apt install tinyproxy -o Dpkg::Options::=--force-confold` (its

@@ -84,6 +84,15 @@ public static class ProblemTypes
             + "historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId})."),
         new("campus-virtual-link-expired", [403], "A file link (GET /campus-virtual/files/{fileId}?exp=&sig=) is past its expiry: ask for a "
             + "new one (POST /me/campus-virtual/files/{fileId}/link)."),
+        new("campus-virtual-quiz-not-in-app", [409], "The quiz's attempt is taken on Campus Virtual (attemptReason: the secure window, Safe "
+            + "Exam Browser, a question type the app doesn't draw (unsupportedTypes) or a rule it doesn't handle); nothing was sent."),
+        new("campus-virtual-quiz-not-allowed", [409], "A fresh read says Moodle wouldn't take this in the attempt now, so nothing was sent: "
+            + "refusal says why (preventReasons: Moodle's own sentences when an attempt can't start)."),
+        new("campus-virtual-quiz-password-needed", [409], "The quiz has a password and none is kept for this attempt: ask the student, then "
+            + "POST /me/campus-virtual/quizzes/{cmid}/attempts with it (it continues the attempt)."),
+        new("campus-virtual-quiz-password-wrong", [422], "Moodle didn't accept the quiz password; nothing was started."),
+        new("campus-virtual-quiz-changed", [409], "These questions (slots) changed since the read the answers were given on (another device "
+            + "or Campus Virtual in a browser saved them): read them again; nothing was sent."),
 
         // Problems written without a type of their own: ASP.NET links the status's section of RFC 9110. Read title and
         // detail for which one.

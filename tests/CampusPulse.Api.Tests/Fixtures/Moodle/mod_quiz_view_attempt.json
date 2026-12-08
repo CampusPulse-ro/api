@@ -1,0 +1,16 @@
+{
+  "function": "mod_quiz_view_attempt",
+  "calls": [
+    {
+      "label": "sequential view_attempt page 1 (sets currentpage)",
+      "request": {
+        "attemptid": 101,
+        "page": 1
+      },
+      "response": {
+        "status": true,
+        "warnings": []
+      }
+    }
+  ]
+}

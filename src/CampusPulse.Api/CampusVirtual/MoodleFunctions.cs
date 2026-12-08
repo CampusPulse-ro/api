@@ -17,7 +17,9 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <item><c>tool_mobile_call_external_functions</c>: it calls other functions, bypassing both lists;</item>
 /// <item><c>tool_mobile_get_autologin_key</c>: it turns the token into a logged-in browser session;</item>
 /// <item>anything that changes the account, password, profile, preferences or privacy data;</item>
-/// <item>any <c>*_view_*</c> function: they look harmless but record views and activity completion.</item>
+/// <item>any <c>*_view_*</c> function: they look harmless but record views and activity completion. The one exception is
+/// <see cref="QuizViewAttempt"/>, the only call that moves a sequential quiz attempt to its next page (<see cref="IsNever"/>
+/// lets exactly that name through).</item>
 /// </list>
 /// Every function is here with the reason the API calls it; a new one comes with its own.
 /// </summary>
@@ -168,6 +170,15 @@ public static partial class MoodleFunctions
     /// which logs a view).</summary>
     public const string QuizAttemptReview = "mod_quiz_get_attempt_review";
 
+    /// <summary>A page of the student's own quiz attempt in progress: its questions as Moodle renders them (the API turns them
+    /// into typed questions), their sequence checks and the attempt's state and deadline. In a sequential quiz Moodle refuses
+    /// any page but the current one. Read before every write to the attempt, and again after it.</summary>
+    public const string QuizAttemptData = "mod_quiz_get_attempt_data";
+
+    /// <summary>Every question of the student's own attempt with its state and flag (the question map, and the summary
+    /// before finishing). It also answers for an attempt in its grace period, where the pages are closed.</summary>
+    public const string QuizAttemptSummary = "mod_quiz_get_attempt_summary";
+
     /// <summary>A person's profile in courses the student shares with them (roles, groups, the email when its owner shows
     /// it to course participants).</summary>
     public const string CourseUserProfiles = "core_user_get_course_user_profiles";
@@ -204,6 +215,30 @@ public static partial class MoodleFunctions
     /// <summary>A comment on the student's own submission, when <see cref="Comments"/> says the student may post. Sent
     /// without a confirmation dialog: the Send button names who reads it (Sebastian's chat decision).</summary>
     public const string AddComments = "core_comment_add_comments";
+
+    /// <summary>Starts the student's attempt at a quiz the app may run (no secure window, no Safe Exam Browser, every question
+    /// type drawn by the app) when <see cref="QuizAccessInformation"/> says they may start one, with the quiz password when it
+    /// has one (a wrong one starts nothing). Clients confirm it first (twice for the last attempt).</summary>
+    public const string QuizStartAttempt = "mod_quiz_start_attempt";
+
+    /// <summary>Saves the student's answers in their own attempt in progress (autosave: nothing is graded), after a fresh
+    /// read of the questions' pages checked every answer against its question.</summary>
+    public const string QuizSaveAttempt = "mod_quiz_save_attempt";
+
+    /// <summary>Submits answers in the student's own attempt: an interactive question's Check and Try again, a sequential
+    /// quiz's page before moving on, the attempt's end when the timer runs out, and finishing it (irreversible: only with the
+    /// client's explicit confirmation, after its second step).</summary>
+    public const string QuizProcessAttempt = "mod_quiz_process_attempt";
+
+    /// <summary>The one <c>*_view_*</c> function allowed: in a sequential quiz it is the only call that moves the attempt to its
+    /// next page (the official app calls it on every page change; without it the student could go back). It logs a view of
+    /// the attempt. Sent only to move one page forward, from the current page, through
+    /// <see cref="MoodleClient.MoveQuizAttemptForwardAsync"/>.</summary>
+    public const string QuizViewAttempt = "mod_quiz_view_attempt";
+
+    /// <summary>Flags or unflags a question of the student's own attempt (a marker for themselves), with the checksum Moodle
+    /// put in the question's HTML.</summary>
+    public const string UpdateQuestionFlag = "core_question_update_flag";
 
     /// <summary>Deletes the student's own comment, when <see cref="Comments"/> marks it deletable.</summary>
     public const string DeleteComments = "core_comment_delete_comments";
@@ -328,6 +363,8 @@ public static partial class MoodleFunctions
         QuizFeedbackForGrade,
         QuizAttemptAccessInformation,
         QuizAttemptReview,
+        QuizAttemptData,
+        QuizAttemptSummary,
     };
 
     public static readonly IReadOnlySet<string> Write = new HashSet<string>(StringComparer.Ordinal)
@@ -359,11 +396,16 @@ public static partial class MoodleFunctions
         DeclineContactRequest,
         BlockUser,
         UnblockUser,
+        QuizStartAttempt,
+        QuizSaveAttempt,
+        QuizProcessAttempt,
+        QuizViewAttempt,
+        UpdateQuestionFlag,
     };
 
     /// <summary>True for a function that must never be called, whatever list it ends up on: a mistake in a list must
     /// not open these.</summary>
-    public static bool IsNever(string function) => Never().IsMatch(function);
+    public static bool IsNever(string function) => function != QuizViewAttempt && Never().IsMatch(function);
 
     [GeneratedRegex(@"^(tool_mobile_call_external_functions|tool_mobile_get_autologin_key|core_auth_|auth_|core_user_(update|set|add|agree|remove|delete)|tool_dataprivacy_|tool_policy_)|_view_")]
     private static partial Regex Never();

@@ -107,6 +107,9 @@ public static class CampusVirtualSetup
         builder.Services.AddScoped<CampusVirtualForums>();
         builder.Services.AddScoped<CampusVirtualChoices>();
         builder.Services.AddScoped<CampusVirtualQuizzes>();
+        builder.Services.AddScoped<CampusVirtualQuizPasswords>();
+        builder.Services.AddScoped<CampusVirtualQuizAttempts>();
+        builder.Services.AddMemoryCache();
         builder.Services.AddScoped<CampusVirtualChat>();
         builder.Services.AddScoped<Notifier>();
         builder.Services.AddScoped<CampusVirtualPolling>();
