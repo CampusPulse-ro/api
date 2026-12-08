@@ -91,6 +91,15 @@ public static class ProblemTypes
         new("campus-virtual-quiz-password-needed", [409], "The quiz has a password and none is kept for this attempt: ask the student, then "
             + "POST /me/campus-virtual/quizzes/{cmid}/attempts with it (it continues the attempt)."),
         new("campus-virtual-quiz-password-wrong", [422], "Moodle didn't accept the quiz password; nothing was started."),
+        new("conversion-unsupported", [422], "The office-file converter doesn't take this file: reason type (not one it converts), tooBig (over "
+            + "50 MB) or passwordProtected. Offer the download."),
+        new("conversion-failed", [422], "LibreOffice couldn't convert the file (reason load, crash or timeout); tried again once LibreOffice "
+            + "changes. Offer the download."),
+        new("conversion-unavailable", [503], "The converter can't be used right now: reason off (not running), busy (it stayed busy too "
+            + "long), source (Campus Virtual didn't give the file), error (ours) or full (no room for students' own files). Offer the "
+            + "download; asking again later starts afresh."),
+        new("conversion-limit", [429], "The student has as many files waiting (reason pending) or of their own kept (kept) as allowed: "
+            + "wait Retry-After seconds."),
         new("campus-virtual-quiz-changed", [409], "These questions (slots) changed since the read the answers were given on (another device "
             + "or Campus Virtual in a browser saved them): read them again; nothing was sent."),
 

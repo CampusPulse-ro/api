@@ -154,6 +154,66 @@ costs nothing but every student connecting again once, so it has no copy anywher
 - **Check:** after a restart `/me/campus-virtual` answers (not 503 `campus-virtual-not-configured`), and the start logs no
   `CampusVirtual__KeyFile is NOT set`.
 
+## Document converter
+
+Office previews and students' own files as PDF (main README, *Office previews*; #86) come from LibreOffice headless,
+run by systemd beside the API, never inside it:
+
+- **How:** [`campuspulse-convert.socket`](campuspulse-convert.socket) listens on `127.0.0.1:5096` (`Accept=yes`,
+  `MaxConnections=1`). Each connection starts one [`campuspulse-convert@.service`](campuspulse-convert@.service), which
+  runs [`campuspulse-convert.py`](campuspulse-convert.py) with the connection as stdin and stdout: a header and the file
+  in, the PDF out (the protocol is in the script). One conversion at a time for stage and prod together: systemd closes a
+  second connection unanswered, and the API puts that job back in its queue (for up to 5 minutes).
+- **Sandbox** (the service unit): a throwaway user (`DynamicUser`), no network (`PrivateNetwork`), the file system
+  read-only but for its own `/tmp`, `/home`, `/srv`, `/mnt`, `/nas`, `/var/lib`, `/var/log`, `/var/cache` (but the font
+  cache) and other data hidden, no capabilities, `@system-service` calls only, memory 1 GB without swap, 2 CPUs, 64
+  tasks, 120 s (the script kills LibreOffice at 60 s). Each conversion gets a fresh LibreOffice profile with macros off.
+  `systemd-analyze security campuspulse-convert@x.service` rates it 0.8 (SAFE). `ProcSubset=pid` is left out on
+  purpose: LibreOffice refuses to start without `/proc`'s own files.
+- **Who may connect:** only the two app users. The network guard ([`netguard.nft`](netguard.nft)) refuses any other
+  local user's new connection to 5096 and lets the app users make theirs.
+- **The cache:** each API unit's `CacheDirectory=campuspulse-<env>`, so `/var/cache/campuspulse-<env>` (0700, that
+  environment's user): `previews/` (PDFs by content hash, at most `Converter__CacheMaxBytes`, 2 GiB, the least recently
+  opened go first), `uploads/` (students' own files and their PDFs, 24 hours), `work/`. `/var/cache` is in no backup
+  (`pibackup`'s `paths.conf`), and losing it only means converting again.
+- **Logs:** `journalctl -u 'campuspulse-convert@*'` has one line per conversion (type, sizes, outcome, time; never a
+  name or content); the API logs `Conversion (preview, pptx, 11758 B): ready in 2.9 s`.
+
+**Installing it is a manual step**, like the units: until it is done, previews and conversions answer 503
+`conversion-unavailable` (`off`) and everything else works as before. On the Pi, from a checkout of `main`:
+
+```bash
+# 1. LibreOffice without its GUI (impress is already there) and the fonts Office documents expect
+#    (Carlito and Caladea have Calibri's and Cambria's metrics; Liberation, Arial's and Times's, is installed).
+sudo apt install --no-install-recommends libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+  fonts-crosextra-carlito fonts-crosextra-caladea
+# 2. The converter: its script and units.
+sudo install -D -m 644 deploy/pi/campuspulse-convert.py /usr/local/lib/campuspulse/campuspulse-convert.py
+sudo install -m 644 deploy/pi/campuspulse-convert.socket deploy/pi/campuspulse-convert@.service /etc/systemd/system/
+# 3. The guard (only the app users may connect), then the API units (the endpoint and their cache folder).
+sudo install -m 644 deploy/pi/netguard.nft /etc/campuspulse/netguard.nft && sudo nft -f /etc/campuspulse/netguard.nft
+sudo install -m 644 deploy/pi/campuspulse-api{,-stage}.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now campuspulse-convert.socket
+sudo systemctl restart campuspulse-api-stage   # prod: at its next deploy, or restart it too
+```
+
+4. **nginx:** add the `location = /me/campus-virtual/conversions` block of
+   [`nginx-campuspulse.conf`](nginx-campuspulse.conf) (50 MB bodies) to both server blocks of
+   `/etc/nginx/sites-available/campuspulse` by hand (the live file also has the piguard line and certbot's, so don't
+   copy it over), then `sudo nginx -t && sudo systemctl reload nginx`.
+
+**Check:** `printf 'VERSION\n' | nc -q 2 127.0.0.1 5096` as yourself is refused (the guard; `sudo nft list table inet
+campuspulse_guard` counts it), while the API's start logs no `Converter` error and a preview of an office file in the app
+turns `ready`. `journalctl -u 'campuspulse-convert@*' -n 5` shows the conversion. After a LibreOffice upgrade or a part
+added (apt), nothing needs doing: its version changes, and files that failed with the old one are tried again when
+asked.
+
+**Later (not built):** converting on ThorSPB as well. The protocol is plain TCP, so a second converter would only need a
+`Converter__Endpoint` per host and a reachable, guarded port; but ThorSPB sleeps when idle and the Pi converts a typical
+file in 1 to 3 seconds (more when it is busy), so a batch pre-conversion there (every office file of every course, ahead of the first ask)
+waits until the Pi's queue is shown to be too slow.
+
 ## Request ids
 
 nginx gives every request its own id and passes it to the app as `X-Request-Id`, ignoring any id the

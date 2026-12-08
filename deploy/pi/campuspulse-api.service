@@ -25,6 +25,12 @@ Environment=Logging__File__Path=/srv/campuspulse/logs/prod/api.log
 # (.nobackup), handed to the app as a systemd credential, which only this unit's user can read (README: Campus Virtual key).
 LoadCredential=campus-virtual-keys:/srv/campuspulse/.config/campuspulse/campus-virtual-keys/prod.keys
 Environment=CampusVirtual__KeyFile=%d/campus-virtual-keys
+# The office-file converter (campuspulse-convert.socket) and the PDFs it made, kept in this environment's own cache folder
+# (/var/cache: in no backup; systemd makes it, owned by this user, the one place besides the logs this unit writes).
+Environment=Converter__Endpoint=127.0.0.1:5096
+CacheDirectory=campuspulse-prod
+CacheDirectoryMode=0700
+Environment=Converter__CacheDirectory=/var/cache/campuspulse-prod
 # Re-apply the guard on every start (as root, '+'), so a flushed ruleset can't leave the app unguarded.
 ExecStartPre=+/usr/sbin/nft -f /etc/campuspulse/netguard.nft
 ExecStart=/opt/dotnet/dotnet /srv/campuspulse/apps/api-prod/current/CampusPulse.Api.dll

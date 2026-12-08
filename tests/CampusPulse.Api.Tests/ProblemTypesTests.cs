@@ -241,7 +241,7 @@ public sealed partial class ProblemTypesTests(CampusPulseAppFactory factory) : I
         var doc = await Document();
         string[] known = ["ProblemDetails", "EmailHintProblem", "AccountUsesAnotherEmailProblem", "WrongCodesProblem", "CampusVirtualErrorProblem",
             "CampusVirtualNotAllowedProblem", "CampusVirtualInvalidInputProblem", "CampusVirtualWriteRefusedProblem", "CampusVirtualNoAccessProblem",
-            "CampusVirtualQuizProblem"];
+            "CampusVirtualQuizProblem", "ConversionProblem"];
 
         foreach (var path in doc.GetProperty("paths").EnumerateObject())
         {

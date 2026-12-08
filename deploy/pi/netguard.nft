@@ -3,8 +3,9 @@
 # a flushed ruleset can't leave the app running unguarded.
 #
 # DENY BY DEFAULT. The app (and its migration bundle) may only answer connections made to it (nginx)
-# and open connections to its own Postgres on 127.0.0.1:5435 and to the egress proxy on 127.0.0.1:8899
-# (tinyproxy.conf + egress-allow: HTTPS to listed hosts only). Nothing else: not other local services,
+# and open connections to its own Postgres on 127.0.0.1:5435, to the egress proxy on 127.0.0.1:8899
+# (tinyproxy.conf + egress-allow: HTTPS to listed hosts only) and to the document converter on 127.0.0.1:5096
+# (campuspulse-convert.socket), which nobody else may reach. Nothing else: not other local services,
 # not the LAN or tailnet, and not the public internet, because the Pi's own public IP comes back
 # through the router's hairpin NAT looking like LAN traffic. If the app ever needs an outside service,
 # add its host to egress-allow, never a rule here.
@@ -13,6 +14,9 @@ flush table inet campuspulse_guard
 table inet campuspulse_guard {
 	chain output {
 		type filter hook output priority filter; policy accept;
+		# The document converter is the API's alone: any other local user's new connection to it is refused (its answers on
+		# the API's connections are established, so never matched here).
+		meta l4proto tcp ct state new ip daddr 127.0.0.1 tcp dport 5096 meta skuid != { "campuspulse-stage", "campuspulse-prod" } counter reject
 		meta skuid { "campuspulse-stage", "campuspulse-prod" } jump app_out
 		meta skuid "tinyproxy" jump proxy_out
 	}
@@ -23,6 +27,8 @@ table inet campuspulse_guard {
 		# The egress proxy (tinyproxy, 127.0.0.1:8899): it only lets them reach hosts in
 		# /etc/tinyproxy/campuspulse-allow (Microsoft sign-in metadata and keys).
 		meta l4proto tcp ct original ip daddr 127.0.0.1 ct original proto-dst 8899 accept
+		# The document converter (campuspulse-convert.socket): no network of its own, one file at a time.
+		meta l4proto tcp ct original ip daddr 127.0.0.1 ct original proto-dst 5096 accept
 		counter reject
 	}
 	# The egress proxy itself: DNS on Tailscale's resolver and HTTPS to public addresses only, so even a

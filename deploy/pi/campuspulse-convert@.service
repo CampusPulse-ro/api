@@ -1,0 +1,54 @@
+# One conversion (campuspulse-convert.socket): campuspulse-convert.py with the connection as stdin and stdout, as a throwaway
+# user, with no network, the file system read-only but for its own /tmp, private data hidden, and memory, CPU, tasks and time
+# capped. LibreOffice gets a fresh profile each time, macros off.
+[Unit]
+Description=CampusPulse document converter (one conversion)
+Documentation=https://github.com/CampusPulse-ro/api/blob/main/deploy/pi/README.md
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/local/lib/campuspulse/campuspulse-convert.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+# The PDF comes back within 60 s of the file (the script kills LibreOffice then); this is the backstop.
+RuntimeMaxSec=120
+MemoryMax=1G
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=64
+LimitFSIZE=512M
+Nice=10
+IOSchedulingClass=idle
+
+PrivateNetwork=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateIPC=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+# Other processes hidden. Not ProcSubset=pid: LibreOffice refuses to start without /proc's own files ("/proc not mounted").
+ProtectProc=invisible
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+# LibreOffice talks to itself over Unix sockets in its /tmp; nothing else (the network is private anyway).
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+UMask=0077
+# What a document could point at (a linked file) stays out of reach: the Pi's data, logs, backups, media and other services'.
+InaccessiblePaths=-/srv -/mnt -/nas -/var/lib -/var/log -/var/backups -/var/www -/boot -/root -/opt
+# /var/cache too (the API's PDFs and students' files are there), but for the system's font cache, read-only.
+TemporaryFileSystem=/var/cache:ro
+BindReadOnlyPaths=-/var/cache/fontconfig

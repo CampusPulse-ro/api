@@ -91,7 +91,8 @@ jobs:
       - name: Test
         run: dotnet test --no-build -c Release
 
-      # scripts/campus-virtual-courses.py (standard library only), against invented catalogs.
+      # scripts/campus-virtual-courses.py (standard library only), against invented catalogs; deploy/pi/campuspulse-convert.py
+      # with a stand-in LibreOffice.
       - name: Script tests
         run: python3 -m unittest discover -s scripts/tests -v
 
