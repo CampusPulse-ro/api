@@ -74,6 +74,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<CampusVirtualQuizPassword> CampusVirtualQuizPasswords => Set<CampusVirtualQuizPassword>();
 
+    public DbSet<CampusVirtualWatch> CampusVirtualWatches => Set<CampusVirtualWatch>();
+
     public DbSet<DocumentPreview> DocumentPreviews => Set<DocumentPreview>();
 
     public DbSet<CampusVirtualFileContent> CampusVirtualFileContents => Set<CampusVirtualFileContent>();
@@ -170,6 +172,19 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             password.HasOne<CampusVirtualConnection>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
             password.Ignore(p => p.Password);
             password.HasIndex(p => p.ExpiresAt);
+        });
+
+        // A student's "Remind me" for an opening (api#99): under the Campus Virtual connection, so disconnecting drops it.
+        modelBuilder.Entity<CampusVirtualWatch>(watch =>
+        {
+            watch.ToTable("campus_virtual_watches");
+            watch.HasKey(w => new { w.UserId, w.Kind, w.Cmid });
+            watch.Property(w => w.Kind).HasConversion<string>().HasMaxLength(16);
+            watch.Property(w => w.Cmid).ValueGeneratedNever();
+            watch.Property(w => w.CourseName).HasMaxLength(CampusVirtualWatch.NameMaxLength).IsRequired();
+            watch.Property(w => w.Name).HasMaxLength(CampusVirtualWatch.NameMaxLength).IsRequired();
+            watch.HasOne<CampusVirtualConnection>().WithMany().HasForeignKey(w => w.UserId).OnDelete(DeleteBehavior.Cascade);
+            watch.HasIndex(w => w.OpensAt); // the poller's due watches
         });
 
         // What CampusPulse keeps per student and course: names, visits, re-tags and the structure and grade snapshots

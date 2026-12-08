@@ -112,6 +112,7 @@ public static partial class CampusVirtualSetup
         builder.Services.AddScoped<CampusVirtualQuizzes>();
         builder.Services.AddScoped<CampusVirtualQuizPasswords>();
         builder.Services.AddScoped<CampusVirtualQuizAttempts>();
+        builder.Services.AddScoped<CampusVirtualWatches>();
         builder.Services.AddMemoryCache();
         // The office-file converter (DocumentConverterOptions): off unless its endpoint and cache are set.
         builder.Services.AddOptions<DocumentConverterOptions>().Bind(builder.Configuration.GetSection(DocumentConverterOptions.Section))

@@ -317,6 +317,15 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualFiles
         : closes is { } c && now > c ? CampusVirtualChoiceState.Closed
         : CampusVirtualChoiceState.Open;
 
+    /// <summary>A choice's or group choice's name and window, from what <see cref="FindAsync"/> read (no further call).</summary>
+    public static (string Name, DateTimeOffset? Opens, DateTimeOffset? Closes) WindowOf(ChoiceRef choice)
+    {
+        var name = MoodleText.Formatted(MoodleJson.String(choice.Source, "name") ?? "");
+        var (opens, closes) = choice.Kind == CampusVirtualChoiceKind.Group ? Dates(choice.Source)
+            : (MoodleJson.Time(choice.Source, "timeopen"), MoodleJson.Time(choice.Source, "timeclose"));
+        return (name, opens, closes);
+    }
+
     /// <summary>A group choice's window from its course-contents module (the plugin's own dates).</summary>
     private static (DateTimeOffset? Opens, DateTimeOffset? Closes) Dates(JsonElement module)
     {

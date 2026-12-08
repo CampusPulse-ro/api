@@ -371,6 +371,70 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.ToTable("campus_virtual_quiz_passwords", (string)null);
                 });
 
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualWatch", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<long>("Cmid")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cmid");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_at");
+
+                    b.Property<DateTimeOffset?>("ClosesAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closes_at");
+
+                    b.Property<long>("CourseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("course_id");
+
+                    b.Property<string>("CourseName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("course_name");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset?>("NotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notified_at");
+
+                    b.Property<DateTimeOffset>("OpensAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("opens_at");
+
+                    b.Property<DateTimeOffset?>("SoonAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("soon_at");
+
+                    b.HasKey("UserId", "Kind", "Cmid")
+                        .HasName("pk_campus_virtual_watches");
+
+                    b.HasIndex("OpensAt")
+                        .HasDatabaseName("ix_campus_virtual_watches_opens_at");
+
+                    b.ToTable("campus_virtual_watches", (string)null);
+                });
+
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.DocumentConversion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -585,6 +649,10 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.Property<bool>("Messages")
                         .HasColumnType("boolean")
                         .HasColumnName("messages");
+
+                    b.Property<bool>("Reminders")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reminders");
 
                     b.HasKey("UserId")
                         .HasName("pk_notification_settings");
@@ -1743,6 +1811,16 @@ namespace CampusPulse.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_campus_virtual_quiz_passwords_campus_virtual_connections_us");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualWatch", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.CampusVirtual.CampusVirtualConnection", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campus_virtual_watches_campus_virtual_connections_user_id");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.DocumentConversion", b =>

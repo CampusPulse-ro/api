@@ -14,6 +14,12 @@ public enum NotificationKind
 
     /// <summary>One of Campus Virtual's own notifications (a submission receipt, a forum post, an enrolment…).</summary>
     CampusVirtual,
+
+    /// <summary>A watched quiz opens in a few minutes, or is open (the student's "Remind me", api#99).</summary>
+    QuizOpens,
+
+    /// <summary>A watched sign-up (lab slots, a choice) is open (the student's "Remind me", api#99).</summary>
+    SignupOpens,
 }
 
 /// <summary>
@@ -93,16 +99,21 @@ public sealed class NotificationSettings
 
     public bool CampusVirtual { get; private set; } = true;
 
+    /// <summary>The openings the student asked to be reminded of (watched quizzes and sign-ups).</summary>
+    public bool Reminders { get; private set; } = true;
+
     public bool Pushes(NotificationKind kind) => kind switch
     {
         NotificationKind.Message => Messages,
         NotificationKind.Grade => Grades,
         NotificationKind.Announcement => Announcements,
+        NotificationKind.QuizOpens or NotificationKind.SignupOpens => Reminders,
         _ => CampusVirtual,
     };
 
-    public void Set(bool messages, bool grades, bool announcements, bool campusVirtual) =>
-        (Messages, Grades, Announcements, CampusVirtual) = (messages, grades, announcements, campusVirtual);
+    /// <summary>Sets every kind; <paramref name="reminders"/> null keeps it (a client that doesn't know it yet).</summary>
+    public void Set(bool messages, bool grades, bool announcements, bool campusVirtual, bool? reminders = null) =>
+        (Messages, Grades, Announcements, CampusVirtual, Reminders) = (messages, grades, announcements, campusVirtual, reminders ?? Reminders);
 }
 
 /// <summary>

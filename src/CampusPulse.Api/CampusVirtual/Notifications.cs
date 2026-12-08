@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CampusPulse.Api.CampusVirtual;
 
 /// <summary>An inbox item. <see cref="Target"/>: what it opens (<c>conversation:7</c>, <c>grades:3</c> (a course),
-/// <c>discussion:13</c>, or a Campus Virtual address).</summary>
+/// <c>discussion:13</c>, <c>quiz:119</c> and <c>choice:104</c> (an activity's panel, by cmid), or a Campus Virtual address).</summary>
 public sealed record NotificationItem(Guid Id, NotificationKind Kind, long? CourseId, string Title, string Body, string? Target,
     DateTimeOffset CreatedAt, bool Read);
 
@@ -21,8 +21,9 @@ public sealed record NotificationPage(IReadOnlyList<NotificationItem> Items, int
 /// <summary>Marks read: these ids, or every item (<see cref="All"/>).</summary>
 public sealed record ReadNotificationsRequest(IReadOnlyList<Guid>? Ids = null, bool All = false);
 
-/// <summary>Which kinds reach the student's phones as push notifications; the inbox has every kind.</summary>
-public sealed record NotificationSettingsBody(bool Messages, bool Grades, bool Announcements, bool CampusVirtual);
+/// <summary>Which kinds reach the student's phones as push notifications; the inbox has every kind. <see cref="Reminders"/>:
+/// the openings the student asked to be reminded of (watches); absent in a <c>PUT</c>, it stays as it was.</summary>
+public sealed record NotificationSettingsBody(bool Messages, bool Grades, bool Announcements, bool CampusVirtual, bool? Reminders = null);
 
 /// <summary>The badges: unread conversations on Campus Virtual (at the last poll) and unread inbox items.</summary>
 public sealed record CampusVirtualUnread(int Messages, int Notifications, DateTimeOffset? PolledAt);
@@ -175,8 +176,10 @@ public static class NotificationEndpoints
         }
 
         var s = await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken) ?? new NotificationSettings(userId);
-        return TypedResults.Ok(new NotificationSettingsBody(s.Messages, s.Grades, s.Announcements, s.CampusVirtual));
+        return TypedResults.Ok(Body(s));
     }
+
+    private static NotificationSettingsBody Body(NotificationSettings s) => new(s.Messages, s.Grades, s.Announcements, s.CampusVirtual, s.Reminders);
 
     internal static async Task<Results<Ok<NotificationSettingsBody>, ProblemHttpResult>> PutSettings(NotificationSettingsBody request,
         ClaimsPrincipal principal, CampusPulseDbContext db, CancellationToken cancellationToken)
@@ -193,9 +196,9 @@ public static class NotificationEndpoints
             db.NotificationSettings.Add(s);
         }
 
-        s.Set(request.Messages, request.Grades, request.Announcements, request.CampusVirtual);
+        s.Set(request.Messages, request.Grades, request.Announcements, request.CampusVirtual, request.Reminders);
         await db.SaveChangesAsync(cancellationToken);
-        return TypedResults.Ok(new NotificationSettingsBody(s.Messages, s.Grades, s.Announcements, s.CampusVirtual));
+        return TypedResults.Ok(Body(s));
     }
 
     /// <summary>The badges, from the last poll and the inbox: no call to Campus Virtual.</summary>

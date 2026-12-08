@@ -420,6 +420,8 @@ When you write a problem:
   message's text; 90 days), which kinds are pushed, and the poller's state. In the cascade tree under `users`.
 - `staff_directory`: **no student's data.** The names, work addresses (`@…upt.ro` only) and page links the AC
   departments publish on their staff pages, read weekly (see [Campus Virtual](#campus-virtual) → teachers' addresses).
+- `campus_virtual_watches`: the openings a student asked to be reminded of (activity, names, window, when told), under
+  their Campus Virtual connection (see [watches](#watches)).
 - `campus_virtual_quiz_passwords`: a quiz's password while the student's attempt needs it, encrypted, under their
   Campus Virtual connection (see [Campus Virtual](#campus-virtual) → the quiz password).
 - `document_conversions`: the converter's queue: a student's preview requests and own files to PDF (name, type, size,
@@ -770,6 +772,30 @@ own). Nothing else reads a discussion's posts.
 | `DELETE …/choices/{cmid}/answer` | withdraws the answer (leaves the group) while open and changeable |
 | `GET /me/campus-virtual/signups?course=` | the open and upcoming choices and group choices of the student's current courses, open ones first (soonest closing), with the student's answer |
 
+<a id="watches"></a>**Watches: "Remind me" when it opens** (`CampusVirtualWatches`, #99; UX spec 09 §9.1, 06 §6.2): a sign-up
+(a choice or group choice, the lab slots) or a quiz that hasn't opened yet.
+
+| Endpoint | Answers |
+|---|---|
+| `GET /me/campus-virtual/watches` | `{ items }`, the soonest opening first: `kind` (`signupOpens`, `quizOpens`), `cmid`, `courseId`, `courseName`, `name`, `opensAt` (as last read: a moved opening is followed), `closesAt`, `createdAt`, `notifiedAt` (it opened and the student was told; listed a day more). No call to Campus Virtual |
+| `POST /me/campus-virtual/watches` | `{ cmid, kind }`: watches it, after a fresh read says it is the student's, of that kind (a quiz for `quizOpens`, a choice or group choice for `signupOpens`) and opens later. **200** the watch (again: the same one); **404** not the student's or not of that kind; **409** `campus-virtual-watch-refused` with `reason`: `open` (open already, or no opening time: nothing to wait for), `closed`, `limit` (50 watched); **400** for no `cmid` or an unknown `kind` |
+| `DELETE /me/campus-virtual/watches?cmid=&kind=` | **204**, also when it wasn't watched; **400** without both. No call to Campus Virtual |
+
+What the student is told (the inbox and a push, kinds below; `target` opens the activity's panel):
+- **quizOpens**, 10 minutes before (when the watch was made before that): "`<quiz>` opens in 10 min, at 10:00"; and at
+  the opening: "`<quiz>` is open, closes 10:15". Title: the course.
+- **signupOpens**, at the opening: "`<name>`: open now. 4 places" (the free places, when every option has a limit).
+
+The poller reads a watch only when it is due: 10 minutes before a quiz opens, at the opening, and every 6 hours before
+that in case the teacher moved it, never twice within a minute; at most 20 a tick (`MaxWatchesPerTick`), so within 15 s
+of the minute, through **the global cap**. A moved opening reschedules it (and a quiz's "soon" goes again for the new
+time); an activity that closed, or that Campus Virtual no longer shows the student, ends its watch without a notice.
+Each notice is once (its source key names the activity and the opening), saved together with the watch's new state,
+and the watch changes only once everything for its notice was read (a sign-up's places that can't be read leave them
+out of the notice). A watch Campus Virtual can't be read for waits a minute without holding up the others; a student
+whose connection Campus Virtual refused is skipped, and a watch still untold a day after its opening goes.
+Table `campus_virtual_watches`, under the Campus Virtual connection: disconnecting drops them.
+
 **Submission comments** (the channel with the teacher on every UPT assignment):
 
 | Endpoint | Answers |
@@ -884,9 +910,9 @@ through the Expo setup above (the devices of `POST /me/devices`):
 
 | Endpoint | Answers |
 |---|---|
-| `GET /me/notifications?before=` | `{ items, unread, more }`: 50 a page, newest first (`before` = the last item's `id` for the next page). An item: `id`, `kind` (`message`, `grade`, `announcement`, `campusVirtual`), `courseId`, `title`, `body`, `target` (what it opens: `conversation:<id>`, `grades:<courseId>`, `discussion:<id>`, or a Campus Virtual address for `campusVirtual`), `createdAt`, `read` |
+| `GET /me/notifications?before=` | `{ items, unread, more }`: 50 a page, newest first (`before` = the last item's `id` for the next page). An item: `id`, `kind` (`message`, `grade`, `announcement`, `campusVirtual`, `quizOpens`, `signupOpens`), `courseId`, `title`, `body`, `target` (what it opens: `conversation:<id>`, `grades:<courseId>`, `discussion:<id>`, `quiz:<cmid>` and `choice:<cmid>` (the activity's panel), or a Campus Virtual address for `campusVirtual`), `createdAt`, `read` |
 | `POST /me/notifications/read` | `{ "ids": [ … ] }` (1 to 500 of the student's own; others' are ignored) or `{ "all": true }` → **204**; **400** for neither |
-| `GET`/`PUT /me/notification-settings` | `{ messages, grades, announcements, campusVirtual }`, all `true` until changed: which kinds are **pushed**; the inbox keeps every kind |
+| `GET`/`PUT /me/notification-settings` | `{ messages, grades, announcements, campusVirtual, reminders }`, all `true` until changed: which kinds are **pushed**; the inbox keeps every kind. `reminders`: the watched openings (`quizOpens`, `signupOpens`); a `PUT` without it leaves it as it was |
 | `GET /me/campus-virtual/unread` | `{ messages, notifications, polledAt }`: Campus Virtual's own count of unread conversations (`core_message_get_unread_conversation_counts`: the conversation list's `unread` counts, private + group + self) at the last poll, and at once after `POST …/conversations/{id}/read`; unread inbox items. No call to Campus Virtual |
 
 What it finds, each once (a unique source key per student):
@@ -901,6 +927,8 @@ What it finds, each once (a unique source key per student):
   seen. Left out: the receipt of the student's own hand-in (`submissionreceipt`), a forum notification about a
   discussion already announced, and grading ones (`feedbackavailable`, quiz graded), which bring the grades check
   forward instead, so the grade itself is told.
+- **quizOpens**, **signupOpens**: the openings the student watches ([watches](#watches)), at their minute, whatever
+  the polls above.
 - Nothing from before the student connected: the first poll of each kind is the baseline.
 - Grades and counts cover the student's current courses (not ended) that the courses list has kept a row for: the
   poller makes no course rows of its own (and upserts its state row), so it never races the student's own requests. A
@@ -921,7 +949,8 @@ A tick every 15 s (`TickSeconds`) takes at most 30 students with checks due (`Ma
 first) and polls them one at a time, so their calls share **the global cap** (below) with the students' own requests;
 a counts check costs one call per assignment, hence its slow rate. A refused token marks the connection `reconnect` and
 stops polling it. `CampusVirtual__Poller__Enabled=false` turns it off (the tests do). Items are kept **90 days**.
-Tables: `notifications`, `notification_settings`, `campus_virtual_poll_states`, all deleted with the account. Logs:
+Tables: `notifications`, `notification_settings`, `campus_virtual_poll_states`, `campus_virtual_watches`, all deleted
+with the account. Logs:
 `Notifications for <account id>: <n> new, <n> pushed, <n> refused`; a poll that stops on a Campus Virtual error says
 which (EventId 871).
 

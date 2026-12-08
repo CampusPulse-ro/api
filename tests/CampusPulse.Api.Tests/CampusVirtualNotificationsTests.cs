@@ -279,10 +279,10 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         await Register(app, student, PushTesting.NewToken());
         await lab.Poll(student.Id);
 
-        Assert.Equal(new NotificationSettingsBody(true, true, true, true),
+        Assert.Equal(new NotificationSettingsBody(true, true, true, true, true),
             await app.Read<NotificationSettingsBody>(await app.Get(student, "/me/notification-settings")));
-        Assert.Equal(new NotificationSettingsBody(false, true, true, true), await app.Read<NotificationSettingsBody>(await app.Accounts.Send(HttpMethod.Put,
-            "/me/notification-settings", new NotificationSettingsBody(false, true, true, true), student.AccessToken)));
+        Assert.Equal(new NotificationSettingsBody(false, true, true, true, true), await app.Read<NotificationSettingsBody>(await app.Accounts.Send(HttpMethod.Put,
+            "/me/notification-settings", new NotificationSettingsBody(false, true, true, true), student.AccessToken))); // reminders: as it was
 
         lab.Clock.Advance(TimeSpan.FromMinutes(2));
         lab.Message(9, 121, from: 4, "<p>Unul</p>");
