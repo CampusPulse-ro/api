@@ -97,6 +97,11 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         }
 
         CheckQuizAttemptCall(function, parameters);
+        if (function == MoodleFunctions.MobileContent)
+        {
+            MobileContent.Check(parameters, write: false);
+        }
+
         return await CallAsync(session, function, parameters, write: false, cancellationToken);
     }
 
@@ -161,6 +166,11 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         }
 
         CheckQuizAttemptCall(function, parameters);
+        if (function == MoodleFunctions.MobileContent)
+        {
+            MobileContent.Check(parameters, write: true);
+        }
+
         return await CallAsync(session, function, parameters, write: true, cancellationToken);
     }
 

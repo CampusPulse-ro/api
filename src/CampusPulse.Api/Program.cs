@@ -280,6 +280,7 @@ api.MapCampusVirtualForums();
 api.MapCampusVirtualChoices();
 api.MapCampusVirtualWatches();
 api.MapCampusVirtualQuizzes();
+api.MapCampusVirtualQuestionnaires();
 api.MapCampusVirtualConversions();
 api.MapCampusVirtualChat();
 api.MapNotifications();

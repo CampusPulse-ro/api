@@ -110,6 +110,7 @@ public static partial class CampusVirtualSetup
         builder.Services.AddScoped<CampusVirtualForums>();
         builder.Services.AddScoped<CampusVirtualChoices>();
         builder.Services.AddScoped<CampusVirtualQuizzes>();
+        builder.Services.AddScoped<CampusVirtualQuestionnaires>();
         builder.Services.AddScoped<CampusVirtualQuizPasswords>();
         builder.Services.AddScoped<CampusVirtualQuizAttempts>();
         builder.Services.AddScoped<CampusVirtualWatches>();

@@ -125,11 +125,17 @@ public enum CampusVirtualInputProblemKind
 
     /// <summary>A quiz answer doesn't fit its question (<c>slot</c>; <c>name</c>: the gap, stem or field it is about): a choice,
     /// unit or option the question doesn't have, an order that isn't every item once, an answer to a question that takes
-    /// none.</summary>
+    /// none. For a questionnaire, <c>questionId</c> (and <c>name</c>: <c>value</c>, <c>values</c>, <c>rows</c>, <c>other</c>,
+    /// <c>question</c>): a value the question doesn't offer, a number or date that isn't one, a slider outside its range or
+    /// step, a question not on the page or answered twice.</summary>
     Answer,
 
-    /// <summary>Finishing a quiz attempt needs <c>confirm: true</c> (the client's second confirmation step).</summary>
+    /// <summary>Finishing a quiz attempt or submitting a questionnaire needs <c>confirm: true</c> (the client's second
+    /// confirmation step).</summary>
     Confirm,
+
+    /// <summary>A questionnaire question that needs an answer has none (<c>questionId</c>).</summary>
+    Required,
 }
 
 /// <summary>Why something the student wants to send breaks the activity's rules; checked before anything is
@@ -142,7 +148,8 @@ public sealed record CampusVirtualInputProblem(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Max = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? MaxBytes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Types = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Slot = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Slot = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? QuestionId = null);
 
 /// <summary>A file the student wants to submit: its name and size, declared before its bytes arrive.</summary>
 public sealed record PickedFile(string Name, long Bytes);
