@@ -109,6 +109,14 @@ public enum CampusVirtualInputProblemKind
 
     /// <summary>The text is longer than it may be (<c>max</c> characters).</summary>
     TooLong,
+
+    /// <summary>A quiz answer doesn't fit its question (<c>slot</c>; <c>name</c>: the gap, stem or field it is about): a choice,
+    /// unit or option the question doesn't have, an order that isn't every item once, an answer to a question that takes
+    /// none.</summary>
+    Answer,
+
+    /// <summary>Finishing a quiz attempt needs <c>confirm: true</c> (the client's second confirmation step).</summary>
+    Confirm,
 }
 
 /// <summary>Why something the student wants to send breaks the activity's rules; checked before anything is
@@ -120,7 +128,8 @@ public sealed record CampusVirtualInputProblem(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Limit = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Max = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? MaxBytes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Types = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Types = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Slot = null);
 
 /// <summary>A file the student wants to submit: its name and size, declared before its bytes arrive.</summary>
 public sealed record PickedFile(string Name, long Bytes);
@@ -322,13 +331,12 @@ public static class Assignments
     }
 
     /// <summary>Type, size and count, which Moodle's web service doesn't check (measured).</summary>
-    public static IReadOnlyList<CampusVirtualInputProblem> CheckFiles(IReadOnlyList<PickedFile> files, CampusVirtualAssignment rules)
-    {
-        if (rules.Files is not { } limits)
-        {
-            return [];
-        }
+    public static IReadOnlyList<CampusVirtualInputProblem> CheckFiles(IReadOnlyList<PickedFile> files, CampusVirtualAssignment rules) =>
+        rules.Files is { } limits ? CheckFiles(files, limits) : [];
 
+    /// <summary>Type, size and count against <paramref name="limits"/> (an assignment's, a quiz essay's attachments').</summary>
+    public static IReadOnlyList<CampusVirtualInputProblem> CheckFiles(IReadOnlyList<PickedFile> files, CampusVirtualFileRules limits)
+    {
         if (files.Count > 0 && limits.UnknownTypes)
         {
             return [new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TypesUnknown)];

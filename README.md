@@ -716,12 +716,12 @@ own). Nothing else reads a discussion's posts.
 | `POST …/comments` | `{ text }` (plain, 1 to 10 000 characters), when Moodle says the student may post. Clients send it without a confirmation dialog: the Send button names who reads it (Sebastian's chat decision) |
 | `DELETE …/comments/{commentId}` | deletes one of the student's own, when Moodle marks it deletable |
 
-**Quizzes** (`CampusVirtualQuizzes`, UX spec 06, first version: the panel and the review; reads only, never a `*_view_*`
-function, so no view is logged and no completion changes):
+**Quizzes** (`CampusVirtualQuizzes`, UX spec 06: the panel and the review; reads only, never a `*_view_*` function, so no
+view is logged and no completion changes; the attempt itself is below):
 
 | Endpoint | Answers |
 |---|---|
-| `GET /me/campus-virtual/quizzes/{cmid}` | name, intro, `opensAt`/`closesAt`, `state` (`notOpen`, `open`, `closed`), `maxGrade`; `rules` as codes (`timeLimitSeconds`, `attemptsAllowed` (0 = unlimited), `password`, `secureWindow`, `safeExamBrowser`, `sequential`, `questionsPerPage`, `overdue` (`autoSubmit`, `gracePeriod` + `graceSeconds`, `autoAbandon`), `behaviour`; null where Moodle hides the setting, as it does while a quiz is closed: nothing is guessed); **`attemptMode`** `inApp` or `campusVirtual` with `reason`: `secureWindow`, `safeExamBrowser`, `unsupportedTypes` (+ `unsupportedTypes`: the types the app won't draw, today the two drag-onto-an-image ones) or `notInAppYet` (until the in-app attempt ships, every attempt opens on Campus Virtual); `canStart` and Moodle's `preventReasons` and `accessRules` (its own sentences, in the student's language); `attempts` (number, state `inProgress`/`overdue`/`finished`/`abandoned`, times, `grade` when Moodle shows it, **`reviewAvailable`** now (null: unknown, the quiz's review settings are hidden) and `reviewOpensAt`); `bestGrade` and the teacher's `overallFeedbackHtml` for it; `cvUrl`, the quiz's page on Campus Virtual, where a secure-window attempt is taken |
+| `GET /me/campus-virtual/quizzes/{cmid}` | name, intro, `opensAt`/`closesAt`, `state` (`notOpen`, `open`, `closed`), `maxGrade`; `rules` as codes (`timeLimitSeconds`, `attemptsAllowed` (0 = unlimited), `password`, `secureWindow`, `safeExamBrowser`, `sequential`, `questionsPerPage`, `overdue` (`autoSubmit`, `gracePeriod` + `graceSeconds`, `autoAbandon`), `behaviour`; null where Moodle hides the setting, as it does while a quiz is closed: nothing is guessed); **`attemptMode`** `inApp` or `campusVirtual` with `reason`: `secureWindow`, `safeExamBrowser`, `unsupportedTypes` (+ `unsupportedTypes`: the types the app won't draw, today the two drag-onto-an-image ones) or `notInAppYet` (an access rule the app doesn't handle, such as an IP address restriction, which Moodle would check against the API's address; or certainty-based marking); `canStart` and Moodle's `preventReasons` and `accessRules` (its own sentences, in the student's language); `attempts` (number, state `inProgress`/`overdue`/`finished`/`abandoned`, times, `grade` when Moodle shows it, **`reviewAvailable`** now (null: unknown, the quiz's review settings are hidden) and `reviewOpensAt`); `bestGrade` and the teacher's `overallFeedbackHtml` for it; `cvUrl`, the quiz's page on Campus Virtual, where a secure-window attempt is taken |
 | `GET …/quizzes/{cmid}/attempts/{attemptId}/review` | a finished attempt as its review options allow: per question `slot`, `number` ("i" for a description), `type`, `page`, `state` (`correct`, `partial`, `incorrect`, `needsGrading`, `answered`, `notAnswered`, `info`), `mark`/`maxMark`, `questionHtml`, the student's **`response`** as data (`kind`: `oneChoice`/`severalChoices` with `choices` (label, html, selected, correct), `text` (+ `unit`), `essay` (`essayHtml`), `matching` (`matches`: stem, options, chosen, correct), `ordering` (`order`), `none` for a description, or `html`: Moodle's own formulation, sanitised and read-only, for a type the app doesn't draw yet), `feedbackHtml`, `rightAnswerHtml` when shown, `files` (essay attachments, through the file proxy). **409** `campus-virtual-review-unavailable` when the review isn't open; 404 for another quiz's attempt |
 
 Where an attempt is taken follows the teacher's settings (Sebastian's decision): the secure window (every UPT quiz today,
@@ -730,6 +730,44 @@ keep it on Campus Virtual. Whether a review is open is Moodle's rule: the quiz's
 attempt (2 minutes), later while open, and after close. Question HTML is read with AngleSharp: Moodle's scripts, flag
 controls, hidden fields (with the session key) and icons never reach a client; images and links go through the file
 proxy, bare `/pluginfile.php/` ones (quiz HTML has them) through the web service one.
+
+**The in-app attempt** (`CampusVirtualQuizAttempts`, UX spec 06 §6.4; only for `attemptMode: inApp`, else 409
+`campus-virtual-quiz-not-in-app`), under `/me/campus-virtual/quizzes/{cmid}/attempts`:
+
+| Endpoint | Does |
+|---|---|
+| `POST …/attempts` `{ password? }` | starts an attempt, or continues the one in progress (`new` says which), and answers its current page. Refused before anything is sent when Moodle says no attempt may start (409 `campus-virtual-quiz-not-allowed`, `refusal: cannotStart`, Moodle's `preventReasons`) and when the quiz has a password and none came (409 `campus-virtual-quiz-password-needed`); a password Moodle refuses is 422 `campus-virtual-quiz-password-wrong`, nothing started. Clients confirm a start (twice for the last attempt) |
+| `GET …/attempts/{attemptId}?page=` | a page (absent: the current one): `attempt` (state, `startedAt`, **`endsAt`** (Moodle's deadline: the time limit or the close), `graceEndsAt` while `overdue`, `timed`, `overdue` rule, `sequential`, `pageCount`, `currentPage`, **`serverTime`**: time the timer by it), `page`, `nextPage`, and the **questions as typed data** (below). In its grace period an attempt has no questions: it can only be submitted |
+| `PUT …/attempts/{attemptId}/answers` `{ answers }` | autosave (nothing graded): each answer `{ slot, sequenceCheck, savedAt?, …by kind }` checked against a fresh read of its question; the pages read again and returned |
+| `POST …/attempts/{attemptId}/pages/{page}` `{ answers? }` | a sequential quiz: the current page's answers submitted and the attempt moved to `page`, the next one (`mod_quiz_view_attempt`, the one `*_view_*` call allowed); never back, never skipping (409 `notThisPage`), never in a free quiz (`notSequential`) |
+| `POST …/attempts/{attemptId}/check` `{ answer }`, `…/try-again` `{ slot, sequenceCheck }` | interactive and immediate feedback: Check (the answer graded: `state`, `mark`, `feedbackHtml`, `rightAnswerHtml`, `triesLeft`, `canTryAgain`), Try again. No confirmation: checking is answering |
+| `PUT …/attempts/{attemptId}/flags/{slot}` `{ flagged }` | the student's own marker, through `core_question_update_flag` with the checksum Moodle put in the question's HTML (never a `:flagged` field in a save) |
+| `PUT …/attempts/{attemptId}/attachments/{slot}` (multipart: `sequenceCheck`, `text?`, `keep`, `files`, then `file` parts) | an essay's attachments become exactly the kept and the new files, checked against the essay's rules (count, types, size: Moodle doesn't), copied and streamed into a new draft area, saved with the essay's text, read again |
+| `GET …/attempts/{attemptId}/summary` | every question's state and flag (the map), `notAnswered`, `flagged`; also in the grace period |
+| `POST …/attempts/{attemptId}/finish` `{ confirm, timeUp?, answers? }` | **irreversible**: only with `confirm: true`, set by the client after its second confirmation (400 `campus-virtual-invalid-input`, `confirm`, without), or `timeUp: true` once Moodle's deadline has passed (409 `timeNotUp` before): then the quiz's overdue rule decides (submitted; a grace period begun, `overdue`; not counted). The last answers go in the same call. Answers the attempt's state and the quiz panel read again; an attempt already finished answers its result and sends nothing |
+
+**Questions** (`QuizQuestionHtml`): Moodle's question HTML becomes `html` (the question's text, sanitised, with a
+`<span data-cp-gap="…">` where a gap sits; images through the file proxy) and `input`, by `kind`: `oneChoice` /
+`severalChoices` (`options`: value, label as numbered, html, selected, correct and per-choice feedback after a Check;
+`canClear`), `text` (short answer, numerical, calculated: `text`, `size`, `inline`, `units`/`unit`/`unitsBefore`), `essay`
+(`format` editor/plain/monospaced/none, the text, word limits, lines, `attachments` rules and `files`; `textHasEmbeddedFiles`:
+images pasted on Campus Virtual, which a save from here would lose, so its text changes there only), `matching` (`stems`
+choosing from `options`), `ordering` (`items` in their current order, `horizontal`), `gaps` (cloze, select missing words,
+drag into text: each gap a text, select, radio or checkbox group, or a drop place taking `dragChoices` of its group), or
+`none` (a description). An answer carries `choice`, `choices`, `text` + `unit`, `parts` (stem or gap id → values) or
+`order`, and replaces the question's whole response. The API builds Moodle's fields from a fresh read (lab fixtures
+`quiz-questions/`): every value one of the question's own, the question's sequence check (a question saved elsewhere since,
+by its `sequenceCheck` or the `savedAt` the answer sends back, is 409 `campus-virtual-quiz-changed`; Moodle's own saves are
+last-writer-wins), an essay's draft areas (without them Moodle drops its text and attachments). Field names, sequence checks'
+form fields, flag checksums, session keys, scripts and file pickers never reach a client. A sequential quiz takes answers
+for its current page only (Moodle's save would take any page).
+
+**The quiz password**: Moodle checks it on every call of an attempt (start, pages, saves, finish), so the API keeps it once
+Moodle accepted it, in `campus_virtual_quiz_passwords` (under the connection: disconnecting drops it): AES-256-GCM under a
+key derived from the Campus Virtual key file for this purpose alone, the account and attempt as associated data. It goes
+when the attempt ends (finish, seen finished or abandoned), when Moodle stops taking it (`password-needed` asks for it
+again: `POST …/attempts` with it continues the attempt), and at the attempt's end plus its grace and an hour (14 days after it
+was last given, for an attempt nothing ends).
 
 **Messages and people** (`CampusVirtualChat`; Campus Virtual's own messaging, UX spec 08). The shapes name no Moodle
 concept (`ChatConversation`, `ChatMessage`, `ChatPerson`, text ids, `channel: campusVirtual`), so a CampusPulse chat can sit
@@ -906,6 +944,7 @@ course module (the token's own user), `mod_choice_get_choices_by_courses`, `mod_
 `_get_user_contacts`, `_get_contact_requests`, `core_user_get_course_user_profiles`, `mod_quiz_get_quizzes_by_courses`,
 `_get_quiz_access_information`, `_get_quiz_required_qtypes`, `_get_user_attempts` and `_get_user_best_grade` (both only with
 the token's own user), `_get_quiz_feedback_for_grade`, `_get_attempt_access_information`, `_get_attempt_review`,
+`_get_attempt_data`, `_get_attempt_summary`,
 `message_popup_get_popup_notifications`
 only for the token's own user (`useridto`)) and writes
 (`core_completion_update_activity_completion_status_manually`, `mod_assign_save_submission`, `mod_assign_submit_for_grading`,
@@ -915,10 +954,13 @@ the draft upload, `mod_forum_add_discussion`, `mod_forum_add_discussion_post`, `
 only one submission comment at a time, `core_comment_delete_comments`, `core_message_send_instant_messages`,
 `_send_messages_to_conversation`, `_mark_all_conversation_messages_as_read`, `_set_favourite_conversations`,
 `_unset_favourite_conversations`, `_mute_conversations`, `_unmute_conversations`, `_delete_conversations_by_id`,
-`_create_contact_request`, `_confirm_contact_request`, `_decline_contact_request`, `_block_user`, `_unblock_user`). Never
+`_create_contact_request`, `_confirm_contact_request`, `_decline_contact_request`, `_block_user`, `_unblock_user`,
+`mod_quiz_start_attempt`, `_save_attempt`, `_process_attempt`, each only with its ids, the quiz password as the only preflight
+data and a question's own fields (never `:flagged`, never `forcenew`), `mod_quiz_view_attempt` only to move a sequential
+attempt one page forward, and `core_question_update_flag`). Never
 `tool_mobile_call_external_functions` (it would call anything), `tool_mobile_get_autologin_key`, anything that changes
-the account, or any `*_view_*` function (they record views and completion): those are refused even if added to a list.
-The in-app quiz attempt and the office-file converter come in later PRs.
+the account, or any `*_view_*` function but `mod_quiz_view_attempt` (they record views and completion): those are refused
+even if added to a list. The office-file converter comes in a later PR.
 
 **Usage log:** every call is one Information line, `Campus Virtual <function> for <account id>: <outcome> in <n> ms`
 (outcomes: `ok`, `token-refused`, `error <moodle code>`, `refused`, `unreachable`, `timeout`, `http-<status>`,

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -19,6 +20,7 @@ public sealed class CampusVirtualKeyRing
     public const int KeyBytes = 32;
 
     private readonly Dictionary<int, byte[]> _keys;
+    private readonly ConcurrentDictionary<string, IReadOnlyDictionary<int, byte[]>> _derived = new(StringComparer.Ordinal);
 
     private CampusVirtualKeyRing(Dictionary<int, byte[]> keys)
     {
@@ -142,6 +144,47 @@ public sealed class CampusVirtualKeyRing
         var info = Encoding.UTF8.GetBytes("CampusPulse " + purpose);
         return _keys.ToDictionary(k => k.Key, k => HKDF.DeriveKey(HashAlgorithmName.SHA256, k.Value, KeyBytes, salt: [], info));
     }
+
+    /// <summary>Encrypts a secret that isn't a token (a quiz password) under <paramref name="purpose"/>'s own key
+    /// (<see cref="DeriveKeys"/> of the current version), AES-256-GCM with a random nonce and
+    /// <paramref name="associatedData"/> (what the secret belongs to: it decrypts nowhere else).</summary>
+    public ProtectedToken Seal(string purpose, string associatedData, string secret)
+    {
+        var plain = Encoding.UTF8.GetBytes(secret);
+        var nonce = RandomNumberGenerator.GetBytes(CampusVirtualConnection.NonceBytes);
+        var output = new byte[plain.Length + CampusVirtualConnection.TagBytes];
+        using var aes = new AesGcm(Derived(purpose)[CurrentVersion], CampusVirtualConnection.TagBytes);
+        aes.Encrypt(nonce, plain, output.AsSpan(0, plain.Length), output.AsSpan(plain.Length), Encoding.UTF8.GetBytes(associatedData));
+        return new ProtectedToken(output, nonce, CurrentVersion);
+    }
+
+    /// <summary>A secret <see cref="Seal"/> encrypted, or null when it can't be decrypted here (its key version left the file,
+    /// another purpose or owner, or altered).</summary>
+    public string? Open(string purpose, string associatedData, ProtectedToken sealedSecret)
+    {
+        if (!Derived(purpose).TryGetValue(sealedSecret.KeyVersion, out var key) || sealedSecret.Nonce.Length != CampusVirtualConnection.NonceBytes
+            || sealedSecret.Ciphertext.Length < CampusVirtualConnection.TagBytes)
+        {
+            return null;
+        }
+
+        var length = sealedSecret.Ciphertext.Length - CampusVirtualConnection.TagBytes;
+        var plain = new byte[length];
+        try
+        {
+            using var aes = new AesGcm(key, CampusVirtualConnection.TagBytes);
+            aes.Decrypt(sealedSecret.Nonce, sealedSecret.Ciphertext.AsSpan(0, length), sealedSecret.Ciphertext.AsSpan(length), plain,
+                Encoding.UTF8.GetBytes(associatedData));
+        }
+        catch (AuthenticationTagMismatchException)
+        {
+            return null;
+        }
+
+        return Encoding.UTF8.GetString(plain);
+    }
+
+    private IReadOnlyDictionary<int, byte[]> Derived(string purpose) => _derived.GetOrAdd(purpose, DeriveKeys);
 
     /// <summary>The account id as text (<c>D</c> format), UTF-8: the same in any language that reads these rows.</summary>
     private static byte[] AssociatedData(Guid userId) => Encoding.UTF8.GetBytes(userId.ToString("D"));

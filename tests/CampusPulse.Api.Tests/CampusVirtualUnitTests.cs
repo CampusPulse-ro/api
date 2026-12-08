@@ -298,7 +298,7 @@ public sealed class MoodleClientTests
     [InlineData("core_user_get_users")]
     [InlineData("core_user_update_users")]
     [InlineData("mod_assign_view_assign")]
-    [InlineData("mod_quiz_start_attempt")]
+    [InlineData("mod_quiz_view_attempt_review")]
     public async Task An_unlisted_function_never_goes_out(string function)
     {
         var (client, moodle, _) = Make();

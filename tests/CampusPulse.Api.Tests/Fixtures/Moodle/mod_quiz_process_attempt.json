@@ -1,0 +1,584 @@
+{
+  "function": "mod_quiz_process_attempt",
+  "calls": [
+    {
+      "label": "securewindow finish",
+      "request": {
+        "attemptid": 98,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    },
+    {
+      "label": "alltypes finish",
+      "request": {
+        "attemptid": 99,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    },
+    {
+      "label": "onepage answer and finish in one call (numerical answers with a decimal comma)",
+      "request": {
+        "attemptid": 100,
+        "data": [
+          {
+            "name": "q100:1_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:1_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:2_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:2_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:2_answer",
+            "value": "0"
+          },
+          {
+            "name": "q100:3_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:3_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:3_choice0",
+            "value": "1"
+          },
+          {
+            "name": "q100:3_choice1",
+            "value": "1"
+          },
+          {
+            "name": "q100:4_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:4_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:4_answer",
+            "value": "1"
+          },
+          {
+            "name": "q100:5_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:5_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:5_answer",
+            "value": "frog"
+          },
+          {
+            "name": "q100:6_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:6_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:6_answer",
+            "value": "3,14"
+          },
+          {
+            "name": "q100:7_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:7_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:7_answer",
+            "value": "29,7"
+          },
+          {
+            "name": "q100:7_unit",
+            "value": "cm"
+          },
+          {
+            "name": "q100:8_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:8_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:8_answer",
+            "value": "<p>My essay: <strong>bold</strong>, a list<ul><li>one</li></ul> and emoji 😀 ăîșț.</p>"
+          },
+          {
+            "name": "q100:8_answerformat",
+            "value": "1"
+          },
+          {
+            "name": "q100:9_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:9_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:9_answer",
+            "value": "<p>My essay: <strong>bold</strong>, a list<ul><li>one</li></ul> and emoji 😀 ăîșț.</p>"
+          },
+          {
+            "name": "q100:9_answerformat",
+            "value": "1"
+          },
+          {
+            "name": "q100:9_answer:itemid",
+            "value": "856360974"
+          },
+          {
+            "name": "q100:10_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:10_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:10_answer",
+            "value": "<p>My essay: <strong>bold</strong>, a list<ul><li>one</li></ul> and emoji 😀 ăîșț.</p>"
+          },
+          {
+            "name": "q100:10_answerformat",
+            "value": "2"
+          },
+          {
+            "name": "q100:11_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:11_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:11_sub0",
+            "value": "1"
+          },
+          {
+            "name": "q100:11_sub1",
+            "value": "1"
+          },
+          {
+            "name": "q100:11_sub2",
+            "value": "1"
+          },
+          {
+            "name": "q100:12_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:12_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:12_sub0",
+            "value": "1"
+          },
+          {
+            "name": "q100:12_sub1",
+            "value": "1"
+          },
+          {
+            "name": "q100:12_sub2",
+            "value": "1"
+          },
+          {
+            "name": "q100:13_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:13_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:13_p1",
+            "value": "2"
+          },
+          {
+            "name": "q100:13_p2",
+            "value": "3"
+          },
+          {
+            "name": "q100:13_p3",
+            "value": "1"
+          },
+          {
+            "name": "q100:14_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:14_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:14_p1",
+            "value": "1"
+          },
+          {
+            "name": "q100:14_p2",
+            "value": "1"
+          },
+          {
+            "name": "q100:15_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:15_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:15_p1",
+            "value": "2"
+          },
+          {
+            "name": "q100:15_p2",
+            "value": "3"
+          },
+          {
+            "name": "q100:15_p3",
+            "value": "1"
+          },
+          {
+            "name": "q100:15_p4",
+            "value": "2"
+          },
+          {
+            "name": "q100:15_p5",
+            "value": "3"
+          },
+          {
+            "name": "q100:15_p6",
+            "value": "1"
+          },
+          {
+            "name": "q100:15_p7",
+            "value": "2"
+          },
+          {
+            "name": "q100:15_p8",
+            "value": "3"
+          },
+          {
+            "name": "q100:16_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:16_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:16_c1",
+            "value": "100,100"
+          },
+          {
+            "name": "q100:16_c2",
+            "value": "100,100"
+          },
+          {
+            "name": "q100:17_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:17_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:17_sub1_answer",
+            "value": "frog"
+          },
+          {
+            "name": "q100:17_sub2_answer",
+            "value": "1"
+          },
+          {
+            "name": "q100:18_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:18_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:18_answer",
+            "value": "5"
+          },
+          {
+            "name": "q100:19_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:19_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:19_answer",
+            "value": "5"
+          },
+          {
+            "name": "q100:20_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:20_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:20_answer",
+            "value": "0"
+          },
+          {
+            "name": "q100:21_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q100:21_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q100:21_response_27",
+            "value": "ordering_item_8af0f5c3edad8d8e158ff27b9f03afac,ordering_item_5a35edab0f2bf86dfa3901baa8c235dc,ordering_item_497031794414a552435f90151ac3b54b,ordering_item_0ba29c6a1afacf586b03a26162c72274,ordering_item_971fd8cc345d8bd9f92e9f7d88fdf20c,ordering_item_ac5fc041de63c8c5b34d0aabb96cf33d"
+          }
+        ],
+        "finishattempt": 1,
+        "timeup": 0
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    },
+    {
+      "label": "sequential submit page 0 (no finish)",
+      "request": {
+        "attemptid": 101,
+        "data": [
+          {
+            "name": "q101:1_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q101:1_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q101:1_answer",
+            "value": "0"
+          }
+        ],
+        "finishattempt": 0,
+        "timeup": 0
+      },
+      "response": {
+        "state": "inprogress",
+        "warnings": []
+      }
+    },
+    {
+      "label": "sequential finish",
+      "request": {
+        "attemptid": 101,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    },
+    {
+      "label": "password, finish without preflight",
+      "request": {
+        "attemptid": 102,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "Parola completată nu este corectă",
+        "message": "quiz/Parola completată nu este corectă"
+      }
+    },
+    {
+      "label": "finish a leftover attempt",
+      "request": {
+        "attemptid": 102,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0,
+        "preflightdata": [
+          {
+            "name": "quizpassword",
+            "value": "lab-quiz-pass"
+          }
+        ]
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    },
+    {
+      "label": "timed timeup=1 (client says time ran out)",
+      "request": {
+        "attemptid": 103,
+        "data": [],
+        "finishattempt": 0,
+        "timeup": 1
+      },
+      "response": {
+        "state": "inprogress",
+        "warnings": []
+      }
+    },
+    {
+      "label": "finish a leftover attempt",
+      "request": {
+        "attemptid": 103,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0,
+        "preflightdata": []
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    },
+    {
+      "label": "interactive Check ('-submit'=1)",
+      "request": {
+        "attemptid": 104,
+        "data": [
+          {
+            "name": "q104:1_:flagged",
+            "value": "0"
+          },
+          {
+            "name": "q104:1_:sequencecheck",
+            "value": "1"
+          },
+          {
+            "name": "q104:1_answer",
+            "value": "3"
+          },
+          {
+            "name": "q104:1_-submit",
+            "value": "1"
+          }
+        ],
+        "finishattempt": 0,
+        "timeup": 0
+      },
+      "response": {
+        "state": "inprogress",
+        "warnings": []
+      }
+    },
+    {
+      "label": "interactive Try again",
+      "request": {
+        "attemptid": 104,
+        "data": [
+          {
+            "name": "q104:1_:sequencecheck",
+            "value": "2"
+          },
+          {
+            "name": "q104:1_-tryagain",
+            "value": "1"
+          }
+        ],
+        "finishattempt": 0,
+        "timeup": 0
+      },
+      "response": {
+        "state": "inprogress",
+        "warnings": []
+      }
+    },
+    {
+      "label": "interactive finish",
+      "request": {
+        "attemptid": 104,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    },
+    {
+      "label": "twoattempts finish 1",
+      "request": {
+        "attemptid": 105,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    },
+    {
+      "label": "twoattempts finish 2",
+      "request": {
+        "attemptid": 106,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    },
+    {
+      "label": "essayfiles finish",
+      "request": {
+        "attemptid": 107,
+        "data": [],
+        "finishattempt": 1,
+        "timeup": 0
+      },
+      "response": {
+        "state": "finished",
+        "warnings": []
+      }
+    }
+  ]
+}

@@ -19,7 +19,9 @@ public enum CampusVirtualQuizAttemptMode
 }
 
 /// <summary>Why an attempt opens on Campus Virtual: the teacher's secure window or Safe Exam Browser, a question type the
-/// app can't show, or (until the in-app attempt ships) the app can't take attempts yet.</summary>
+/// app can't show (<see cref="UnsupportedTypes"/>), or a setting the app doesn't handle yet (<see cref="NotInAppYet"/>: an
+/// access rule such as an IP address restriction, which Moodle would check against the API's address rather than the
+/// student's, or certainty-based marking).</summary>
 public enum CampusVirtualQuizAttemptReason
 {
     SecureWindow,
@@ -126,13 +128,52 @@ public sealed record CampusVirtualQuizReview(long Cmid, long AttemptId, int Numb
 /// <summary>Quiz settings and review rules as Moodle defines them.</summary>
 public static class QuizRules
 {
-    /// <summary>The question types the in-app attempt will draw (UX spec 06 §6.6): every one the lab has, but the two drag
-    /// onto an image.</summary>
+    /// <summary>The question types the in-app attempt draws (UX spec 06 §6.6; <see cref="QuizQuestionHtml"/>): every one the
+    /// lab has, but the two drag onto an image.</summary>
     public static readonly IReadOnlySet<string> InAppTypes = new HashSet<string>(StringComparer.Ordinal)
     {
         "description", "multichoice", "truefalse", "shortanswer", "numerical", "calculated", "calculatedsimple", "calculatedmulti", "essay",
         "match", "randomsamatch", "multianswer", "ordering", "gapselect", "ddwtos",
     };
+
+    /// <summary>The access rules the in-app attempt handles: dates, attempts, a delay between them, a time limit, a password
+    /// (kept for the attempt), the mobile app's offline-attempts rule. The secure window and Safe Exam Browser send the
+    /// attempt to Campus Virtual; any other (an IP address restriction, a plugin's rule) too.</summary>
+    public static readonly IReadOnlySet<string> InAppRules = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "quizaccess_openclosedate", "quizaccess_numattempts", "quizaccess_delaybetweenattempts", "quizaccess_timelimit", "quizaccess_password",
+        "quizaccess_offlineattempts",
+    };
+
+    /// <summary>The question behaviours the in-app attempt handles (certainty-based marking adds a control it doesn't draw).</summary>
+    public static readonly IReadOnlySet<string> InAppBehaviours = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "deferredfeedback", "interactive", "immediatefeedback", "adaptive", "adaptivenopenalty",
+    };
+
+    /// <summary>Where the quiz's attempt is taken: in the app (a null reason), or on Campus Virtual and why, with the question
+    /// types the app doesn't draw (Sebastian's decision, 2026-12-07: the teacher's secure window keeps it there).</summary>
+    public static (CampusVirtualQuizAttemptReason? Reason, IReadOnlyList<string> UnsupportedTypes) AttemptMode(CampusVirtualQuizRules rules,
+        IReadOnlyCollection<string> activeRules, IEnumerable<string> questionTypes)
+    {
+        var unsupported = questionTypes.Where(t => !InAppTypes.Contains(t)).Distinct().Order(StringComparer.Ordinal).ToList();
+        CampusVirtualQuizAttemptReason? reason = rules.SecureWindow ? CampusVirtualQuizAttemptReason.SecureWindow
+            : rules.SafeExamBrowser ? CampusVirtualQuizAttemptReason.SafeExamBrowser
+            : unsupported.Count > 0 ? CampusVirtualQuizAttemptReason.UnsupportedTypes
+            : activeRules.Any(r => !InAppRules.Contains(r)) || (rules.Behaviour is { } b && !InAppBehaviours.Contains(b))
+                ? CampusVirtualQuizAttemptReason.NotInAppYet
+                : null;
+        return (reason, unsupported);
+    }
+
+    /// <summary>When Moodle ends an attempt started at <paramref name="started"/>: its time limit or the quiz's close, the
+    /// earlier (null: neither).</summary>
+    public static DateTimeOffset? EndOf(JsonElement quiz, DateTimeOffset? started)
+    {
+        var limit = MoodleJson.Number(quiz, "timelimit") is > 0 and var seconds && started is { } s ? s.AddSeconds(seconds) : (DateTimeOffset?)null;
+        var close = MoodleJson.Time(quiz, "timeclose");
+        return limit is { } l && close is { } c ? (l < c ? l : c) : limit ?? close;
+    }
 
     // Moodle's review option bits (mod/quiz display_options): when each review setting applies.
     public const int During = 0x10000;

@@ -1,0 +1,360 @@
+{
+  "function": "mod_quiz_start_attempt",
+  "calls": [
+    {
+      "label": "securewindow (the rule is browser-side only)",
+      "request": {
+        "quizid": 14
+      },
+      "response": {
+        "attempt": {
+          "id": 98,
+          "quiz": 14,
+          "userid": 3,
+          "attempt": 1,
+          "uniqueid": 98,
+          "layout": "1,0,2,0,3,0,4,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657866,
+          "timefinish": 0,
+          "timemodified": 1796657866,
+          "timemodifiedoffline": 1796657866,
+          "timecheckstate": 1796658466,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "alltypes",
+      "request": {
+        "quizid": 1
+      },
+      "response": {
+        "attempt": {
+          "id": 99,
+          "quiz": 1,
+          "userid": 3,
+          "attempt": 1,
+          "uniqueid": 99,
+          "layout": "1,0,2,0,3,0,4,0,5,0,6,0,7,0,8,0,9,0,10,0,11,0,12,0,13,0,14,0,15,0,16,0,17,0,18,0,19,0,20,0,21,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657867,
+          "timefinish": 0,
+          "timemodified": 1796657867,
+          "timemodifiedoffline": 1796657867,
+          "timecheckstate": 1797867428,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "onepage",
+      "request": {
+        "quizid": 2
+      },
+      "response": {
+        "attempt": {
+          "id": 100,
+          "quiz": 2,
+          "userid": 3,
+          "attempt": 1,
+          "uniqueid": 100,
+          "layout": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657874,
+          "timefinish": 0,
+          "timemodified": 1796657874,
+          "timemodifiedoffline": 1796657874,
+          "timecheckstate": 1797867428,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "sequential",
+      "request": {
+        "quizid": 3
+      },
+      "response": {
+        "attempt": {
+          "id": 101,
+          "quiz": 3,
+          "userid": 3,
+          "attempt": 1,
+          "uniqueid": 101,
+          "layout": "1,0,2,0,3,0,4,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657877,
+          "timefinish": 0,
+          "timemodified": 1796657876,
+          "timemodifiedoffline": 1796657876,
+          "timecheckstate": 1797867428,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "password, no preflight",
+      "request": {
+        "quizid": 5
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "Parola completată nu este corectă",
+        "message": "quiz/Parola completată nu este corectă"
+      }
+    },
+    {
+      "label": "password, wrong",
+      "request": {
+        "quizid": 5,
+        "preflightdata": [
+          {
+            "name": "quizpassword",
+            "value": "wrong"
+          }
+        ]
+      },
+      "response": {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "Parola completată nu este corectă",
+        "message": "quiz/Parola completată nu este corectă"
+      }
+    },
+    {
+      "label": "password, right",
+      "request": {
+        "quizid": 5,
+        "preflightdata": [
+          {
+            "name": "quizpassword",
+            "value": "lab-quiz-pass"
+          }
+        ]
+      },
+      "response": {
+        "attempt": {
+          "id": 102,
+          "quiz": 5,
+          "userid": 3,
+          "attempt": 1,
+          "uniqueid": 102,
+          "layout": "1,0,2,0,3,0,4,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657879,
+          "timefinish": 0,
+          "timemodified": 1796657879,
+          "timemodifiedoffline": 1796657879,
+          "timecheckstate": 1797867428,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "timed, no preflight",
+      "request": {
+        "quizid": 4
+      },
+      "response": {
+        "attempt": {
+          "id": 103,
+          "quiz": 4,
+          "userid": 3,
+          "attempt": 1,
+          "uniqueid": 103,
+          "layout": "1,0,2,0,3,0,4,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657880,
+          "timefinish": 0,
+          "timemodified": 1796657880,
+          "timemodifiedoffline": 1796657880,
+          "timecheckstate": 1796658180,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "interactive",
+      "request": {
+        "quizid": 6
+      },
+      "response": {
+        "attempt": {
+          "id": 104,
+          "quiz": 6,
+          "userid": 3,
+          "attempt": 1,
+          "uniqueid": 104,
+          "layout": "1,2,0,3,4,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657882,
+          "timefinish": 0,
+          "timemodified": 1796657882,
+          "timemodifiedoffline": 1796657882,
+          "timecheckstate": null,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "twoattempts attempt 1",
+      "request": {
+        "quizid": 8
+      },
+      "response": {
+        "attempt": {
+          "id": 105,
+          "quiz": 8,
+          "userid": 3,
+          "attempt": 1,
+          "uniqueid": 105,
+          "layout": "1,0,2,0,3,0,4,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657883,
+          "timefinish": 0,
+          "timemodified": 1796657883,
+          "timemodifiedoffline": 1796657883,
+          "timecheckstate": 1798385828,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "twoattempts attempt 2",
+      "request": {
+        "quizid": 8
+      },
+      "response": {
+        "attempt": {
+          "id": 106,
+          "quiz": 8,
+          "userid": 3,
+          "attempt": 2,
+          "uniqueid": 106,
+          "layout": "1,0,2,0,3,0,4,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657884,
+          "timefinish": 0,
+          "timemodified": 1796657884,
+          "timemodifiedoffline": 1796657884,
+          "timecheckstate": 1798385828,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "twoattempts attempt 3",
+      "request": {
+        "quizid": 8
+      },
+      "response": {
+        "attempt": [],
+        "warnings": [
+          {
+            "item": "quiz",
+            "itemid": 8,
+            "warningcode": "1",
+            "message": "Nu mai sunt permise alte încercări"
+          }
+        ]
+      }
+    },
+    {
+      "label": "closed",
+      "request": {
+        "quizid": 10
+      },
+      "response": {
+        "attempt": [],
+        "warnings": [
+          {
+            "item": "quiz",
+            "itemid": 10,
+            "warningcode": "1",
+            "message": "Acest test nu este disponibil acum."
+          }
+        ]
+      }
+    },
+    {
+      "label": "notopen",
+      "request": {
+        "quizid": 11
+      },
+      "response": {
+        "attempt": [],
+        "warnings": [
+          {
+            "item": "quiz",
+            "itemid": 11,
+            "warningcode": "1",
+            "message": "Acest test nu este disponibil acum."
+          }
+        ]
+      }
+    },
+    {
+      "label": "essayfiles",
+      "request": {
+        "quizid": 12
+      },
+      "response": {
+        "attempt": {
+          "id": 107,
+          "quiz": 12,
+          "userid": 3,
+          "attempt": 1,
+          "uniqueid": 107,
+          "layout": "1,2,0",
+          "currentpage": 0,
+          "preview": 0,
+          "state": "inprogress",
+          "timestart": 1796657885,
+          "timefinish": 0,
+          "timemodified": 1796657885,
+          "timemodifiedoffline": 1796657885,
+          "timecheckstate": 1797521828,
+          "sumgrades": null,
+          "gradednotificationsenttime": null
+        },
+        "warnings": []
+      }
+    }
+  ]
+}

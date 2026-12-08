@@ -20,6 +20,7 @@ public static class QuizEndpoints
         cv.MapGet("/quizzes/{cmid:long}", Quiz).WithName("GetCampusVirtualQuiz").WithHttpCaching(HttpCacheScope.PerStudent).WithReads();
         cv.MapGet("/quizzes/{cmid:long}/attempts/{attemptId:long}/review", Review).WithName("GetCampusVirtualQuizReview")
             .WithHttpCaching(HttpCacheScope.PerStudent).WithReads();
+        cv.MapCampusVirtualQuizAttempts();
         return app;
     }
 

@@ -152,9 +152,10 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
     /// Campus Virtual's HTML (a label, a page, a summary) as clients may show it: sanitised (no scripts, event handlers,
     /// frames, forms or <c>javascript:</c> links), and every Campus Virtual file it points at (images, links) registered
     /// for the student and pointed at the file proxy instead (<c>/me/campus-virtual/files/{fileId}</c>, relative: clients
-    /// fetch it from the API with their token). Other links stay as they are.
+    /// fetch it from the API with their token). Other links stay as they are. <paramref name="keepGaps"/>: a quiz question's
+    /// text, whose gaps the API marked (<see cref="QuizQuestionHtml.GapAttribute"/>): the marks stay.
     /// </summary>
-    public string CleanHtml(Guid userId, long? courseId, string? html)
+    public string CleanHtml(Guid userId, long? courseId, string? html, bool keepGaps = false)
     {
         if (string.IsNullOrWhiteSpace(html))
         {
@@ -162,6 +163,11 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
         }
 
         var sanitizer = new HtmlSanitizer();
+        if (keepGaps)
+        {
+            sanitizer.AllowedAttributes.Add(QuizQuestionHtml.GapAttribute);
+        }
+
         sanitizer.AllowedSchemes.Add("mailto");
         sanitizer.FilterUrl += (_, e) =>
         {

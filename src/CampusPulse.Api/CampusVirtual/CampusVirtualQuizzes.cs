@@ -8,10 +8,10 @@ namespace CampusPulse.Api.CampusVirtual;
 public sealed record QuizRef(long Cmid, long Id, long CourseId, JsonElement Settings);
 
 /// <summary>
-/// Quizzes through the API (CampusPulse-ro/api#86, UX spec 06, first version): the quiz panel's data and a finished
-/// attempt's review. Reads only; nothing here starts, saves or views an attempt (no <c>*_view_*</c> function, so no view is
-/// logged and no completion changes). Where an attempt is taken follows the teacher's settings: the secure window and Safe
-/// Exam Browser keep it on Campus Virtual (Sebastian's decision, 2026-12-07).
+/// Quizzes through the API (CampusPulse-ro/api#86, UX spec 06): the quiz panel's data and a finished attempt's review. Reads
+/// only; the in-app attempt is <see cref="CampusVirtualQuizAttempts"/>. Nothing here views an attempt (no <c>*_view_*</c>
+/// function, so no view is logged and no completion changes). Where an attempt is taken follows the teacher's settings: the
+/// secure window and Safe Exam Browser keep it on Campus Virtual (Sebastian's decision, 2026-12-07).
 /// </summary>
 public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options)
 {
@@ -20,10 +20,6 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
         "invalidrecord", "invalidcoursemodule", "invalidparameter", "requireloginerror", "nopermissions", "errorcoursecontextnotvalid",
         "invalidrecordunknown",
     };
-
-    /// <summary>The in-app attempt isn't built yet (it comes with the next part of #86): until then every attempt opens on
-    /// Campus Virtual.</summary>
-    public static bool InAppAttempts => false;
 
     private string Site => options.Value.BaseUrl.TrimEnd('/');
 
@@ -54,7 +50,12 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
             : throw new CampusVirtualNotFoundException();
     }
 
-    private MoodleParams Quiz(QuizRef quiz) => new MoodleParams().Add("quizid", quiz.Id);
+    private static MoodleParams Quiz(QuizRef quiz) => new MoodleParams().Add("quizid", quiz.Id);
+
+    /// <summary>The question types the quiz uses.</summary>
+    public async Task<IReadOnlyList<string>> QuestionTypesAsync(OpenConnection open, QuizRef quiz, CancellationToken cancellationToken) =>
+        [.. MoodleJson.Array(await moodle.ReadAsync(open.Session, MoodleFunctions.QuizRequiredQtypes, Quiz(quiz), cancellationToken), "questiontypes")
+            .Select(t => t.GetString()).OfType<string>()];
 
     public async Task<CampusVirtualQuiz> QuizAsync(OpenConnection open, QuizRef quiz, CancellationToken cancellationToken)
     {
@@ -73,14 +74,7 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
             .Select(r => MoodleText.Plain(r.GetString() ?? "")).Where(r => r.Length > 0).Distinct().ToList();
         var canStart = MoodleJson.Bool(access, "canattempt") == true && prevent.Count == 0;
 
-        var types = await moodle.ReadAsync(session, MoodleFunctions.QuizRequiredQtypes, Quiz(quiz), cancellationToken);
-        var unsupported = MoodleJson.Array(types, "questiontypes").Select(t => t.GetString()).OfType<string>()
-            .Where(t => !QuizRules.InAppTypes.Contains(t)).Order(StringComparer.Ordinal).ToList();
-        CampusVirtualQuizAttemptReason? reason = rules.SecureWindow ? CampusVirtualQuizAttemptReason.SecureWindow
-            : rules.SafeExamBrowser ? CampusVirtualQuizAttemptReason.SafeExamBrowser
-            : unsupported.Count > 0 ? CampusVirtualQuizAttemptReason.UnsupportedTypes
-            : InAppAttempts ? null
-            : CampusVirtualQuizAttemptReason.NotInAppYet;
+        var (reason, unsupported) = QuizRules.AttemptMode(rules, active, await QuestionTypesAsync(open, quiz, cancellationToken));
 
         var maxGrade = MoodleJson.Real(settings, "grade");
         var sumGrades = MoodleJson.Real(settings, "sumgrades");

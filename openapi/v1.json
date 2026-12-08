@@ -9439,6 +9439,1674 @@
         ]
       }
     },
+    "/me/campus-virtual/quizzes/{cmid}/attempts": {
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "StartCampusVirtualQuizAttempt",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StartQuizAttemptRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/quizzes/{cmid}/attempts/{attemptId}": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualQuizAttemptPage",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/quizzes/{cmid}/attempts/{attemptId}/answers": {
+      "put": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "SaveCampusVirtualQuizAnswers",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveQuizAnswersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptUpdate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/quizzes/{cmid}/attempts/{attemptId}/pages/{page}": {
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "MoveCampusVirtualQuizAttemptForward",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NextQuizPageRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/quizzes/{cmid}/attempts/{attemptId}/check": {
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "CheckCampusVirtualQuizQuestion",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampusVirtualQuizAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptUpdate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/quizzes/{cmid}/attempts/{attemptId}/try-again": {
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "TryCampusVirtualQuizQuestionAgain",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuizTryAgainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptUpdate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/quizzes/{cmid}/attempts/{attemptId}/flags/{slot}": {
+      "put": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "FlagCampusVirtualQuizQuestion",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "slot",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuizFlagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptUpdate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/quizzes/{cmid}/attempts/{attemptId}/attachments/{slot}": {
+      "put": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "SaveCampusVirtualQuizAttachments",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "slot",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/QuizAttachmentsForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptUpdate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/quizzes/{cmid}/attempts/{attemptId}/summary": {
+      "get": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "GetCampusVirtualQuizAttemptSummary",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/me/campus-virtual/quizzes/{cmid}/attempts/{attemptId}/finish": {
+      "post": {
+        "tags": [
+          "CampusVirtual"
+        ],
+        "operationId": "FinishCampusVirtualQuizAttempt",
+        "parameters": [
+          {
+            "name": "cmid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishQuizAttemptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizAttemptFinish"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualInvalidInputProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualQuizProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualWriteRefusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusVirtualErrorProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/me/campus-virtual/conversations": {
       "get": {
         "tags": [
@@ -14489,7 +16157,9 @@
               "option",
               "unknownFile",
               "duplicate",
-              "tooLong"
+              "tooLong",
+              "answer",
+              "confirm"
             ],
             "type": "string",
             "description": "What is wrong."
@@ -14525,9 +16195,14 @@
               "description": "An extension, as .pdf."
             },
             "description": "The types the assignment accepts."
+          },
+          "slot": {
+            "type": "integer",
+            "description": "A quiz answer's problem: the question's slot.",
+            "format": "int32"
           }
         },
-        "description": "Why what was sent breaks the activity's rules. kind says which; the other fields are there when it has them: tooManyWords (words, limit), tooMany (max), tooBig (name, maxBytes), wrongType (name, types), sizeMismatch (name), subject (max), tooLong (max)."
+        "description": "Why what was sent breaks the activity's rules. kind says which; the other fields are there when it has them: tooManyWords (words, limit), tooMany (max), tooBig (name, maxBytes), wrongType (name, types), sizeMismatch (name), subject (max), tooLong (max); a quiz answer's problem also has its slot, and answer the part it is about (name)."
       },
       "CampusVirtualInvalidInputProblem": {
         "allOf": [
@@ -15217,6 +16892,111 @@
           }
         }
       },
+      "CampusVirtualQuizAnswer": {
+        "required": [
+          "slot",
+          "sequenceCheck"
+        ],
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sequenceCheck": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "choice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "choices": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parts": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "order": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "savedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "CampusVirtualQuizAttachmentRules": {
+        "required": [
+          "max",
+          "required",
+          "maxBytes",
+          "types",
+          "typesUnknown"
+        ],
+        "type": "object",
+        "properties": {
+          "max": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "required": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "typesUnknown": {
+            "type": "boolean"
+          }
+        }
+      },
       "CampusVirtualQuizAttempt": {
         "required": [
           "id",
@@ -15277,11 +17057,146 @@
           }
         }
       },
+      "CampusVirtualQuizAttemptFinish": {
+        "required": [
+          "attemptId",
+          "state",
+          "quiz"
+        ],
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CampusVirtualQuizAttemptState"
+          },
+          "quiz": {
+            "$ref": "#/components/schemas/CampusVirtualQuiz"
+          }
+        }
+      },
+      "CampusVirtualQuizAttemptInfo": {
+        "required": [
+          "id",
+          "quizId",
+          "number",
+          "state",
+          "startedAt",
+          "endsAt",
+          "graceEndsAt",
+          "timed",
+          "overdue",
+          "sequential",
+          "pageCount",
+          "currentPage",
+          "serverTime"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quizId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CampusVirtualQuizAttemptState"
+          },
+          "startedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "graceEndsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "timed": {
+            "type": "boolean"
+          },
+          "overdue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualQuizOverdue"
+              }
+            ]
+          },
+          "sequential": {
+            "type": "boolean"
+          },
+          "pageCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currentPage": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "serverTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "CampusVirtualQuizAttemptMode": {
         "enum": [
           "inApp",
           "campusVirtual"
         ]
+      },
+      "CampusVirtualQuizAttemptPage": {
+        "required": [
+          "attempt",
+          "page",
+          "nextPage",
+          "questions"
+        ],
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/CampusVirtualQuizAttemptInfo"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nextPage": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizQuestion"
+            }
+          }
+        }
       },
       "CampusVirtualQuizAttemptReason": {
         "enum": [
@@ -15292,6 +17207,21 @@
           null
         ]
       },
+      "CampusVirtualQuizAttemptStart": {
+        "required": [
+          "new",
+          "page"
+        ],
+        "type": "object",
+        "properties": {
+          "new": {
+            "type": "boolean"
+          },
+          "page": {
+            "$ref": "#/components/schemas/CampusVirtualQuizAttemptPage"
+          }
+        }
+      },
       "CampusVirtualQuizAttemptState": {
         "enum": [
           "inProgress",
@@ -15299,6 +17229,52 @@
           "finished",
           "abandoned"
         ]
+      },
+      "CampusVirtualQuizAttemptSummary": {
+        "required": [
+          "attempt",
+          "questions",
+          "notAnswered",
+          "flagged"
+        ],
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/CampusVirtualQuizAttemptInfo"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizSummaryQuestion"
+            }
+          },
+          "notAnswered": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "flagged": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CampusVirtualQuizAttemptUpdate": {
+        "required": [
+          "attempt",
+          "questions"
+        ],
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/CampusVirtualQuizAttemptInfo"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizQuestion"
+            }
+          }
+        }
       },
       "CampusVirtualQuizChoice": {
         "required": [
@@ -15323,6 +17299,316 @@
               "null",
               "boolean"
             ]
+          }
+        }
+      },
+      "CampusVirtualQuizDragChoice": {
+        "required": [
+          "value",
+          "group",
+          "html",
+          "infinite"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "group": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "html": {
+            "type": "string"
+          },
+          "infinite": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CampusVirtualQuizEssay": {
+        "required": [
+          "format",
+          "text",
+          "textRequired",
+          "minWords",
+          "maxWords",
+          "lines",
+          "textHasEmbeddedFiles",
+          "attachments",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/CampusVirtualQuizEssayFormat"
+          },
+          "text": {
+            "type": "string"
+          },
+          "textRequired": {
+            "type": "boolean"
+          },
+          "minWords": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "maxWords": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "lines": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "textHasEmbeddedFiles": {
+            "type": "boolean"
+          },
+          "attachments": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualQuizAttachmentRules"
+              }
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualFileRef"
+            }
+          }
+        }
+      },
+      "CampusVirtualQuizEssayFormat": {
+        "enum": [
+          "editor",
+          "plain",
+          "monospaced",
+          "none"
+        ]
+      },
+      "CampusVirtualQuizGap": {
+        "required": [
+          "id",
+          "kind",
+          "size",
+          "group",
+          "options",
+          "values",
+          "correct"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CampusVirtualQuizGapKind"
+          },
+          "size": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "group": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizOption"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "correct": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "CampusVirtualQuizGapKind": {
+        "enum": [
+          "text",
+          "select",
+          "radio",
+          "checkbox",
+          "drop"
+        ]
+      },
+      "CampusVirtualQuizInput": {
+        "required": [
+          "kind",
+          "readOnly"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CampusVirtualQuizInputKind"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizOption"
+            }
+          },
+          "canClear": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "size": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "inline": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "units": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitsBefore": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "essay": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualQuizEssay"
+              }
+            ]
+          },
+          "stems": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizStem"
+            }
+          },
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizItem"
+            }
+          },
+          "horizontal": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "gaps": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizGap"
+            }
+          },
+          "dragChoices": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizDragChoice"
+            }
+          },
+          "correct": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "CampusVirtualQuizInputKind": {
+        "enum": [
+          "none",
+          "oneChoice",
+          "severalChoices",
+          "text",
+          "essay",
+          "matching",
+          "ordering",
+          "gaps"
+        ]
+      },
+      "CampusVirtualQuizItem": {
+        "required": [
+          "key",
+          "html"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
           }
         }
       },
@@ -15358,6 +17644,42 @@
           }
         }
       },
+      "CampusVirtualQuizOption": {
+        "required": [
+          "value",
+          "label",
+          "html",
+          "selected",
+          "correct"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "correct": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "feedbackHtml": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CampusVirtualQuizOverdue": {
         "enum": [
           "autoSubmit",
@@ -15365,6 +17687,190 @@
           "autoAbandon",
           null
         ]
+      },
+      "CampusVirtualQuizProblem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProblemDetails"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "attemptReason": {
+                "enum": [
+                  "secureWindow",
+                  "safeExamBrowser",
+                  "unsupportedTypes",
+                  "notInAppYet"
+                ],
+                "type": "string",
+                "description": "Why the attempt is taken on Campus Virtual."
+              },
+              "unsupportedTypes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "A question type, as ddmarker."
+                },
+                "description": "The quiz's question types the app doesn't draw."
+              },
+              "refusal": {
+                "enum": [
+                  "cannotStart",
+                  "notInProgress",
+                  "overdue",
+                  "notThisPage",
+                  "notSequential",
+                  "noCheck",
+                  "noTryAgain",
+                  "questionClosed",
+                  "timeNotUp"
+                ],
+                "type": "string",
+                "description": "Why the attempt doesn't take this now."
+              },
+              "preventReasons": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "A reason, in the student's language."
+                },
+                "description": "cannotStart: Moodle's own reasons."
+              },
+              "slots": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "description": "A question's slot.",
+                  "format": "int32"
+                },
+                "description": "campus-virtual-quiz-changed: the questions saved elsewhere since they were read."
+              }
+            }
+          }
+        ],
+        "description": "The 409 of a quiz attempt's calls: campus-virtual-quiz-not-in-app (attemptReason, unsupportedTypes), campus-virtual-quiz-not-allowed (refusal; preventReasons when an attempt can't start), campus-virtual-quiz-changed (slots); campus-virtual-quiz-password-needed, campus-virtual-not-connected and campus-virtual-reconnect have none."
+      },
+      "CampusVirtualQuizQuestion": {
+        "required": [
+          "slot",
+          "number",
+          "type",
+          "page",
+          "state",
+          "mark",
+          "maxMark",
+          "flagged",
+          "sequenceCheck",
+          "savedAt",
+          "blockedByPrevious",
+          "html",
+          "input",
+          "validationError",
+          "feedbackHtml",
+          "rightAnswerHtml",
+          "canCheck",
+          "canTryAgain",
+          "triesLeft"
+        ],
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "type": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CampusVirtualQuestionState"
+          },
+          "mark": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "maxMark": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "flagged": {
+            "type": "boolean"
+          },
+          "sequenceCheck": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "savedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "blockedByPrevious": {
+            "type": "boolean"
+          },
+          "html": {
+            "type": "string"
+          },
+          "input": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualQuizInput"
+              }
+            ]
+          },
+          "validationError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "feedbackHtml": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rightAnswerHtml": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canCheck": {
+            "type": "boolean"
+          },
+          "canTryAgain": {
+            "type": "boolean"
+          },
+          "triesLeft": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
       },
       "CampusVirtualQuizResponse": {
         "required": [
@@ -15658,6 +18164,75 @@
           "open",
           "closed"
         ]
+      },
+      "CampusVirtualQuizStem": {
+        "required": [
+          "id",
+          "html",
+          "value",
+          "correct"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correct": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "CampusVirtualQuizSummaryQuestion": {
+        "required": [
+          "slot",
+          "number",
+          "type",
+          "page",
+          "state",
+          "flagged",
+          "blockedByPrevious"
+        ],
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "type": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CampusVirtualQuestionState"
+          },
+          "flagged": {
+            "type": "boolean"
+          },
+          "blockedByPrevious": {
+            "type": "boolean"
+          }
+        }
       },
       "CampusVirtualSearchKind": {
         "enum": [
@@ -16942,6 +19517,28 @@
           }
         }
       },
+      "FinishQuizAttemptRequest": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "default": false
+          },
+          "timeUp": {
+            "type": "boolean",
+            "default": false
+          },
+          "answers": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizAnswer"
+            }
+          }
+        }
+      },
       "ForumPostForm": {
         "required": [
           "message"
@@ -17126,6 +19723,20 @@
         "properties": {
           "accessToken": {
             "type": "string"
+          }
+        }
+      },
+      "NextQuizPageRequest": {
+        "type": "object",
+        "properties": {
+          "answers": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizAnswer"
+            }
           }
         }
       },
@@ -17505,6 +20116,11 @@
           "campus-virtual-write-refused",
           "campus-virtual-no-access",
           "campus-virtual-link-expired",
+          "campus-virtual-quiz-not-in-app",
+          "campus-virtual-quiz-not-allowed",
+          "campus-virtual-quiz-password-needed",
+          "campus-virtual-quiz-password-wrong",
+          "campus-virtual-quiz-changed",
           "https://tools.ietf.org/html/rfc9110#section-15.5.1",
           "https://tools.ietf.org/html/rfc9110#section-15.5.5",
           "https://tools.ietf.org/html/rfc9110#section-15.6.1",
@@ -17512,7 +20128,7 @@
           "https://tools.ietf.org/html/rfc9110#section-15.6.5"
         ],
         "type": "string",
-        "description": "A problem's type: the stable value a client switches on (the title and detail are for people). The RFC 9110 links are problems without a type of their own (read the title).\n\n- `invalid-request` (400): The request doesn't match the contract: a body that is missing, isn't JSON or lacks a required field, or a query parameter of the wrong type.\n- `body-too-large` (413): The request body is over the size limit (this API only takes small JSON bodies).\n- `rate-limited` (429): Too many requests from this client (or one test notification a minute): wait Retry-After seconds.\n- `account-gone` (404): The token is valid but its account doesn't exist (deleted, maybe on another device): sign out.\n- `sign-in-unavailable` (503): This server can't issue sessions (no signing key).\n- `refresh-invalid` (401): The refresh token is unknown, expired, revoked or already used: sign out.\n- `microsoft-unavailable` (503): UPT sign-in isn't configured, or Microsoft's keys can't be loaded.\n- `microsoft-token-invalid` (422): The Microsoft token isn't a UPT access token for this app.\n- `upt-previously-linked` (409): The student unlinked this UPT account from an account: offer to reconnect it or make a new one. Carries emailHint.\n- `nothing-to-reconnect` (409): The UPT account is linked, or was never unlinked: sign in with it instead.\n- `account-uses-another-email` (409): An account's email was changed away from this address. Carries emailHint and uptLinked.\n- `invalid-email` (400): Not a plain email address.\n- `invalid-code` (400): The code is wrong, expired or used (the attempt counts). At /me/email/change/verify it is the new address's code, with wrongCodes.\n- `code-burned` (400): The 5th wrong attempt: the code can't be used any more, ask for a new one.\n- `invalid-current-code` (400): At /me/email/change/verify: the current address's code is wrong, expired or used. With wrongCodes.\n- `current-code-burned` (400): At /me/email/change/verify: the current address's code is burned. With wrongCodes.\n- `current-code-required` (400): At /me/email/change/verify: the account has no UPT linked, so currentCode is needed.\n- `too-many-codes` (429): Too many codes for this address: wait Retry-After seconds.\n- `email-unavailable` (503): No email can be sent: no sender, or sending failed (the code was withdrawn).\n- `identity-in-use` (409): That UPT account belongs to another CampusPulse account.\n- `already-linked` (409): The account has another UPT account linked.\n- `last-sign-in-method` (409): The account has no verified email, so UPT can't be unlinked.\n- `email-already-verified` (409): The account has an email: change it with /me/email/change/*.\n- `no-email` (409): The account has no email to change: add one with /me/email/start.\n- `email-unchanged` (409): The address is the account's email already.\n- `email-in-use` (409): Another account signs in with this address.\n- `email-changed` (409): The account's email changed since the codes were sent: start again.\n- `invalid-deadline` (400): A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099).\n- `deadline-limit` (409): The student has the most deadlines allowed.\n- `campus-virtual-not-configured` (503): This server can't keep Campus Virtual connections (no key).\n- `campus-virtual-not-connected` (409): Campus Virtual isn't connected (never, or the student disconnected it or unlinked UPT): offer \"Connect\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-reconnect` (409): Campus Virtual refused the connection's token (it expired; the token is dropped): offer \"Your access expired, connect again\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-token-invalid` (422): PUT /me/campus-virtual: not a token, or one Campus Virtual refuses.\n- `campus-virtual-needs-upt` (409): PUT /me/campus-virtual: the account has no UPT account linked: link it first.\n- `campus-virtual-wrong-account` (409): PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account.\n- `campus-virtual-unavailable` (502): Campus Virtual can't be reached, or didn't answer as Moodle does.\n- `campus-virtual-error` (502): Campus Virtual answered with an error: its code in moodleError, its message in detail.\n- `campus-virtual-not-allowed` (409): A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says why when it is known (not open, closed, submitted or answered, locked).\n- `campus-virtual-choice-full` (409): A choice option filled before the answer arrived (optionId, when one option was asked for): choose another.\n- `campus-virtual-review-unavailable` (409): A quiz attempt's review isn't open now (the quiz's review options; the quiz's attempts say whether and when it opens: reviewAvailable, reviewOpensAt).\n- `campus-virtual-cannot-block-staff` (409): PUT /me/campus-virtual/people/{userId}/block: the person is teaching staff, whom Campus Virtual never blocks (they may message anyone); nothing was sent.\n- `campus-virtual-invalid-input` (400): What was sent breaks the activity's rules (inputProblems), so nothing was written.\n- `campus-virtual-write-refused` (422): Campus Virtual answered the write but didn't make it: its reasons in reasons.\n- `campus-virtual-no-access` (410): Campus Virtual no longer gives this student access to the course (UPT unenrols past years); historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId}).\n- `campus-virtual-link-expired` (403): A file link (GET /campus-virtual/files/{fileId}?exp=&sig=) is past its expiry: ask for a new one (POST /me/campus-virtual/files/{fileId}/link).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.1` (400): A 400 without a type of its own (a study group, subject offer, reminder time, push token or date range that isn't valid; a list of file ids to link that is empty or too long).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.5` (404): A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no such Campus Virtual assignment, activity, file or kept course; a file link that isn't one this server signed).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.1` (500): An unexpected error (logged with requestId).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.3` (502): The push service couldn't be reached.\n- `https://tools.ietf.org/html/rfc9110#section-15.6.5` (504): The request took too long and was cancelled."
+        "description": "A problem's type: the stable value a client switches on (the title and detail are for people). The RFC 9110 links are problems without a type of their own (read the title).\n\n- `invalid-request` (400): The request doesn't match the contract: a body that is missing, isn't JSON or lacks a required field, or a query parameter of the wrong type.\n- `body-too-large` (413): The request body is over the size limit (this API only takes small JSON bodies).\n- `rate-limited` (429): Too many requests from this client (or one test notification a minute): wait Retry-After seconds.\n- `account-gone` (404): The token is valid but its account doesn't exist (deleted, maybe on another device): sign out.\n- `sign-in-unavailable` (503): This server can't issue sessions (no signing key).\n- `refresh-invalid` (401): The refresh token is unknown, expired, revoked or already used: sign out.\n- `microsoft-unavailable` (503): UPT sign-in isn't configured, or Microsoft's keys can't be loaded.\n- `microsoft-token-invalid` (422): The Microsoft token isn't a UPT access token for this app.\n- `upt-previously-linked` (409): The student unlinked this UPT account from an account: offer to reconnect it or make a new one. Carries emailHint.\n- `nothing-to-reconnect` (409): The UPT account is linked, or was never unlinked: sign in with it instead.\n- `account-uses-another-email` (409): An account's email was changed away from this address. Carries emailHint and uptLinked.\n- `invalid-email` (400): Not a plain email address.\n- `invalid-code` (400): The code is wrong, expired or used (the attempt counts). At /me/email/change/verify it is the new address's code, with wrongCodes.\n- `code-burned` (400): The 5th wrong attempt: the code can't be used any more, ask for a new one.\n- `invalid-current-code` (400): At /me/email/change/verify: the current address's code is wrong, expired or used. With wrongCodes.\n- `current-code-burned` (400): At /me/email/change/verify: the current address's code is burned. With wrongCodes.\n- `current-code-required` (400): At /me/email/change/verify: the account has no UPT linked, so currentCode is needed.\n- `too-many-codes` (429): Too many codes for this address: wait Retry-After seconds.\n- `email-unavailable` (503): No email can be sent: no sender, or sending failed (the code was withdrawn).\n- `identity-in-use` (409): That UPT account belongs to another CampusPulse account.\n- `already-linked` (409): The account has another UPT account linked.\n- `last-sign-in-method` (409): The account has no verified email, so UPT can't be unlinked.\n- `email-already-verified` (409): The account has an email: change it with /me/email/change/*.\n- `no-email` (409): The account has no email to change: add one with /me/email/start.\n- `email-unchanged` (409): The address is the account's email already.\n- `email-in-use` (409): Another account signs in with this address.\n- `email-changed` (409): The account's email changed since the codes were sent: start again.\n- `invalid-deadline` (400): A deadline field is out of range (title 1-200, course ≤ 200, notes ≤ 2000, dueAt 2000-2099).\n- `deadline-limit` (409): The student has the most deadlines allowed.\n- `campus-virtual-not-configured` (503): This server can't keep Campus Virtual connections (no key).\n- `campus-virtual-not-connected` (409): Campus Virtual isn't connected (never, or the student disconnected it or unlinked UPT): offer \"Connect\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-reconnect` (409): Campus Virtual refused the connection's token (it expired; the token is dropped): offer \"Your access expired, connect again\" (the launch flow, then PUT /me/campus-virtual).\n- `campus-virtual-token-invalid` (422): PUT /me/campus-virtual: not a token, or one Campus Virtual refuses.\n- `campus-virtual-needs-upt` (409): PUT /me/campus-virtual: the account has no UPT account linked: link it first.\n- `campus-virtual-wrong-account` (409): PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account.\n- `campus-virtual-unavailable` (502): Campus Virtual can't be reached, or didn't answer as Moodle does.\n- `campus-virtual-error` (502): Campus Virtual answered with an error: its code in moodleError, its message in detail.\n- `campus-virtual-not-allowed` (409): A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says why when it is known (not open, closed, submitted or answered, locked).\n- `campus-virtual-choice-full` (409): A choice option filled before the answer arrived (optionId, when one option was asked for): choose another.\n- `campus-virtual-review-unavailable` (409): A quiz attempt's review isn't open now (the quiz's review options; the quiz's attempts say whether and when it opens: reviewAvailable, reviewOpensAt).\n- `campus-virtual-cannot-block-staff` (409): PUT /me/campus-virtual/people/{userId}/block: the person is teaching staff, whom Campus Virtual never blocks (they may message anyone); nothing was sent.\n- `campus-virtual-invalid-input` (400): What was sent breaks the activity's rules (inputProblems), so nothing was written.\n- `campus-virtual-write-refused` (422): Campus Virtual answered the write but didn't make it: its reasons in reasons.\n- `campus-virtual-no-access` (410): Campus Virtual no longer gives this student access to the course (UPT unenrols past years); historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId}).\n- `campus-virtual-link-expired` (403): A file link (GET /campus-virtual/files/{fileId}?exp=&sig=) is past its expiry: ask for a new one (POST /me/campus-virtual/files/{fileId}/link).\n- `campus-virtual-quiz-not-in-app` (409): The quiz's attempt is taken on Campus Virtual (attemptReason: the secure window, Safe Exam Browser, a question type the app doesn't draw (unsupportedTypes) or a rule it doesn't handle); nothing was sent.\n- `campus-virtual-quiz-not-allowed` (409): A fresh read says Moodle wouldn't take this in the attempt now, so nothing was sent: refusal says why (preventReasons: Moodle's own sentences when an attempt can't start).\n- `campus-virtual-quiz-password-needed` (409): The quiz has a password and none is kept for this attempt: ask the student, then POST /me/campus-virtual/quizzes/{cmid}/attempts with it (it continues the attempt).\n- `campus-virtual-quiz-password-wrong` (422): Moodle didn't accept the quiz password; nothing was started.\n- `campus-virtual-quiz-changed` (409): These questions (slots) changed since the read the answers were given on (another device or Campus Virtual in a browser saved them): read them again; nothing was sent.\n- `https://tools.ietf.org/html/rfc9110#section-15.5.1` (400): A 400 without a type of its own (a study group, subject offer, reminder time, push token or date range that isn't valid; a list of file ids to link that is empty or too long).\n- `https://tools.ietf.org/html/rfc9110#section-15.5.5` (404): A 404 without a type of its own (no such deadline, subject, room or study group; no timetable; no such Campus Virtual assignment, activity, file or kept course; a file link that isn't one this server signed).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.1` (500): An unexpected error (logged with requestId).\n- `https://tools.ietf.org/html/rfc9110#section-15.6.3` (502): The push service couldn't be reached.\n- `https://tools.ietf.org/html/rfc9110#section-15.6.5` (504): The request took too long and was cancelled."
       },
       "ProgrammeResponse": {
         "required": [
@@ -17560,6 +20176,67 @@
           "android",
           "ios"
         ]
+      },
+      "QuizAttachmentsForm": {
+        "required": [
+          "sequenceCheck"
+        ],
+        "type": "object",
+        "properties": {
+          "sequenceCheck": {
+            "type": "integer",
+            "description": "The essay's sequenceCheck, from the read the files were chosen on."
+          },
+          "text": {
+            "type": "string",
+            "description": "The essay's text, saved with the files (HTML for the editor, else plain text). Absent: the text stays."
+          },
+          "keep": {
+            "type": "string",
+            "description": "JSON, [\"<fileId>\", …]: the essay's attached files to keep (input.essay.files)."
+          },
+          "files": {
+            "type": "string",
+            "description": "JSON, [{ \"name\": \"sketch.png\", \"bytes\": 12345 }]: the new files. The attachments become exactly the kept and the new ones."
+          },
+          "file": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "description": "One part per entry of files, after the fields, each exactly that entry's bytes."
+          }
+        },
+        "description": "An essay's attachments, multipart/form-data: the fields, then one file part per entry of files, in its order. Checked against the essay (a fresh read: its attachment rules, its sequence check) before anything is written: 400 campus-virtual-invalid-input, 409 campus-virtual-quiz-changed. Any other content type: 400 invalid-request."
+      },
+      "QuizFlagRequest": {
+        "required": [
+          "flagged"
+        ],
+        "type": "object",
+        "properties": {
+          "flagged": {
+            "type": "boolean"
+          }
+        }
+      },
+      "QuizTryAgainRequest": {
+        "required": [
+          "slot",
+          "sequenceCheck"
+        ],
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sequenceCheck": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "ReadNotificationsRequest": {
         "type": "object",
@@ -17762,6 +20439,20 @@
           }
         }
       },
+      "SaveQuizAnswersRequest": {
+        "required": [
+          "answers"
+        ],
+        "type": "object",
+        "properties": {
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualQuizAnswer"
+            }
+          }
+        }
+      },
       "SaveSubmissionForm": {
         "type": "object",
         "properties": {
@@ -17863,6 +20554,17 @@
           "en",
           "ro"
         ]
+      },
+      "StartQuizAttemptRequest": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "StudentSettingsResponse": {
         "required": [

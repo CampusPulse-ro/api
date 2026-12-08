@@ -463,6 +463,10 @@ public static partial class CampusVirtualEndpoints
         {
             return CampusVirtualProblems.NotFound();
         }
+        catch (CampusVirtualProblemException e)
+        {
+            return e.Problem;
+        }
     }
 
     internal static async Task<IReadOnlyList<CampusVirtualCompletion>> ReadCompletionAsync(MoodleClient moodle, OpenConnection open,

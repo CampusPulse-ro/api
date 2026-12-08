@@ -72,6 +72,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<CampusVirtualPollState> CampusVirtualPollStates => Set<CampusVirtualPollState>();
 
+    public DbSet<CampusVirtualQuizPassword> CampusVirtualQuizPasswords => Set<CampusVirtualQuizPassword>();
+
     public DbSet<StaffDirectoryEntry> StaffDirectory => Set<StaffDirectoryEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -150,6 +152,18 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             connection.Ignore(c => c.Token);
             connection.Property(c => c.MoodleUsername).HasMaxLength(CampusVirtualConnection.UsernameMaxLength).IsRequired();
             connection.Property(c => c.MoodleFullName).HasMaxLength(CampusVirtualConnection.FullNameMaxLength).IsRequired();
+        });
+
+        // A quiz's password while the student takes it in the app: encrypted, under the connection (disconnecting drops it),
+        // until the attempt ends or the row expires.
+        modelBuilder.Entity<CampusVirtualQuizPassword>(password =>
+        {
+            password.ToTable("campus_virtual_quiz_passwords");
+            password.HasKey(p => new { p.UserId, p.AttemptId });
+            password.Property(p => p.AttemptId).ValueGeneratedNever();
+            password.HasOne<CampusVirtualConnection>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
+            password.Ignore(p => p.Password);
+            password.HasIndex(p => p.ExpiresAt);
         });
 
         // What CampusPulse keeps per student and course: names, visits, re-tags and the structure and grade snapshots
