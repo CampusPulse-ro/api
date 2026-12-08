@@ -1,7 +1,5 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using CampusPulse.Api.Timetable;
 using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -254,73 +252,11 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
     public static DateTimeOffset? SubmittedAt(string text)
     {
         var m = DayMonthYearTime().Match(text);
-        if (!m.Success || !Months.TryGetValue(m.Groups["month"].Value.ToLowerInvariant().TrimEnd('.'), out var month))
-        {
-            return null;
-        }
-
-        var hour = int.Parse(m.Groups["hour"].Value, CultureInfo.InvariantCulture);
-        var meridiem = m.Groups["ampm"].Value.ToLowerInvariant();
-        hour = meridiem switch
-        {
-            "am" => hour % 12,
-            "pm" => hour % 12 + 12,
-            _ => hour,
-        };
-        try
-        {
-            var date = new DateOnly(int.Parse(m.Groups["year"].Value, CultureInfo.InvariantCulture), month,
-                int.Parse(m.Groups["day"].Value, CultureInfo.InvariantCulture));
-            return RomanianTime.Instant(date, new TimeOnly(hour, int.Parse(m.Groups["minute"].Value, CultureInfo.InvariantCulture)));
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            return null;
-        }
+        return m.Success && MoodleDates.Month(m.Groups["month"].Value) is { } month
+            ? MoodleDates.Instant(MoodleDates.Int(m.Groups["year"].Value), month, MoodleDates.Int(m.Groups["day"].Value),
+                MoodleDates.Int(m.Groups["hour"].Value), MoodleDates.Int(m.Groups["minute"].Value), m.Groups["ampm"].Value)
+            : null;
     }
-
-    private static readonly Dictionary<string, int> Months = new(StringComparer.Ordinal)
-    {
-        ["january"] = 1,
-        ["february"] = 2,
-        ["march"] = 3,
-        ["april"] = 4,
-        ["may"] = 5,
-        ["june"] = 6,
-        ["july"] = 7,
-        ["august"] = 8,
-        ["september"] = 9,
-        ["october"] = 10,
-        ["november"] = 11,
-        ["december"] = 12,
-        ["jan"] = 1,
-        ["feb"] = 2,
-        ["mar"] = 3,
-        ["apr"] = 4,
-        ["jun"] = 6,
-        ["jul"] = 7,
-        ["aug"] = 8,
-        ["sep"] = 9,
-        ["sept"] = 9,
-        ["oct"] = 10,
-        ["nov"] = 11,
-        ["dec"] = 12,
-        ["ianuarie"] = 1,
-        ["februarie"] = 2,
-        ["martie"] = 3,
-        ["aprilie"] = 4,
-        ["mai"] = 5,
-        ["iunie"] = 6,
-        ["iulie"] = 7,
-        ["septembrie"] = 9,
-        ["octombrie"] = 10,
-        ["noiembrie"] = 11,
-        ["decembrie"] = 12,
-        ["ian"] = 1,
-        ["iun"] = 6,
-        ["iul"] = 7,
-        ["noi"] = 11,
-    };
 
     [GeneratedRegex(@"(?<day>\d{1,2})\s+(?<month>\p{L}+\.?)\s+(?<year>\d{4}),?\s+(?<hour>\d{1,2}):(?<minute>\d{2})\s*(?<ampm>[AaPp][Mm])?")]
     private static partial Regex DayMonthYearTime();

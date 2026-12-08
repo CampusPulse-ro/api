@@ -49,6 +49,7 @@ public sealed class HealthAndContractTests(CampusPulseAppFactory factory)
         Assert.Equal(
             [
                 "get /campus-virtual/files/{fileId}", "get /me", "get /me/campus-virtual/activities/{cmid}", "get /me/campus-virtual/announcements",
+                "get /me/campus-virtual/attendance/{cmid}",
                 "get /me/campus-virtual/choices/{cmid}", "get /me/campus-virtual/contact-requests", "get /me/campus-virtual/contacts",
                 "get /me/campus-virtual/conversations", "get /me/campus-virtual/conversations/{conversationId}", "get /me/campus-virtual/courses", "get /me/campus-virtual/courses/{courseId}",
                 "get /me/campus-virtual/courses/{courseId}/assignments/{assignmentId}/comments", "get /me/campus-virtual/courses/{courseId}/contents",

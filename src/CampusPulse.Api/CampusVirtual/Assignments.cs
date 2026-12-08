@@ -136,6 +136,9 @@ public enum CampusVirtualInputProblemKind
 
     /// <summary>A questionnaire question that needs an answer has none (<c>questionId</c>).</summary>
     Required,
+
+    /// <summary>The attendance session asks for its password and none was given.</summary>
+    Password,
 }
 
 /// <summary>Why something the student wants to send breaks the activity's rules; checked before anything is
