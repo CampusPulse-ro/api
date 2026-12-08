@@ -98,6 +98,8 @@ public static class ProblemTypes
         new("conversion-unavailable", [503], "The converter can't be used right now: reason off (not running), busy (it stayed busy too "
             + "long), source (Campus Virtual didn't give the file), error (ours) or full (no room for students' own files). Offer the "
             + "download; asking again later starts afresh."),
+        new("campus-virtual-watch-refused", [409], "POST /me/campus-virtual/watches: nothing to watch: reason open (it is open already), "
+            + "closed, or limit (as many watches as allowed)."),
         new("conversion-limit", [429], "The student has as many files waiting (reason pending) or of their own kept (kept) as allowed: "
             + "wait Retry-After seconds."),
         new("campus-virtual-quiz-changed", [409], "These questions (slots) changed since the read the answers were given on (another device "

@@ -52,6 +52,9 @@ public sealed class CampusVirtualPollerOptions
     /// <summary>At most this many students a tick; the rest wait for the next (the most overdue first).</summary>
     public int MaxStudentsPerTick { get; set; } = 30;
 
+    /// <summary>At most this many watches (api#99) read a tick; the rest wait for the next (the most overdue first).</summary>
+    public int MaxWatchesPerTick { get; set; } = 20;
+
     /// <summary>The checks due for a student now.</summary>
     public PollChecks Due(CampusVirtualPollState? state, DateTimeOffset now)
     {
@@ -474,7 +477,22 @@ public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, Tim
             {
                 var cutoff = now - Notification.Keep;
                 await db.Notifications.Where(n => n.CreatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
+                await scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>().ForgetNotifiedAsync(cancellationToken);
                 _cleanedAt = now;
+            }
+        }
+
+        // Watches (api#99) at their exact minute, whatever the students' polls.
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>().CheckDueAsync(
+                    scope.ServiceProvider.GetRequiredService<CampusVirtualConnections>(), settings.MaxWatchesPerTick, cancellationToken);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                LogWatchesFailed(logger, e);
             }
         }
 
@@ -497,4 +515,7 @@ public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, Tim
 
     [LoggerMessage(EventId = 873, Level = LogLevel.Error, Message = "Campus Virtual poll for {UserId} failed")]
     private static partial void LogPollFailed(ILogger logger, Guid userId, Exception exception);
+
+    [LoggerMessage(EventId = 874, Level = LogLevel.Error, Message = "Campus Virtual watches check failed")]
+    private static partial void LogWatchesFailed(ILogger logger, Exception exception);
 }

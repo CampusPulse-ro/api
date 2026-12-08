@@ -278,6 +278,7 @@ api.MapCampusVirtual();
 api.MapCampusVirtualCourses();
 api.MapCampusVirtualForums();
 api.MapCampusVirtualChoices();
+api.MapCampusVirtualWatches();
 api.MapCampusVirtualQuizzes();
 api.MapCampusVirtualConversions();
 api.MapCampusVirtualChat();

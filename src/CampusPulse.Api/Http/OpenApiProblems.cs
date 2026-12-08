@@ -38,6 +38,7 @@ public static class OpenApiProblems
     public const string CampusVirtualNoAccessProblem = "CampusVirtualNoAccessProblem";
     public const string CampusVirtualQuizProblem = "CampusVirtualQuizProblem";
     public const string ConversionProblem = "ConversionProblem";
+    public const string CampusVirtualWatchProblem = "CampusVirtualWatchProblem";
     private const string ProblemJson = "application/problem+json";
 
     /// <summary>A ProblemDetails response of <paramref name="status"/> whose body is the documented
@@ -280,6 +281,17 @@ public static class OpenApiProblems
                     Type = JsonSchemaType.String,
                     Description = "unsupported: type, tooBig, passwordProtected; failed: load, crash, timeout; unavailable: off, busy, "
                         + "source, error, full; limit: pending, kept.",
+                },
+            },
+            []);
+        schemas[CampusVirtualWatchProblem] = Extended(document,
+            "The 409 of POST /me/campus-virtual/watches: campus-virtual-watch-refused, with why.",
+            new Dictionary<string, IOpenApiSchema>
+            {
+                ["reason"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.String,
+                    Description = "open (it is open already, or has no opening time: nothing to wait for), closed, limit (as many watches as allowed).",
                 },
             },
             []);
