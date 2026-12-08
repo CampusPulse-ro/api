@@ -12,13 +12,23 @@ public sealed record CampusVirtualOnlineTextRules(int? WordLimit);
 /// API.</summary>
 public sealed record CampusVirtualFileRules(int MaxFiles, long MaxBytes, IReadOnlyList<string> Types, bool UnknownTypes);
 
+/// <summary>How an assignment is graded: <see cref="Points"/> (out of the assignment's maximum), <see cref="Scale"/> (one of a
+/// scale's items, such as "Admis"), or <see cref="None"/>.</summary>
+public enum CampusVirtualGrading
+{
+    None,
+    Points,
+    Scale,
+}
+
 /// <summary>An assignment and the rules a submission must follow. Times are null when not set. <see cref="Drafts"/>:
 /// saving keeps a draft and "submit for grading" is a separate step; without drafts a save submits.
 /// <see cref="Statement"/>: the statement the student must accept to submit, when the assignment requires one.
-/// <see cref="OnlineText"/> / <see cref="Files"/>: the parts a submission has (null: not this one).</summary>
+/// <see cref="OnlineText"/> / <see cref="Files"/>: the parts a submission has (null: not this one). <see cref="Grading"/>:
+/// how the teacher grades it; <see cref="MaxGrade"/> the points it is graded out of (only for points).</summary>
 public sealed record CampusVirtualAssignment(long Id, long Cmid, long CourseId, string CourseName, string Name, DateTimeOffset? OpensAt,
     DateTimeOffset? DueAt, DateTimeOffset? CutoffAt, bool Drafts, string? Statement, CampusVirtualOnlineTextRules? OnlineText,
-    CampusVirtualFileRules? Files);
+    CampusVirtualFileRules? Files, CampusVirtualGrading Grading, double? MaxGrade);
 
 public enum CampusVirtualSubmissionStatus
 {
@@ -39,10 +49,13 @@ public sealed record SubmittedFileSource(string? Url, DateTimeOffset? ModifiedAt
 /// <summary>The student's own submission, as Moodle reports it (<c>mod_assign_get_submission_status</c>). The online
 /// text is <see cref="TextHtml"/> as Moodle stores it, and <see cref="Text"/> as plain text for editing.
 /// <see cref="SubmissionId"/>: Moodle's id of it (the group's, for a team assignment), which its comments hang off.
-/// <see cref="Sources"/>: where each of <see cref="Files"/> is (same order), to register and copy them.</summary>
+/// <see cref="Sources"/>: where each of <see cref="Files"/> is (same order), to register and copy them.
+/// <see cref="Feedback"/>: the teacher's grade and feedback as Moodle shows them to the student (null: none shown);
+/// <see cref="PreviousAttempts"/>: the earlier attempts of a reopened assignment, newest first.</summary>
 public sealed record SubmissionState(CampusVirtualSubmissionStatus Status, bool CanEdit, bool CanSubmit, bool Locked, bool Graded,
     string? GradingStatus, DateTimeOffset? ModifiedAt, DateTimeOffset? ExtensionDueAt, string TextHtml, string Text,
-    IReadOnlyList<CampusVirtualSubmittedFile> Files, long? SubmissionId = null, IReadOnlyList<SubmittedFileSource>? Sources = null);
+    IReadOnlyList<CampusVirtualSubmittedFile> Files, long? SubmissionId = null, IReadOnlyList<SubmittedFileSource>? Sources = null,
+    FeedbackSource? Feedback = null, IReadOnlyList<PreviousAttemptSource>? PreviousAttempts = null);
 
 /// <summary>Why the submission can't be edited now.</summary>
 public enum CampusVirtualNotEditable
@@ -190,6 +203,8 @@ public static class Assignments
             files = new CampusVirtualFileRules(maxFiles > 0 ? maxFiles : 1, Positive(Config("file", "maxsubmissionsizebytes")), types, unknown);
         }
 
+        // grade: the points it is graded out of; a negative number is a scale's id, 0 no grade (Moodle's GRADE_TYPE_*).
+        var grade = MoodleJson.Real(raw, "grade") ?? 0;
         return new CampusVirtualAssignment(id, cmid, MoodleJson.Number(raw, "course") ?? 0, courseName,
             MoodleText.Plain(MoodleJson.String(raw, "name") ?? ""),
             MoodleJson.Time(raw, "allowsubmissionsfromdate"), MoodleJson.Time(raw, "duedate"), MoodleJson.Time(raw, "cutoffdate"),
@@ -200,7 +215,9 @@ public static class Assignments
                     ? (int)Math.Min(int.MaxValue, wordLimit)
                     : null)
                 : null,
-            files);
+            files,
+            grade > 0 ? CampusVirtualGrading.Points : grade < 0 ? CampusVirtualGrading.Scale : CampusVirtualGrading.None,
+            grade > 0 ? grade : null);
     }
 
     /// <summary>Moodle's type groups (<c>core_filetypes</c>), only the common ones and only the extensions of each that
@@ -266,28 +283,37 @@ public static class Assignments
     {
         var last = MoodleJson.Object(body, "lastattempt") ?? default;
         var submission = MoodleJson.Object(last, "submission") ?? default;
-        var plugins = MoodleJson.Array(submission, "plugins").ToList();
-        var textHtml = string.Concat(plugins.Where(p => MoodleJson.String(p, "type") == "onlinetext").Take(1)
-            .SelectMany(p => MoodleJson.Array(p, "editorfields")).Select(f => MoodleJson.String(f, "text") ?? ""));
-        var raw = plugins.Where(p => MoodleJson.String(p, "type") == "file").Take(1)
-            .SelectMany(p => MoodleJson.Array(p, "fileareas")).SelectMany(area => MoodleJson.Array(area, "files")).ToList();
+        var (textHtml, raw) = SubmittedParts(submission);
         var files = raw.Select(f => new CampusVirtualSubmittedFile(MoodleJson.String(f, "filename") ?? "", MoodleJson.Number(f, "filesize") ?? 0,
                 MoodleJson.String(f, "mimetype")))
             .ToList();
         var sources = raw.Select(f => new SubmittedFileSource(MoodleJson.String(f, "fileurl"), MoodleJson.Time(f, "timemodified"))).ToList();
-        var status = MoodleJson.String(submission, "status") switch
-        {
-            "new" => CampusVirtualSubmissionStatus.New,
-            "draft" => CampusVirtualSubmissionStatus.Draft,
-            "submitted" => CampusVirtualSubmissionStatus.Submitted,
-            "reopened" => CampusVirtualSubmissionStatus.Reopened,
-            _ => CampusVirtualSubmissionStatus.None,
-        };
-        return new SubmissionState(status, MoodleJson.Bool(last, "canedit") == true, MoodleJson.Bool(last, "cansubmit") == true,
+        return new SubmissionState(StatusOf(submission), MoodleJson.Bool(last, "canedit") == true, MoodleJson.Bool(last, "cansubmit") == true,
             MoodleJson.Bool(last, "locked") == true, MoodleJson.Bool(last, "graded") == true, MoodleJson.String(last, "gradingstatus"),
             MoodleJson.Time(submission, "timemodified"), MoodleJson.Time(last, "extensionduedate"), textHtml, MoodleText.HtmlToText(textHtml),
-            files, MoodleJson.Number(submission, "id") ?? MoodleJson.Number(MoodleJson.Object(last, "teamsubmission") ?? default, "id"), sources);
+            files, MoodleJson.Number(submission, "id") ?? MoodleJson.Number(MoodleJson.Object(last, "teamsubmission") ?? default, "id"), sources,
+            AssignmentFeedback.ParseLatest(body), AssignmentFeedback.ParsePrevious(body));
     }
+
+    /// <summary>A submission's online text (HTML as stored) and its files as Moodle lists them.</summary>
+    internal static (string TextHtml, IReadOnlyList<JsonElement> Files) SubmittedParts(JsonElement submission)
+    {
+        var plugins = MoodleJson.Array(submission, "plugins").ToList();
+        var textHtml = string.Concat(plugins.Where(p => MoodleJson.String(p, "type") == "onlinetext").Take(1)
+            .SelectMany(p => MoodleJson.Array(p, "editorfields")).Select(f => MoodleJson.String(f, "text") ?? ""));
+        var files = plugins.Where(p => MoodleJson.String(p, "type") == "file").Take(1)
+            .SelectMany(p => MoodleJson.Array(p, "fileareas")).SelectMany(area => MoodleJson.Array(area, "files")).ToList();
+        return (textHtml, files);
+    }
+
+    internal static CampusVirtualSubmissionStatus StatusOf(JsonElement submission) => MoodleJson.String(submission, "status") switch
+    {
+        "new" => CampusVirtualSubmissionStatus.New,
+        "draft" => CampusVirtualSubmissionStatus.Draft,
+        "submitted" => CampusVirtualSubmissionStatus.Submitted,
+        "reopened" => CampusVirtualSubmissionStatus.Reopened,
+        _ => CampusVirtualSubmissionStatus.None,
+    };
 
     /// <summary>What the student may do now, from Moodle's own answer (<c>canedit</c>, <c>cansubmit</c>) plus the dates
     /// and settings, so the API never sends a write Moodle would refuse.</summary>

@@ -15522,7 +15522,9 @@
           "drafts",
           "statement",
           "onlineText",
-          "files"
+          "files",
+          "grading",
+          "maxGrade"
         ],
         "type": "object",
         "properties": {
@@ -15593,6 +15595,16 @@
                 "$ref": "#/components/schemas/CampusVirtualFileRules"
               }
             ]
+          },
+          "grading": {
+            "$ref": "#/components/schemas/CampusVirtualGrading"
+          },
+          "maxGrade": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
           }
         }
       },
@@ -15600,7 +15612,9 @@
         "required": [
           "assignment",
           "submission",
-          "actions"
+          "actions",
+          "feedback",
+          "previousAttempts"
         ],
         "type": "object",
         "properties": {
@@ -15612,6 +15626,84 @@
           },
           "actions": {
             "$ref": "#/components/schemas/CampusVirtualActions"
+          },
+          "feedback": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualAssignmentFeedback"
+              }
+            ]
+          },
+          "previousAttempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualPreviousAttempt"
+            }
+          }
+        }
+      },
+      "CampusVirtualAssignmentFeedback": {
+        "required": [
+          "grade",
+          "gradeValue",
+          "gradedAt",
+          "commentsHtml",
+          "annotatedPdf",
+          "files",
+          "other"
+        ],
+        "type": "object",
+        "properties": {
+          "grade": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gradeValue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualGradeValue"
+              }
+            ]
+          },
+          "gradedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "commentsHtml": {
+            "type": "string"
+          },
+          "annotatedPdf": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualFileRef"
+              }
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualFileRef"
+            }
+          },
+          "other": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualFeedbackPart"
+            }
           }
         }
       },
@@ -16687,6 +16779,32 @@
         ],
         "description": "The 502 of Campus Virtual's endpoints: campus-virtual-error carries Moodle's error code (its message for people is the detail); campus-virtual-unavailable has none."
       },
+      "CampusVirtualFeedbackPart": {
+        "required": [
+          "type",
+          "name",
+          "html",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualFileRef"
+            }
+          }
+        }
+      },
       "CampusVirtualFileLink": {
         "required": [
           "fileId",
@@ -17132,6 +17250,13 @@
             "format": "double"
           }
         }
+      },
+      "CampusVirtualGrading": {
+        "enum": [
+          "none",
+          "points",
+          "scale"
+        ]
       },
       "CampusVirtualHistory": {
         "required": [
@@ -17780,6 +17905,52 @@
             "type": [
               "null",
               "string"
+            ]
+          }
+        }
+      },
+      "CampusVirtualPreviousAttempt": {
+        "required": [
+          "number",
+          "status",
+          "modifiedAt",
+          "text",
+          "files",
+          "feedback"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CampusVirtualSubmissionStatus"
+          },
+          "modifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "text": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusVirtualSubmittedFile"
+            }
+          },
+          "feedback": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualAssignmentFeedback"
+              }
             ]
           }
         }
