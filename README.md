@@ -655,7 +655,7 @@ in meaning):
 
 | Method + path | Answer |
 |---|---|
-| `GET /me/campus-virtual/courses` | `{ academicYear, semester, studentYear, groups }`: the courses in the order the app shows them. `groups[].kind`: `yourYear` (one group per semester, `semesterState` `current` / `upcoming` / `earlier`), `otherYear` (a year the student is also in, nearest first), `faculty` (news, consultations, practice, thesis: no year), `past` (courses CampusPulse kept, by academic year). A course: ids and names, `code` (from UPT's short name `S1-L-AC-CTIEN4-O-SVV`: year, semester, level, faculty, programme, sub-group, elective, subject code; else the year from the category `L-AC-CTIEN-4`), `access` (`active` or `history`), staff names, Campus Virtual's `progress`, `nextDueAt` and `dueCount` (14 days), `newCount` (changed since the last visit), `counts` (null until the poller counted them: `assignments` and `handedIn`, each assignment's own submission status, so a draft isn't handed in; `quizzes` and `attempted`, from the grade report: a submission date or a grade; `countedAt`), `cvUrl`. **The student's year** is their profile's cohort code (`institution` `l_ac_ctien_2023` = year 4 in 2026-2027), unless their courses clearly say another (a repeated year); semester 1 runs from September to February. Within a group, the courses of the student's timetable come first, in the order of their next classes |
+| `GET /me/campus-virtual/courses` | `{ academicYear, semester, studentYear, groups }`: the courses in the order the app shows them. `groups[].kind`: `yourYear` (one group per semester, `semesterState` `current` / `upcoming` / `earlier`), `otherYear` (a year the student is also in, nearest first), `faculty` (news, consultations, practice, thesis: no year), `past` (courses CampusPulse kept, by academic year). A course: ids and names, `code` (from UPT's short name `S1-L-AC-CTIEN4-O-SVV`: year, semester, level, faculty, programme, sub-group, elective, subject code; else the year from the category `L-AC-CTIEN-4`), `access` (`active` or `history`), staff names, Campus Virtual's `progress`, `nextDueAt` and `dueCount` (14 days), `newCount` (changed since the last visit), `counts` (null until the poller counted them: `assignments` and `handedIn`, from the course's activity overview (each assignment's submission status: a draft or a reopened one isn't handed in; #112); `quizzes` and `attempted`, from the grade report: a submission date or a grade; `countedAt`), `cvUrl`. **The student's year** is their profile's cohort code (`institution` `l_ac_ctien_2023` = year 4 in 2026-2027), unless their courses clearly say another (a repeated year); semester 1 runs from September to February. Within a group, the courses of the student's timetable come first, in the order of their next classes |
 | `GET /me/campus-virtual/courses/{courseId}` | the header (names, code, category, start, summary, image) and `staff[]`: Campus Virtual's course contacts with `roles` from the student's timetable (`lecture`, `lab`, `seminar`, `project`: only when exactly one person matches that class's teacher by surname and initial; never a guess), `canMessage`, `requiresContact`, `online` (only when they show it), `photo` |
 | `GET /me/campus-virtual/courses/{courseId}/contents` | `{ mode, parts, sections }`. **Mode** `parts` when a section names the course part (lecture, course, curs) and another a lab, seminar or project (8 of 12 UPT courses): every item gets a `part` (`info` for section 0, `course`, `lab`, `seminar`, `project`, `exam`, `other`) from the student's re-tag of its section, its own name when that clearly says another part ("Lab 1 assignment" in "Course 1": `movedFrom` names the section), its section's name, or nothing (`other`, never hidden; `parts` counts each). `weeks` (sections named after weeks or dates): the teacher's order and a `kindChip` per item from its name. `plain` otherwise. Moodle 5 **subsections** come nested at their item (`subsection`). Hidden sections and items are left out; restricted ones stay with `available: false` and the `restriction` in plain text. Items carry `files` (file references, below), `link` for URLs (domain, service: `youtube`, `sharepoint`, `onedrive`…, YouTube's embed address), `html` for labels, `done` where completion is tracked, `dates`, `isNew` (added or changed since the last visit), `cvUrl` (the activity itself on Campus Virtual) |
 | `PUT /me/campus-virtual/courses/{courseId}/section-parts` | `{ "parts": { "<sectionId>": "lab" } }`: the student's re-tags, replacing the earlier ones (`{}` resets). Kept on our server only (mobile and web follow), never sent to Campus Virtual. **400** for a section id that isn't a number or the part `info` |
@@ -1045,6 +1045,15 @@ What it finds, each once (a unique source key per student):
 - Grades and counts cover the student's current courses (not ended) that the courses list has kept a row for: the
   poller makes no course rows of its own (and upserts its state row), so it never races the student's own requests. A
   list that adds courses brings both checks forward to the next tick.
+- **Nothing a teacher can see** (#112): the poller and the watches use a *background* session (`MoodleSession.Background`),
+  for which `MoodleClient` refuses every write and every read with a side effect (`MoodleFunctions.SideEffectReads`,
+  measured on the lab by diffing Moodle's log around each call): `mod_assign_get_submission_status` logs "feedback viewed"
+  for the student whenever it shows them feedback (a graded attempt, or comments without a grade), so the hand-in counts
+  come from the course's **activity overview** (`core_courseformat_get_overview_information`, `modname=assign`: one read a
+  course, logging nothing), whose statuses are Moodle's labels in the student's language: "Trimis pentru notare" (under
+  "Status răspuns") or "Submitted for grading" (under "Submission status"). A course in another language keeps its last
+  count. `mod_forum_get_discussion_posts` (marks posts read) and `tool_mobile_get_content` (the attendance view can record a
+  status) are on that list too. Every other read logs only the web service call itself, as any client's does.
 
 **Rates** (`CampusVirtual__Poller__*`, UX spec 09 §9.5): the student is **active** after any Campus Virtual request,
 the inbox or the badges in the last 15 minutes (`active_at`, the database's clock, written at most once a minute).
@@ -1060,7 +1069,7 @@ the inbox or the badges in the last 15 minutes (`active_at`, the database's cloc
 
 A tick every 15 s (`TickSeconds`) takes at most 30 students with checks due (`MaxStudentsPerTick`, the most overdue
 first) and polls them one at a time, so their calls share **the global cap** (below) with the students' own requests;
-a counts check costs one call per assignment, hence its slow rate. A refused token marks the connection `reconnect` and
+a counts check costs one call per course. A refused token marks the connection `reconnect` and
 stops polling it. `CampusVirtual__Poller__Enabled=false` turns it off (the tests do). Items are kept **90 days**.
 Tables: `notifications`, `notification_settings`, `campus_virtual_poll_states`, `campus_virtual_watches`, all deleted
 with the account. Logs:
@@ -1148,7 +1157,8 @@ course module (the token's own user), `mod_choice_get_choices_by_courses`, `mod_
 `_get_user_contacts`, `_get_contact_requests`, `core_user_get_course_user_profiles`, `mod_quiz_get_quizzes_by_courses`,
 `_get_quiz_access_information`, `_get_quiz_required_qtypes`, `_get_user_attempts` and `_get_user_best_grade` (both only with
 the token's own user), `_get_quiz_feedback_for_grade`, `_get_attempt_access_information`, `_get_attempt_review`,
-`_get_attempt_data`, `_get_attempt_summary`, `mod_feedback_get_feedbacks_by_courses`,
+`_get_attempt_data`, `_get_attempt_summary`, `core_courseformat_get_overview_information` (assignments' statuses for the
+poller's counts), `mod_feedback_get_feedbacks_by_courses`,
 `_get_feedback_access_information`, `_get_page_items`, `_get_unfinished_responses` and `_get_last_completed` (the token's own
 user only: they take none), `mod_data_get_databases_by_courses`, `_get_data_access_information`, `_get_fields`,
 `_get_entries`, `_get_entry`,

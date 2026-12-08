@@ -29,7 +29,15 @@ public static partial class MoodleFunctions
     public const string ActionEvents = "core_calendar_get_action_events_by_timesort";
     public const string CompletionStatus = "core_completion_get_activities_completion_status";
     public const string Assignments = "mod_assign_get_assignments";
+    /// <summary>One assignment and the student's submission, attempts and feedback. When it shows the student feedback (a
+    /// graded attempt, or comments without a grade) Moodle logs "feedback viewed" for them: only the student's own request
+    /// reads it (<see cref="SideEffectReads"/>).</summary>
     public const string SubmissionStatus = "mod_assign_get_submission_status";
+
+    /// <summary>A course's "Activities overview" for one kind of activity (here assignments): each one's submission status,
+    /// as Moodle's own label in the student's language. Logs nothing (measured on the lab): the poller's hand-in counts
+    /// (CampusPulse-ro/api#112).</summary>
+    public const string CourseOverview = "core_courseformat_get_overview_information";
 
     /// <summary>Only to read the student's own record: the email, so a token is kept only for the linked UPT account
     /// (exactly, not by its username), and the cohort code (<c>institution</c>, <c>l_ac_ctien_2023</c>), the student's
@@ -372,6 +380,7 @@ public static partial class MoodleFunctions
         SiteInfo,
         ActionEvents,
         CompletionStatus,
+        CourseOverview,
         Assignments,
         SubmissionStatus,
         UnusedDraftItemId,
@@ -428,6 +437,19 @@ public static partial class MoodleFunctions
         DatabaseFields,
         DatabaseEntries,
         DatabaseEntry,
+    };
+
+    /// <summary>
+    /// Reads that record something on Campus Virtual for the student, and what (measured on the lab by diffing Moodle's log
+    /// before and after each call; CampusPulse-ro/api#112): only the student's own request may make them, never the poller or
+    /// the watches (<see cref="MoodleSession.Background"/>; <see cref="MoodleClient"/> refuses them there). Every other read
+    /// logs only the web service call itself, as any client's does.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> SideEffectReads = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [SubmissionStatus] = "logs \"feedback viewed\" for the student when it shows them feedback",
+        [DiscussionPosts] = "marks the posts it returns read",
+        [MobileContent] = "can record an attendance status (a session set to mark the student when the view opens)",
     };
 
     public static readonly IReadOnlySet<string> Write = new HashSet<string>(StringComparer.Ordinal)
