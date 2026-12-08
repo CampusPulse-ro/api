@@ -161,7 +161,7 @@ public static class AssignmentFeedback
         Guid userId)
     {
         var value = source.Feedback?.Grade is { } grade && rules is { Grading: CampusVirtualGrading.Points, MaxGrade: { } max and > 0 }
-            ? new CampusVirtualGradeValue(grade, 0, max, Math.Round(grade / max * 100, 2))
+            ? new CampusVirtualGradeValue(grade, 0, max, Math.Round(grade / max * 100, 2), null)
             : null;
         var submitted = source.Files.Select(f => new CampusVirtualSubmittedFile(f.Name, f.Bytes ?? 0, f.MimeType,
                 files.Register(userId, rules.CourseId, f.Url, f.Name, f.MimeType, f.Bytes, f.ModifiedAt)?.FileId))

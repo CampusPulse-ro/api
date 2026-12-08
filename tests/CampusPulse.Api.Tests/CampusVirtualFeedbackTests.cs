@@ -92,7 +92,7 @@ public sealed class CampusVirtualFeedbackUnitTests
         var feedback = AssignmentFeedback.Resolve(State(LabFeedback.Annotated).Feedback, rules, gradebook, files, user)!;
 
         Assert.Equal("7,25 / 10,00", feedback.Grade);
-        Assert.Equal(new CampusVirtualGradeValue(7.25, 0, 10, 72.5), feedback.GradeValue);
+        Assert.Equal(new CampusVirtualGradeValue(7.25, 0, 10, 72.5, null), feedback.GradeValue);
         Assert.Equal(CampusVirtualFiles.IdOf(user, LabFeedback.AnnotatedPdfPath), feedback.AnnotatedPdf!.FileId);
         Assert.Equal(("application/pdf", 254108L), (feedback.AnnotatedPdf.MimeType, feedback.AnnotatedPdf.Size));
         Assert.Equal(2, feedback.Files.Count);
@@ -111,7 +111,7 @@ public sealed class CampusVirtualFeedbackUnitTests
 
         var feedback = AssignmentFeedback.Resolve(source, rules, AssignmentFeedback.GradebookValue(LabFeedback.GradeReport(), rules), Files(), Guid.NewGuid())!;
         Assert.Equal(("Admis", "", 0), (feedback.Grade, feedback.CommentsHtml, feedback.Files.Count));
-        Assert.Equal(new CampusVirtualGradeValue(2, 1, 2, 100), feedback.GradeValue);
+        Assert.Equal(new CampusVirtualGradeValue(2, 1, 2, 100, "Admis"), feedback.GradeValue);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class CampusVirtualFeedbackUnitTests
         Assert.Equal("attempt1.pdf", file.Name);
         Assert.NotNull(file.FileId);
         Assert.Equal("4,00 / 10,00", attempt.Feedback!.Grade);
-        Assert.Equal(new CampusVirtualGradeValue(4, 0, 10, 40), attempt.Feedback.GradeValue);
+        Assert.Equal(new CampusVirtualGradeValue(4, 0, 10, 40, null), attempt.Feedback.GradeValue);
         Assert.Contains("redo part 2", attempt.Feedback.CommentsHtml, StringComparison.Ordinal);
         Assert.Null(attempt.Feedback.AnnotatedPdf);
     }

@@ -135,9 +135,11 @@ public sealed record CampusVirtualContents(long CourseId, CampusVirtualContentsM
 /// section id → part (an empty map resets them).</summary>
 public sealed record CampusVirtualSectionParts(IReadOnlyDictionary<string, CampusVirtualPart> Parts);
 
-/// <summary>A grade: the raw value (null: not graded yet), its range and percentage, from Campus Virtual's numbers,
-/// never its formatted strings.</summary>
-public sealed record CampusVirtualGradeValue(double? Grade, double Min, double Max, double? Percentage);
+/// <summary>A grade: the raw value (null: not graded yet), its range and percentage, from Campus Virtual's numbers, never
+/// its formatted strings. <see cref="Text"/>: Moodle's own text for the grade when the item isn't graded in numbers (a
+/// scale's item such as "Admis", a letter), to show instead of the numbers (a scale's are its items' positions: "2 / 2");
+/// null for points and while not graded.</summary>
+public sealed record CampusVirtualGradeValue(double? Grade, double Min, double Max, double? Percentage, string? Text);
 
 /// <summary>A grade item. <see cref="Kind"/>: Campus Virtual's item type (<c>mod</c>, <c>manual</c>…),
 /// <see cref="Module"/> and <see cref="Cmid"/> for an activity's. <see cref="FeedbackHtml"/>: sanitised.

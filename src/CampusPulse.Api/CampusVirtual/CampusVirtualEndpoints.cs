@@ -56,12 +56,26 @@ public sealed record CampusVirtualSubmission(CampusVirtualSubmissionStatus Statu
         s.ModifiedAt, s.ExtensionDueAt, s.Text, MoodleText.HasEmbeddedFiles(s.TextHtml), s.Files);
 }
 
+/// <summary>Where the teacher's grade on the latest attempt is, as far as the student may know: <see cref="NotGraded"/>;
+/// <see cref="InMarking"/> (a marking workflow: being marked or reviewed); <see cref="NotReleased"/> (graded, but Moodle shows
+/// the student no grade yet: a marking workflow not released, or the grade hidden in the gradebook, maybe until a date);
+/// <see cref="Graded"/> (shown: the feedback).</summary>
+public enum CampusVirtualGradeState
+{
+    NotGraded,
+    InMarking,
+    NotReleased,
+    Graded,
+}
+
 /// <summary>An assignment, the student's submission, and what they may do now (checked again at every write).
 /// <see cref="Feedback"/>: the teacher's grade and feedback on the latest attempt, when Moodle shows the student any (for a
-/// reopened assignment, the grade is the gradebook's: the last graded attempt's); <see cref="PreviousAttempts"/>: the
-/// earlier attempts of a reopened assignment, newest first, each with its own feedback.</summary>
+/// reopened assignment, the grade is the gradebook's: the last graded attempt's); <see cref="GradeState"/>: whether it is
+/// graded when there is no feedback to show (not graded, being marked, or graded and not released);
+/// <see cref="PreviousAttempts"/>: the earlier attempts of a reopened assignment, newest first, each with its own feedback.</summary>
 public sealed record CampusVirtualAssignmentDetail(CampusVirtualAssignment Assignment, CampusVirtualSubmission Submission,
-    CampusVirtualActions Actions, CampusVirtualAssignmentFeedback? Feedback, IReadOnlyList<CampusVirtualPreviousAttempt> PreviousAttempts);
+    CampusVirtualActions Actions, CampusVirtualAssignmentFeedback? Feedback, CampusVirtualGradeState GradeState,
+    IReadOnlyList<CampusVirtualPreviousAttempt> PreviousAttempts);
 
 /// <summary>
 /// Campus Virtual through the API (CampusPulse-ro/api#86): the student's connection (<c>/me/campus-virtual</c>) and what
@@ -548,7 +562,23 @@ public static partial class CampusVirtualEndpoints
 
     internal static CampusVirtualAssignmentDetail Detail(CampusVirtualAssignment rules, SubmissionState state, DateTimeOffset now,
         CampusVirtualAssignmentFeedback? feedback, IReadOnlyList<CampusVirtualPreviousAttempt> previous) =>
-        new(rules, CampusVirtualSubmission.Of(state), Assignments.Allowed(rules, state, now), feedback, previous);
+        new(rules, CampusVirtualSubmission.Of(state), Assignments.Allowed(rules, state, now), feedback,
+            GradeStateOf(state.GradingStatus, feedback is not null), previous);
+
+    /// <summary>
+    /// The grade's state from Moodle's grading status (<c>lastattempt.gradingstatus</c>) and whether it showed the student
+    /// feedback. Measured on the lab: a marking workflow's states (<c>notmarked</c>, <c>inmarking</c>, <c>readyforreview</c>,
+    /// <c>inreview</c>, <c>readyforrelease</c>, <c>released</c>) come as they are, without feedback until released; a grade
+    /// hidden in the gradebook is <c>graded</c> without feedback.
+    /// </summary>
+    public static CampusVirtualGradeState GradeStateOf(string? gradingStatus, bool feedbackShown) =>
+        feedbackShown ? CampusVirtualGradeState.Graded
+        : gradingStatus switch
+        {
+            "inmarking" or "readyforreview" or "inreview" => CampusVirtualGradeState.InMarking,
+            "readyforrelease" or "released" or "graded" => CampusVirtualGradeState.NotReleased,
+            _ => CampusVirtualGradeState.NotGraded,
+        };
 
     internal static ProblemHttpResult NoAssignment() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound,
         title: "No such assignment", detail: "The course has no such assignment for this student on Campus Virtual.");
