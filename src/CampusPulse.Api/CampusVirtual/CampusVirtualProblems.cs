@@ -52,6 +52,10 @@ public static class CampusVirtualProblems
         "campus-virtual-questionnaire-unsupported", "Answered on Campus Virtual",
         "This questionnaire has a page CampusPulse can't show (a question type or layout it doesn't know): answer it on Campus Virtual.");
 
+    public static ProblemHttpResult FeedbackUnsupported() => Problems.Of(StatusCodes.Status409Conflict,
+        "campus-virtual-feedback-unsupported", "Answered on Campus Virtual",
+        "This feedback activity has an item CampusPulse doesn't know (a captcha, another plugin's item): answer it on Campus Virtual.");
+
     public static ProblemHttpResult AttendanceUnsupported() => Problems.Of(StatusCodes.Status409Conflict,
         "campus-virtual-attendance-unsupported", "Opened on Campus Virtual",
         "This attendance's page isn't one CampusPulse can read (another version of the plugin): open it on Campus Virtual.");

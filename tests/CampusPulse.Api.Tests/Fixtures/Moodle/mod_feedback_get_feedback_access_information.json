@@ -1,0 +1,47 @@
+{
+  "function": "mod_feedback_get_feedback_access_information",
+  "calls": [
+    {
+      "label": "full, never answered",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "feedbackid": 2
+      },
+      "response": {
+        "canviewanalysis": false,
+        "cancomplete": true,
+        "cansubmit": true,
+        "candeletesubmissions": false,
+        "canviewreports": false,
+        "canedititems": false,
+        "isempty": false,
+        "isopen": true,
+        "isalreadysubmitted": false,
+        "isanonymous": false,
+        "warnings": []
+      }
+    },
+    {
+      "label": "full, submitted",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "feedbackid": 2
+      },
+      "response": {
+        "canviewanalysis": false,
+        "cancomplete": true,
+        "cansubmit": false,
+        "candeletesubmissions": false,
+        "canviewreports": false,
+        "canedititems": false,
+        "isempty": false,
+        "isopen": true,
+        "isalreadysubmitted": true,
+        "isanonymous": false,
+        "warnings": []
+      }
+    }
+  ]
+}

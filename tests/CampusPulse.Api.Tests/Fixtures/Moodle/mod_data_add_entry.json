@@ -1,0 +1,102 @@
+{
+  "function": "mod_data_add_entry",
+  "calls": [
+    {
+      "label": "gallery, the required title missing",
+      "as": "student-api2",
+      "note": "refused: newentryid 0 and the field's notification",
+      "request": {
+        "databaseid": 1,
+        "data": [
+          {
+            "fieldid": 3,
+            "value": "\"4\""
+          }
+        ]
+      },
+      "response": {
+        "newentryid": 0,
+        "generalnotifications": [],
+        "fieldnotifications": [
+          {
+            "fieldname": "Title",
+            "notification": "Trebuie să inserați o valoare aici."
+          }
+        ]
+      }
+    },
+    {
+      "label": "gallery",
+      "as": "student-api2",
+      "note": "no file or picture: those stay empty",
+      "request": {
+        "databaseid": 1,
+        "data": [
+          {
+            "fieldid": 1,
+            "value": "\"Agent entry ăîșț\""
+          },
+          {
+            "fieldid": 2,
+            "subfield": "",
+            "value": "\"<p>Line one</p><p>Line two 😀</p>\""
+          },
+          {
+            "fieldid": 2,
+            "subfield": "content1",
+            "value": "\"1\""
+          },
+          {
+            "fieldid": 2,
+            "subfield": "itemid",
+            "value": "0"
+          },
+          {
+            "fieldid": 3,
+            "value": "\"4.5\""
+          },
+          {
+            "fieldid": 4,
+            "subfield": "day",
+            "value": "\"20\""
+          },
+          {
+            "fieldid": 4,
+            "subfield": "month",
+            "value": "\"11\""
+          },
+          {
+            "fieldid": 4,
+            "subfield": "year",
+            "value": "\"2026\""
+          },
+          {
+            "fieldid": 5,
+            "value": "\"menu3\""
+          },
+          {
+            "fieldid": 6,
+            "value": "\"radioopt2\""
+          },
+          {
+            "fieldid": 7,
+            "value": "[\"opt2\", \"opt4\"]"
+          },
+          {
+            "fieldid": 8,
+            "value": "[\"multimenu2\"]"
+          },
+          {
+            "fieldid": 9,
+            "value": "\"https://example.org/agent\""
+          }
+        ]
+      },
+      "response": {
+        "newentryid": 12,
+        "generalnotifications": [],
+        "fieldnotifications": []
+      }
+    }
+  ]
+}

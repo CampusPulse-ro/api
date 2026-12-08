@@ -921,6 +921,54 @@ What the plugin's mobile screens set:
 - **Calls**: the activity two (the course module, the grade report); opening one or two, plus one per session to mark (its
   form); a mark three or four.
 
+**Feedback activities** (`CampusVirtualFeedbacks`, #103; Moodle's own survey, mod_feedback), through its web service
+functions (`FeedbackActivities.cs`; an item type it doesn't know, such as a captcha, is 409
+`campus-virtual-feedback-unsupported`: answer on Campus Virtual):
+
+| Method + path | Answer |
+|---|---|
+| `GET /me/campus-virtual/feedbacks/{cmid}` | name, intro, `anonymous`, `multipleSubmit`, `opensAt`/`closesAt`, `canAnswer` and `reason` when not (`notOpen`, `closed`, `submitted`, `notAllowed`), `submitted` and `submittedAt` (not for an anonymous one), `inProgress` (answers saved on its pages: answering continues them), `cvUrl` |
+| `GET …/feedbacks/{cmid}/pages/{page}` | page `page` (from 1): `hasPrevious`, `hasNext`, `items`. An item: `id`, `number` (when the activity numbers its items), `kind` (`label`, `info`, `oneChoice`, `severalChoices`, `dropdown`, `rated`, `number`, `text`, `textArea`), `text` (the question), `html` (a label's content, sanitised), `required`, `horizontal`, `options` (`value`: its number, what an answer sends; `label`), `min`/`max` of a number, `maxLength` of a text (characters), `answer` saved so far (an `info` item's is the value Moodle fills in itself: the course, the time). **404** for a page it doesn't have, **409** `campus-virtual-not-allowed` when it can't be answered now |
+| `POST …/feedbacks/{cmid}/pages/{page}` | `{ answers, move: "next" \| "previous" }`: saves the page (its answers become exactly these) and moves; answers the page Moodle moved to. An answer: `{ itemId, value }` (an option's `value`, a number, a text) or `{ itemId, values }` (several options). Moving on needs every `required` item answered (**400** `required` per `questionId`); going back doesn't. **409** from the first page back, or on from the last one (submit it) |
+| `POST …/feedbacks/{cmid}/submit` | `{ page, answers, confirm: true }` from the last page: saves it and submits; can't be undone (clients confirm twice; without `confirm` **400**). Answers `feedback` read again and `messageHtml` (the page Moodle shows after submitting) |
+
+What Moodle's functions set (measured on the lab):
+- **Moodle refuses a page without a word** (no page to go to, nothing saved) when a required item is missing, a number is
+  outside its range or a text over its length, so each is checked first (**400** with the item's `questionId`); a page
+  Moodle still doesn't take is **422** `campus-virtual-write-refused`.
+- **Items that depend on an earlier answer** appear on a page once that answer is saved (Moodle leaves the others out).
+  Moodle moves on only to a later page with items, and **submits when there is none**: so the API reads the pages ahead
+  before every save, and a page with nothing to show after it is the last one (moving on from it is refused; submitting it
+  needs `confirm`).
+- **Values as Moodle takes them**: an option by its number, several as `multichoice_<id>[n] = n` (one field "1|3" stores
+  nothing), a decimal comma as a point, texts trimmed and counted in characters as Moodle does.
+- **No read-back**: once submitted, Moodle gives the student no items at all (neither the pages nor the item list), so
+  submitted answers can't be shown, as on the website.
+- **Calls**: the activity four or five (the course module, the activities of its course, access, saved answers, the time
+  submitted); a page five or six (the module, the activities, access, the page, saved answers, the next page while one
+  follows); a save up to ten (that fresh read, the write, the page moved to); submitting nine. The reads log nothing but
+  the web service call; submitting completes the activity, as on the website.
+
+**Databases** (`CampusVirtualDatabases`, #103; mod_data: entries students add, such as a project gallery), through its
+web service functions (`DatabaseActivities.cs`):
+
+| Method + path | Answer |
+|---|---|
+| `GET /me/campus-virtual/databases/{cmid}` | name, intro, `fields` (`id`, `kind`: `text`, `textArea`, `number`, `date`, `menu`, `radioButtons`, `checkboxes`, `multiMenu`, `url`, `file`, `picture`, `latLong`, `other`; `name`, `description`, `required`, `options`, `canFill`: CampusPulse can send it), `canAdd` and `reason` when not (`notOpen`, `closed`, `notAllowed`: no right or the most entries reached, `needsCampusVirtual`: a required field CampusPulse can't fill), `needsApproval`, `myEntries`, `maxEntries`, `entriesToAdd`, `entriesBeforeViewing`, `opensAt`/`closesAt`, `cvUrl` |
+| `GET …/databases/{cmid}/entries?page=` | 20 a page (from 1), as Moodle lists them, and `total`: an entry's `author`, `mine`, `createdAt`, `modifiedAt`, `awaitingApproval`, `values` in the fields' order (`text`; `html` for a text area, sanitised; `values` for checkboxes and multi-selects; `date`; `files` through the file proxy, a picture without its thumbnail and with its alternative text in `text`) |
+| `POST …/databases/{cmid}/entries` | `{ values: [{ fieldId, value }], confirm: true }` (`values: [...]` for checkboxes and multi-selects; a date `YYYY-MM-DD`; a text area as plain text): adds the student's entry when a fresh read says they may; answers the entry read again. **400** per `fieldId` (a field it can't take or given twice, an option it doesn't have, a number, date or web address that isn't one, a required field missing, nothing filled in), **409** `campus-virtual-not-allowed` with `reason`, **422** `campus-virtual-write-refused` with Moodle's notifications ("Title: …") |
+
+What Moodle's functions set (measured on the lab):
+- **Files, pictures and locations aren't sent**: an entry needing one is added on Campus Virtual (`needsCampusVirtual`);
+  optional ones stay empty.
+- **Values as Moodle takes them**: each JSON-encoded (a string, an array for checkboxes and multi-selects), a date as its
+  `day`, `month` and `year`, a text area as HTML paragraphs with its format and no draft files; a decimal comma as a point;
+  a web address only absolute `http`/`https`. Moodle stores a date as that day at midnight UTC.
+- **No `groupid` is sent**: Moodle puts the entry in the student's group itself. CampusPulse doesn't change or delete
+  entries (Campus Virtual does), so adding one is confirmed twice (`confirm`).
+- **Calls**: the database four (the course module, the databases of its course, access, fields); a page of entries four;
+  adding six (with the fresh read and the entry read again). Viewing logs nothing but the web service call.
+
 **Messages and people** (`CampusVirtualChat`; Campus Virtual's own messaging, UX spec 08). The shapes name no Moodle
 concept (`ChatConversation`, `ChatMessage`, `ChatPerson`, text ids, `channel: campusVirtual`), so a CampusPulse chat can sit
 beside it later as a channel of its own, never mixed in one thread.
@@ -1100,7 +1148,10 @@ course module (the token's own user), `mod_choice_get_choices_by_courses`, `mod_
 `_get_user_contacts`, `_get_contact_requests`, `core_user_get_course_user_profiles`, `mod_quiz_get_quizzes_by_courses`,
 `_get_quiz_access_information`, `_get_quiz_required_qtypes`, `_get_user_attempts` and `_get_user_best_grade` (both only with
 the token's own user), `_get_quiz_feedback_for_grade`, `_get_attempt_access_information`, `_get_attempt_review`,
-`_get_attempt_data`, `_get_attempt_summary`,
+`_get_attempt_data`, `_get_attempt_summary`, `mod_feedback_get_feedbacks_by_courses`,
+`_get_feedback_access_information`, `_get_page_items`, `_get_unfinished_responses` and `_get_last_completed` (the token's own
+user only: they take none), `mod_data_get_databases_by_courses`, `_get_data_access_information`, `_get_fields`,
+`_get_entries`, `_get_entry`,
 `message_popup_get_popup_notifications`
 only for the token's own user (`useridto`)) and writes
 (`core_completion_update_activity_completion_status_manually`, `mod_assign_save_submission`, `mod_assign_submit_for_grading`,
@@ -1113,7 +1164,9 @@ only one submission comment at a time, `core_comment_delete_comments`, `core_mes
 `_create_contact_request`, `_confirm_contact_request`, `_decline_contact_request`, `_block_user`, `_unblock_user`,
 `mod_quiz_start_attempt`, `_save_attempt`, `_process_attempt`, each only with its ids, the quiz password as the only preflight
 data and a question's own fields (never `:flagged`, never `forcenew`), `mod_quiz_view_attempt` only to move a sequential
-attempt one page forward, and `core_question_update_flag`). `tool_mobile_get_content` is on both lists and goes out only
+attempt one page forward, `core_question_update_flag`, `mod_feedback_process_page` only with its activity, page, direction
+and the items' own fields (never a course), and `mod_data_add_entry` only with its database and the fields' values (never a
+group, only the parts of a field the API fills)). `tool_mobile_get_content` is on both lists and goes out only
 as one of `MobileContent`'s pinned uses (an exact component and method, its arguments by name and shape, never a `userid`):
 a questionnaire's start page, a page, a submitted response, an attendance session's self-marking form (reads); saving a
 questionnaire page, submitting it, opening the attendance (it can record a status), marking a session (writes). Never

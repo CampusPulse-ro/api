@@ -1,0 +1,258 @@
+{
+  "function": "mod_feedback_get_page_items",
+  "calls": [
+    {
+      "label": "full, page 0",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "feedbackid": 2,
+        "page": 0
+      },
+      "response": {
+        "items": [
+          {
+            "id": 11,
+            "feedback": 2,
+            "template": 0,
+            "name": "label",
+            "nameformat": 1,
+            "label": "",
+            "presentation": "The label 1 text goes here",
+            "presentationformat": 1,
+            "typ": "label",
+            "hasvalue": 0,
+            "position": 1,
+            "required": false,
+            "dependitem": 0,
+            "dependvalue": "",
+            "options": "",
+            "itemfiles": [],
+            "itemnumber": null,
+            "otherdata": null
+          },
+          {
+            "id": 12,
+            "feedback": 2,
+            "template": 0,
+            "name": "Course",
+            "nameformat": 1,
+            "label": "Feedback label 2",
+            "presentation": "2",
+            "presentationformat": 1,
+            "typ": "info",
+            "hasvalue": 1,
+            "position": 2,
+            "required": false,
+            "dependitem": 0,
+            "dependvalue": "",
+            "options": "",
+            "itemfiles": [],
+            "itemnumber": 1,
+            "otherdata": "S1-L-AC-CTIEN4-DSA"
+          },
+          {
+            "id": 13,
+            "feedback": 2,
+            "template": 0,
+            "name": "Were the labs clear?",
+            "nameformat": 1,
+            "label": "clear",
+            "presentation": "r>>>>>Yes|No|Partly<<<<<1",
+            "presentationformat": 1,
+            "typ": "multichoice",
+            "hasvalue": 1,
+            "position": 3,
+            "required": true,
+            "dependitem": 0,
+            "dependvalue": "",
+            "options": "h",
+            "itemfiles": [],
+            "itemnumber": 2,
+            "otherdata": null
+          },
+          {
+            "id": 14,
+            "feedback": 2,
+            "template": 0,
+            "name": "Which topics did you like?",
+            "nameformat": 1,
+            "label": "topics",
+            "presentation": "c>>>>>Consensus|Replication|RPC",
+            "presentationformat": 1,
+            "typ": "multichoice",
+            "hasvalue": 1,
+            "position": 4,
+            "required": false,
+            "dependitem": 0,
+            "dependvalue": "",
+            "options": "h",
+            "itemfiles": [],
+            "itemnumber": 3,
+            "otherdata": null
+          },
+          {
+            "id": 15,
+            "feedback": 2,
+            "template": 0,
+            "name": "Your year",
+            "nameformat": 1,
+            "label": "year",
+            "presentation": "d>>>>>1|2|3|4",
+            "presentationformat": 1,
+            "typ": "multichoice",
+            "hasvalue": 1,
+            "position": 5,
+            "required": false,
+            "dependitem": 0,
+            "dependvalue": "",
+            "options": "",
+            "itemfiles": [],
+            "itemnumber": 4,
+            "otherdata": null
+          }
+        ],
+        "hasprevpage": false,
+        "hasnextpage": true,
+        "warnings": []
+      }
+    },
+    {
+      "label": "full, page 1",
+      "as": "student-api2",
+      "note": null,
+      "request": {
+        "feedbackid": 2,
+        "page": 1
+      },
+      "response": {
+        "items": [
+          {
+            "id": 17,
+            "feedback": 2,
+            "template": 0,
+            "name": "What was unclear?",
+            "nameformat": 1,
+            "label": "unclear",
+            "presentation": "c>>>>>Setup|RPC|Replication",
+            "presentationformat": 1,
+            "typ": "multichoice",
+            "hasvalue": 1,
+            "position": 7,
+            "required": false,
+            "dependitem": 13,
+            "dependvalue": "Partly",
+            "options": "h",
+            "itemfiles": [],
+            "itemnumber": 5,
+            "otherdata": null
+          },
+          {
+            "id": 18,
+            "feedback": 2,
+            "template": 0,
+            "name": "Rate the labs",
+            "nameformat": 1,
+            "label": "rate",
+            "presentation": "r>>>>>0####Bad|5####Good|10####Great",
+            "presentationformat": 1,
+            "typ": "multichoicerated",
+            "hasvalue": 1,
+            "position": 8,
+            "required": true,
+            "dependitem": 0,
+            "dependvalue": "",
+            "options": "h",
+            "itemfiles": [],
+            "itemnumber": 6,
+            "otherdata": null
+          },
+          {
+            "id": 19,
+            "feedback": 2,
+            "template": 0,
+            "name": "Hours per week (0-40)",
+            "nameformat": 1,
+            "label": "hours",
+            "presentation": "0|40",
+            "presentationformat": 1,
+            "typ": "numeric",
+            "hasvalue": 1,
+            "position": 9,
+            "required": true,
+            "dependitem": 0,
+            "dependvalue": "",
+            "options": "",
+            "itemfiles": [],
+            "itemnumber": 7,
+            "otherdata": null
+          },
+          {
+            "id": 20,
+            "feedback": 2,
+            "template": 0,
+            "name": "One word",
+            "nameformat": 1,
+            "label": "word",
+            "presentation": "20|10",
+            "presentationformat": 1,
+            "typ": "textfield",
+            "hasvalue": 1,
+            "position": 10,
+            "required": false,
+            "dependitem": 0,
+            "dependvalue": "",
+            "options": "",
+            "itemfiles": [],
+            "itemnumber": 8,
+            "otherdata": null
+          },
+          {
+            "id": 21,
+            "feedback": 2,
+            "template": 0,
+            "name": "Anything else?",
+            "nameformat": 1,
+            "label": "else",
+            "presentation": "40|5",
+            "presentationformat": 1,
+            "typ": "textarea",
+            "hasvalue": 1,
+            "position": 11,
+            "required": false,
+            "dependitem": 0,
+            "dependvalue": "",
+            "options": "",
+            "itemfiles": [],
+            "itemnumber": 9,
+            "otherdata": null
+          }
+        ],
+        "hasprevpage": true,
+        "hasnextpage": false,
+        "warnings": []
+      }
+    },
+    {
+      "label": "full, page 0 after submitting",
+      "as": "student-api2",
+      "note": "submitted: no items, and a warning",
+      "request": {
+        "feedbackid": 2,
+        "page": 0
+      },
+      "response": {
+        "items": [],
+        "hasprevpage": false,
+        "hasnextpage": false,
+        "warnings": [
+          {
+            "item": "2",
+            "warningcode": "thisfeedbackisalreadysubmitted",
+            "message": "Ați completat deja această activitate."
+          }
+        ]
+      }
+    }
+  ]
+}

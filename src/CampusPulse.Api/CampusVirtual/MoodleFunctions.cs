@@ -179,6 +179,40 @@ public static partial class MoodleFunctions
     /// before finishing). It also answers for an attempt in its grace period, where the pages are closed.</summary>
     public const string QuizAttemptSummary = "mod_quiz_get_attempt_summary";
 
+    /// <summary>A course's feedback activities (mod_feedback) with their settings: anonymous, answered once or many times,
+    /// the window (CampusPulse-ro/api#103). Their pages are read with <see cref="FeedbackPageItems"/>: Moodle gives a
+    /// student no items once they have submitted (no read-back of answers, as on the website).</summary>
+    public const string FeedbacksByCourses = "mod_feedback_get_feedbacks_by_courses";
+
+    /// <summary>Whether the student may answer a feedback activity now (open, not empty, not answered already).</summary>
+    public const string FeedbackAccess = "mod_feedback_get_feedback_access_information";
+
+    /// <summary>A feedback activity's page of items, with whether there are pages before and after.</summary>
+    public const string FeedbackPageItems = "mod_feedback_get_page_items";
+
+    /// <summary>The student's own answers saved on the feedback's pages and not submitted yet (only their own: it takes no
+    /// user).</summary>
+    public const string FeedbackUnfinished = "mod_feedback_get_unfinished_responses";
+
+    /// <summary>When the student last submitted a feedback activity (their own only: it takes no user; an anonymous one
+    /// answers an error, as it keeps no author).</summary>
+    public const string FeedbackLastCompleted = "mod_feedback_get_last_completed";
+
+    /// <summary>A course's databases (mod_data) with their settings: the windows, the entry limits, approval.</summary>
+    public const string DatabasesByCourses = "mod_data_get_databases_by_courses";
+
+    /// <summary>Whether the student may add an entry to a database now, and how many entries they have.</summary>
+    public const string DatabaseAccess = "mod_data_get_data_access_information";
+
+    /// <summary>A database's fields (type, name, required, options).</summary>
+    public const string DatabaseFields = "mod_data_get_fields";
+
+    /// <summary>A database's entries the student may see, a page at a time, with their contents.</summary>
+    public const string DatabaseEntries = "mod_data_get_entries";
+
+    /// <summary>One entry, read again after the student added it.</summary>
+    public const string DatabaseEntry = "mod_data_get_entry";
+
     /// <summary>A person's profile in courses the student shares with them (roles, groups, the email when its owner shows
     /// it to course participants).</summary>
     public const string CourseUserProfiles = "core_user_get_course_user_profiles";
@@ -239,6 +273,15 @@ public static partial class MoodleFunctions
     /// <summary>Flags or unflags a question of the student's own attempt (a marker for themselves), with the checksum Moodle
     /// put in the question's HTML.</summary>
     public const string UpdateQuestionFlag = "core_question_update_flag";
+
+    /// <summary>Saves a page of the student's own answers to a feedback activity and moves on or back; on the last page it
+    /// submits them (clients confirm that). Only with its activity, page, direction and the items' own fields
+    /// (<see cref="MoodleClient"/> checks them; never a course), after a fresh read of the page checked every answer.</summary>
+    public const string FeedbackProcessPage = "mod_feedback_process_page";
+
+    /// <summary>Adds the student's entry to a database, when <see cref="DatabaseAccess"/> says they may, every value checked
+    /// against its field first. Only with the database and the fields' values.</summary>
+    public const string DatabaseAddEntry = "mod_data_add_entry";
 
     /// <summary>Deletes the student's own comment, when <see cref="Comments"/> marks it deletable.</summary>
     public const string DeleteComments = "core_comment_delete_comments";
@@ -375,6 +418,16 @@ public static partial class MoodleFunctions
         QuizAttemptData,
         QuizAttemptSummary,
         MobileContent,
+        FeedbacksByCourses,
+        FeedbackAccess,
+        FeedbackPageItems,
+        FeedbackUnfinished,
+        FeedbackLastCompleted,
+        DatabasesByCourses,
+        DatabaseAccess,
+        DatabaseFields,
+        DatabaseEntries,
+        DatabaseEntry,
     };
 
     public static readonly IReadOnlySet<string> Write = new HashSet<string>(StringComparer.Ordinal)
@@ -412,6 +465,8 @@ public static partial class MoodleFunctions
         QuizViewAttempt,
         UpdateQuestionFlag,
         MobileContent,
+        FeedbackProcessPage,
+        DatabaseAddEntry,
     };
 
     /// <summary>True for a function that must never be called, whatever list it ends up on: a mistake in a list must
