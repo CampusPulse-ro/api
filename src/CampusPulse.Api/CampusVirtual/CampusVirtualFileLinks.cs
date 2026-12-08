@@ -25,7 +25,8 @@ public enum CampusVirtualLinkCheck
 }
 
 /// <summary>
-/// Short-lived file links (CampusPulse-ro/api#86): <c>/campus-virtual/files/{fileId}?user=&amp;exp=&amp;sig=</c>, which work
+/// Short-lived file links (CampusPulse-ro/api#86): <c>/campus-virtual/files/{fileId}?user=&amp;exp=&amp;sig=</c>, and for an
+/// office file's PDF preview <c>/campus-virtual/files/{fileId}/preview?…</c> (the same signature: both show the same file), which work
 /// without a bearer until <c>exp</c>, so a page can use a file where it can't attach a token (<c>&lt;img&gt;</c>,
 /// <c>&lt;video&gt;</c> with seeking, a download link, pdf.js). <c>sig</c> is an HMAC-SHA256 over the account id
 /// (<c>user</c>), the file id and <c>exp</c> (Unix seconds), base64url, with a key derived from the Campus Virtual key file
@@ -58,16 +59,20 @@ public sealed class CampusVirtualFileLinks
         _time = time;
     }
 
+    public const string PreviewSuffix = "/preview";
+
     public static string PathOf(Guid fileId) => $"{PathPrefix}/{fileId}";
 
-    /// <summary>A link for the student's file, signed with the current key. Only when Campus Virtual is configured.</summary>
-    public CampusVirtualFileLink Create(Guid userId, Guid fileId)
+    /// <summary>A link for the student's file (<paramref name="preview"/>: its PDF preview), signed with the current key. Only
+    /// when Campus Virtual is configured.</summary>
+    public CampusVirtualFileLink Create(Guid userId, Guid fileId, bool preview = false)
     {
         var keys = _keys ?? throw new InvalidOperationException("Campus Virtual has no key here.");
         var exp = _time.GetUtcNow().ToUnixTimeSeconds() + _lifetimeSeconds;
         var sig = Base64Url.EncodeToString(Mac(keys[_current], userId, fileId, exp));
         return new CampusVirtualFileLink(fileId,
-            $"{PathOf(fileId)}?user={userId:D}&exp={exp.ToString(CultureInfo.InvariantCulture)}&sig={sig}", DateTimeOffset.FromUnixTimeSeconds(exp));
+            $"{PathOf(fileId)}{(preview ? PreviewSuffix : "")}?user={userId:D}&exp={exp.ToString(CultureInfo.InvariantCulture)}&sig={sig}",
+            DateTimeOffset.FromUnixTimeSeconds(exp));
     }
 
     /// <summary>Whether <paramref name="sig"/> is this server's signature of the student's file and <paramref name="exp"/>,
@@ -111,7 +116,7 @@ public sealed class CampusVirtualFileLinks
 
         Guid? user = null;
         if (context.Request.Path.StartsWithSegments(PathPrefix, StringComparison.Ordinal, out var rest)
-            && rest.Value is { Length: > 1 } id && Guid.TryParse(id.AsSpan(1), out var fileId)
+            && rest.Value is { Length: > 1 } id && Guid.TryParse(FileIdOf(id.AsSpan(1)), out var fileId)
             && context.RequestServices.GetService<CampusVirtualFileLinks>() is { } links)
         {
             var query = context.Request.Query;
@@ -124,6 +129,10 @@ public sealed class CampusVirtualFileLinks
         context.Items[SignedUserItem] = user;
         return user;
     }
+
+    /// <summary>The file id of a link's path after the prefix: <c>{fileId}</c> or <c>{fileId}/preview</c>.</summary>
+    private static ReadOnlySpan<char> FileIdOf(ReadOnlySpan<char> path) =>
+        path.EndsWith(PreviewSuffix, StringComparison.Ordinal) ? path[..^PreviewSuffix.Length] : path;
 
     private static byte[] Mac(byte[] key, Guid userId, Guid fileId, long exp) => HMACSHA256.HashData(key,
         Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{userId:D}\n{fileId:D}\n{exp}")));

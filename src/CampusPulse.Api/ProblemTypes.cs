@@ -82,8 +82,8 @@ public static class ProblemTypes
         new("campus-virtual-write-refused", [422], "Campus Virtual answered the write but didn't make it: its reasons in reasons."),
         new("campus-virtual-no-access", [410], "Campus Virtual no longer gives this student access to the course (UPT unenrols past years); "
             + "historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId})."),
-        new("campus-virtual-link-expired", [403], "A file link (GET /campus-virtual/files/{fileId}?exp=&sig=) is past its expiry: ask for a "
-            + "new one (POST /me/campus-virtual/files/{fileId}/link)."),
+        new("campus-virtual-link-expired", [403], "A file link (GET /campus-virtual/files/{fileId}?exp=&sig=, or …/preview?…) is past its "
+            + "expiry: ask for a new one (POST /me/campus-virtual/files/{fileId}/link, or …/preview/link)."),
         new("campus-virtual-quiz-not-in-app", [409], "The quiz's attempt is taken on Campus Virtual (attemptReason: the secure window, Safe "
             + "Exam Browser, a question type the app doesn't draw (unsupportedTypes) or a rule it doesn't handle); nothing was sent."),
         new("campus-virtual-quiz-not-allowed", [409], "A fresh read says Moodle wouldn't take this in the attempt now, so nothing was sent: "

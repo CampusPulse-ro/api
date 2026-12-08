@@ -80,8 +80,10 @@ public sealed record CampusVirtualQuizAttemptSummary(CampusVirtualQuizAttemptInf
 public sealed record CampusVirtualQuizAttemptFinish(long AttemptId, CampusVirtualQuizAttemptState State, CampusVirtualQuiz Quiz);
 
 /// <summary>Body of <c>POST …/quizzes/{cmid}/attempts</c>: the quiz password, for a quiz that has one (Moodle checks it on
-/// every call of the attempt, so the API keeps it, encrypted, until the attempt ends).</summary>
-public sealed record StartQuizAttemptRequest(string? Password = null);
+/// every call of the attempt, so the API keeps it, encrypted, until the attempt ends). Starting an attempt starts its timer
+/// and uses one of the quiz's attempts (UPT's quizzes often allow one): <see cref="Confirm"/> must be true for a new one,
+/// set by the client after the student confirmed it. Continuing the attempt in progress needs none.</summary>
+public sealed record StartQuizAttemptRequest(string? Password = null, bool Confirm = false);
 
 /// <summary>Body of <c>PUT …/attempts/{attemptId}/answers</c>: answers to questions of any page the student may see.</summary>
 public sealed record SaveQuizAnswersRequest(IReadOnlyList<CampusVirtualQuizAnswer> Answers);

@@ -467,6 +467,14 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
         Assert.Equal(["pptx", "pptx"], converter.Converted);
         Assert.Single(app.Moodle.CallsOf("webservice_pluginfile"), c => c.Fields["path"].Contains("Slides.pptx", StringComparison.Ordinal));
+
+        // The kept file goes with the job (the worker clears its work a moment after the PDF is served).
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (Directory.GetFiles(Path.Combine(_cache, "work")).Length > 0 && DateTime.UtcNow < until)
+        {
+            await Task.Delay(50);
+        }
+
         Assert.Empty(Directory.GetFiles(Path.Combine(_cache, "work")));
     }
 
@@ -531,6 +539,47 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         var herId = (await hers.Content.ReadFromJsonAsync<DocumentConversionStatus>(AccountsApp.Json))!.Id;
         Assert.Equal(HttpStatusCode.OK, (await UntilDoneAsync(() => app.Get(ana, $"/me/campus-virtual/conversions/{herId}"))).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await UploadAsync(app, bogdan, "his.docx", Docx(800))).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task A_preview_link_works_without_a_bearer_until_it_expires_and_counts_as_its_student()
+    {
+        var (app, _) = Lab();
+        using var __ = app;
+        var ana = await app.ConnectedStudent(moodleUserId: 3);
+        var bogdan = await app.ConnectedStudent(moodleUserId: 3);
+        var slides = (await FilesAsync(app, ana))["Lecture 3 - Slides.pptx"];
+        var client = app.Accounts.Client;
+
+        // Only for the student's own file id.
+        Assert.Equal(HttpStatusCode.NotFound, (await app.Accounts.Post($"/me/campus-virtual/files/{slides}/preview/link", new { }, bogdan.AccessToken)).StatusCode);
+        var link = await app.Read<CampusVirtualFileLink>(await app.Accounts.Post($"/me/campus-virtual/files/{slides}/preview/link", new { }, ana.AccessToken));
+        Assert.StartsWith($"/campus-virtual/files/{slides}/preview?user={ana.Id:D}&exp=", link.Url, StringComparison.Ordinal);
+
+        // It answers as GET …/preview does: nothing asked yet, then waiting, then the PDF (with ranges, as pdf.js reads it).
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(link.Url)).StatusCode);
+        await Send(app, ana, HttpMethod.Post, $"/me/campus-virtual/files/{slides}/preview");
+        var pdf = await UntilDoneAsync(() => client.GetAsync(link.Url));
+        Assert.Equal((HttpStatusCode.OK, "application/pdf"), (pdf.StatusCode, pdf.Content.Headers.ContentType?.MediaType));
+        Assert.True(pdf.Headers.CacheControl is { Private: true, NoStore: true }, $"{pdf.Headers.CacheControl}");
+        var part = new HttpRequestMessage(HttpMethod.Get, link.Url);
+        part.Headers.Range = new RangeHeaderValue(0, 3);
+        var partial = await client.SendAsync(part);
+        Assert.Equal((HttpStatusCode.PartialContent, "%PDF"), (partial.StatusCode, await partial.Content.ReadAsStringAsync()));
+
+        // Its requests count as Ana's (her files bucket), as a file link's do.
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = app.Accounts.App.Services };
+        context.Request.Path = link.Url[..link.Url.IndexOf('?', StringComparison.Ordinal)];
+        context.Request.QueryString = new Microsoft.AspNetCore.Http.QueryString(link.Url[link.Url.IndexOf('?', StringComparison.Ordinal)..]);
+        Assert.Equal(ana.Id, CampusVirtualFileLinks.SignedUserOf(context));
+
+        // Altered (another file, another student) or forged: 404; past its expiry: 403.
+        var bogdansSlides = (await FilesAsync(app, bogdan))["Lecture 3 - Slides.pptx"];
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(link.Url.Replace(slides.ToString(), bogdansSlides.ToString(), StringComparison.Ordinal))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(link.Url.Replace(ana.Id.ToString("D"), bogdan.Id.ToString("D"), StringComparison.Ordinal))).StatusCode);
+        app.Accounts.Clock.Advance(TimeSpan.FromMinutes(10));
+        var (status, type, _) = await CampusVirtualApp.ProblemOf(await client.GetAsync(link.Url));
+        Assert.Equal((HttpStatusCode.Forbidden, "campus-virtual-link-expired"), (status, type));
     }
 
     [PostgresFact]

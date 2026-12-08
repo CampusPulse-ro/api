@@ -18,7 +18,8 @@ namespace CampusPulse.Api.CampusVirtual;
 /// 05 §5.5; <see cref="DocumentConversions"/>). A PDF when ready (inline, Range, private and never stored by a browser);
 /// otherwise 202 with where it is (<c>queued</c> with how many files are ahead, <c>converting</c>) and <c>Retry-After</c>;
 /// 422 <c>conversion-unsupported</c> / <c>conversion-failed</c>, 503 <c>conversion-unavailable</c>, each with a
-/// <c>reason</c>. In the files bucket (a viewer polls every 2 s while it waits).
+/// <c>reason</c>. In the files bucket (a viewer polls every 2 s while it waits). A preview also has links that work without
+/// a bearer for a few minutes (<c>POST …/preview/link</c>, as file links), for pdf.js and native viewers.
 /// </summary>
 public static class ConversionEndpoints
 {
@@ -34,6 +35,15 @@ public static class ConversionEndpoints
         cv.MapPost("/conversions", ConversionForm.StartAsync).WithName("StartDocumentConversion").WithMetadata(ConversionForm.Metadata)
             .WithConversionResponses(pdf: false).ProducesProblem(StatusCodes.Status400BadRequest);
         cv.MapGet("/conversions/{id:guid}", Conversion).WithName("GetDocumentConversion").WithConversionResponses(pdf: true);
+        cv.MapPost("/files/{fileId:guid}/preview/link", PreviewLink).WithName("CreateCampusVirtualFilePreviewLink")
+            .ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        // No bearer: the link's signature says whose file it is, as for a file link (the rate limiter counts it as that
+        // student's, RateLimitSetup.ClientKey).
+        app.MapGet(CampusVirtualFileLinks.PathPrefix + "/{fileId:guid}" + CampusVirtualFileLinks.PreviewSuffix, LinkedPreview).AllowAnonymous()
+            .RequireRateLimiting(RateLimitSetup.CampusVirtualFilesPolicy).WithTags("CampusVirtual").WithName("GetCampusVirtualLinkedFilePreview")
+            .WithConversionResponses(pdf: true).ProducesProblem(StatusCodes.Status403Forbidden);
         return app;
     }
 
@@ -83,10 +93,64 @@ public static class ConversionEndpoints
             return CampusVirtualProblems.NotFound();
         }
 
-        return result is null
-            ? TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No preview asked for",
-                detail: "Ask for it first: POST /me/campus-virtual/files/{fileId}/preview.")
-            : Answer(result, http, pdf: !ask);
+        return result is null ? NoPreviewAsked() : Answer(result, http, pdf: !ask);
+    }
+
+    private static ProblemHttpResult NoPreviewAsked() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound,
+        title: "No preview asked for", detail: "Ask for it first: POST /me/campus-virtual/files/{fileId}/preview.");
+
+    /// <summary>A link to a file's preview that works without a bearer for a few minutes, as a file link does
+    /// (<c>/campus-virtual/files/{fileId}/preview?user=&amp;exp=&amp;sig=</c>), for pdf.js and native viewers. Only for a file
+    /// the student was given (404 otherwise). It answers what <c>GET …/preview</c> answers: ask for the preview first.</summary>
+    internal static async Task<Results<Ok<CampusVirtualFileLink>, ProblemHttpResult>> PreviewLink(Guid fileId, ClaimsPrincipal principal,
+        CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualFiles files, CampusVirtualFileLinks links,
+        CancellationToken cancellationToken)
+    {
+        if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        if (configuration.Keys is null)
+        {
+            return CampusVirtualProblems.NotConfigured();
+        }
+
+        return await files.FindAsync(userId, fileId, cancellationToken) is null
+            ? CampusVirtualProblems.NotFound()
+            : TypedResults.Ok(links.Create(userId, fileId, preview: true));
+    }
+
+    /// <summary>A preview through its link: no bearer, the signature checked first (404 for one this server didn't sign or
+    /// an altered one, 403 <c>campus-virtual-link-expired</c> past its expiry), then as <c>GET …/preview</c> for that
+    /// student.</summary>
+    internal static async Task<IResult> LinkedPreview(Guid fileId, string? user, string? exp, string? sig, HttpContext http,
+        CampusVirtualConfiguration configuration, CampusVirtualFileLinks links, DocumentConversions conversions, CancellationToken cancellationToken)
+    {
+        if (configuration.Keys is null)
+        {
+            return CampusVirtualProblems.NotConfigured();
+        }
+
+        switch (links.Check(fileId, user, exp, sig, out var userId))
+        {
+            case CampusVirtualLinkCheck.Expired:
+                return CampusVirtualProblems.LinkExpired();
+            case CampusVirtualLinkCheck.Invalid:
+                return CampusVirtualProblems.NotFound();
+        }
+
+        ConversionResult? result;
+        try
+        {
+            result = await conversions.PreviewAsync(userId, fileId, ask: false, cancellationToken);
+        }
+        catch (CampusVirtualNotFoundException)
+        {
+            return CampusVirtualProblems.NotFound();
+        }
+
+        return result is null ? NoPreviewAsked() : Answer(result, http, pdf: true);
     }
 
     /// <summary>A conversion of the student's own file: the PDF when ready, else 202 where it is; 404 when it isn't theirs or

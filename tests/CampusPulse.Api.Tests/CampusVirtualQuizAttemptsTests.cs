@@ -626,6 +626,9 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         return (app, new LabAttempts(app.Moodle));
     }
 
+    /// <summary>The body of a start the student confirmed.</summary>
+    private static readonly object Confirmed = new { confirm = true };
+
     private static Task<HttpResponseMessage> Send(CampusVirtualApp app, CampusVirtualApp.Student student, HttpMethod method, string path, object? body = null) =>
         app.Accounts.Send(method, path, body ?? new { }, student.AccessToken);
 
@@ -644,14 +647,24 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
 
-        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts"));
+        // Not without the student's confirmation: a new attempt starts its timer and uses one of the quiz's attempts.
+        foreach (var unconfirmed in new object?[] { null, new { confirm = false } })
+        {
+            var (status, type, body) = await CampusVirtualApp.ProblemOf(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts", unconfirmed));
+            Assert.Equal((HttpStatusCode.BadRequest, "campus-virtual-invalid-input", "confirm"), (status, type,
+                body.GetProperty("inputProblems")[0].GetProperty("kind").GetString()));
+        }
+
+        Assert.Empty(app.Moodle.CallsOf("mod_quiz_start_attempt"));
+
+        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts", Confirmed));
         Assert.True(start.New);
         Assert.Equal((99L, CampusVirtualQuizAttemptState.InProgress, 21, false, 0), (start.Page.Attempt.Id, start.Page.Attempt.State,
             start.Page.Attempt.PageCount, start.Page.Attempt.Sequential, start.Page.Page));
         Assert.Equal(CampusVirtualQuizInputKind.None, Assert.Single(start.Page.Questions).Input!.Kind);
         Assert.NotNull(start.Page.Attempt.EndsAt); // the quiz's close
 
-        // Starting again continues it: nothing new is started.
+        // Starting again continues it, without a confirmation (nothing new is started).
         var again = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts"));
         Assert.False(again.New);
         Assert.Single(app.Moodle.CallsOf("mod_quiz_start_attempt"));
@@ -684,7 +697,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, lab) = Lab();
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts"));
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts", Confirmed));
         var essay = "<p>" + string.Concat(Enumerable.Repeat("Ăsta e un eseu lung. ", 8_000)) + "</p>";
         await app.Read<CampusVirtualQuizAttemptUpdate>(await Send(app, student, HttpMethod.Put, $"{Base}/109/attempts/99/answers",
             new { answers = new[] { new { slot = 8, sequenceCheck = 1, text = essay } } }));
@@ -702,7 +715,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, lab) = Lab();
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts"));
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts", Confirmed));
         async Task<(HttpStatusCode, string?, string?)> Save(params object[] answers) =>
             await Problem(await Send(app, student, HttpMethod.Put, $"{Base}/109/attempts/99/answers", new { answers }));
 
@@ -737,7 +750,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, lab) = Lab();
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/111/attempts"));
+        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/111/attempts", Confirmed));
         Assert.Equal((101L, true, 4, 0), (start.Page.Attempt.Id, start.Page.Attempt.Sequential, start.Page.Attempt.PageCount, start.Page.Attempt.CurrentPage));
 
         // The next page isn't shown before the student moves on (Moodle would let it be read).
@@ -746,7 +759,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         // Skipping a page, and moving a free quiz's pages, are refused before anything is sent.
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-quiz-not-allowed", "notThisPage"),
             await Problem(await Send(app, student, HttpMethod.Post, $"{Base}/111/attempts/101/pages/2")));
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts"));
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts", Confirmed));
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-quiz-not-allowed", "notSequential"),
             await Problem(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts/99/pages/1")));
 
@@ -773,18 +786,18 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
 
-        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-quiz-password-needed", null), await Problem(await Send(app, student, HttpMethod.Post, $"{Base}/113/attempts")));
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(app, student, HttpMethod.Post, $"{Base}/113/attempts", new { password = new string('x', 256) })).StatusCode);
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-quiz-password-needed", null), await Problem(await Send(app, student, HttpMethod.Post, $"{Base}/113/attempts", Confirmed)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(app, student, HttpMethod.Post, $"{Base}/113/attempts", new { password = new string('x', 256), confirm = true })).StatusCode);
         Assert.Empty(app.Moodle.CallsOf("mod_quiz_start_attempt")); // nothing sent without one, or with one no quiz password can be
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "campus-virtual-quiz-password-wrong", null),
-            await Problem(await Send(app, student, HttpMethod.Post, $"{Base}/113/attempts", new { password = "wrong" })));
+            await Problem(await Send(app, student, HttpMethod.Post, $"{Base}/113/attempts", new { password = "wrong", confirm = true })));
         await using (var db = factory.CreateDbContext())
         {
             Assert.False(await db.CampusVirtualQuizPasswords.AnyAsync(p => p.UserId == student.Id));
         }
 
         var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/113/attempts",
-            new { password = LabAttempts.Password }));
+            new { password = LabAttempts.Password, confirm = true }));
         Assert.Equal(102L, start.Page.Attempt.Id);
         await using (var db = factory.CreateDbContext())
         {
@@ -815,7 +828,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, _) = Lab();
         using var __ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts", new { password = "anything" }));
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts", new { password = "anything", confirm = true }));
         Assert.DoesNotContain("preflightdata[0][value]", app.Moodle.CallsOf("mod_quiz_start_attempt").Single().Fields.Keys);
         await using var db = factory.CreateDbContext();
         Assert.False(await db.CampusVirtualQuizPasswords.AnyAsync(p => p.UserId == student.Id));
@@ -827,7 +840,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, _) = Lab();
         using var __ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/113/attempts", new { password = LabAttempts.Password }));
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/113/attempts", new { password = LabAttempts.Password, confirm = true }));
         Assert.Equal(HttpStatusCode.NoContent, (await app.Accounts.Send(HttpMethod.Delete, "/me/campus-virtual", bearer: student.AccessToken)).StatusCode);
         await using var db = factory.CreateDbContext();
         Assert.False(await db.CampusVirtualQuizPasswords.AnyAsync(p => p.UserId == student.Id));
@@ -839,7 +852,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, lab) = Lab();
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts"));
+        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts", Confirmed));
         Assert.Equal((103L, true), (start.Page.Attempt.Id, start.Page.Attempt.Timed));
         Assert.Equal(start.Page.Attempt.StartedAt!.Value.AddMinutes(5), start.Page.Attempt.EndsAt); // Moodle's own deadline
         lab.Open(103)["timecheckstate"] = DateTimeOffset.UtcNow.AddMinutes(4).ToUnixTimeSeconds(); // a minute into the five
@@ -874,7 +887,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, lab) = Lab();
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts"));
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts", Confirmed));
         lab.Open(103)["timecheckstate"] = DateTimeOffset.UtcNow.AddSeconds(-30).ToUnixTimeSeconds();
         lab.Open(103)["closesOnRead"] = true;
 
@@ -898,7 +911,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
             return all;
         };
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts"));
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts", Confirmed));
         lab.Open(103)["timecheckstate"] = DateTimeOffset.UtcNow.AddSeconds(-1).ToUnixTimeSeconds();
         lab.Open(103)["overdue"] = "graceperiod";
 
@@ -922,7 +935,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, lab) = Lab();
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/114/attempts"));
+        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/114/attempts", Confirmed));
         Assert.Equal([(1, true, (int?)3), (2, true, (int?)2)], start.Page.Questions.Select(q => (q.Slot, q.CanCheck, q.TriesLeft)));
 
         var checkedOne = await app.Read<CampusVirtualQuizAttemptUpdate>(await Send(app, student, HttpMethod.Post, $"{Base}/114/attempts/104/check",
@@ -954,7 +967,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, _) = Lab();
         using var __ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts"));
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts", Confirmed));
         var summary = await app.Read<CampusVirtualQuizAttemptSummary>(await app.Get(student, $"{Base}/109/attempts/99/summary"));
         Assert.Equal(21, summary.Questions.Count);
         Assert.Equal(CampusVirtualQuestionState.Info, summary.Questions[0].State);
@@ -968,7 +981,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, _) = Lab();
         using var __ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        var refused = await Send(app, student, HttpMethod.Post, $"{Base}/173/attempts");
+        var refused = await Send(app, student, HttpMethod.Post, $"{Base}/173/attempts", Confirmed);
         var (status, type, body) = await CampusVirtualApp.ProblemOf(refused);
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-quiz-not-in-app", "secureWindow"), (status, type, body.GetProperty("attemptReason").GetString()));
         Assert.Empty(app.Moodle.CallsOf("mod_quiz_start_attempt"));
@@ -980,7 +993,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var (app, lab) = Lab();
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/120/attempts"));
+        var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/120/attempts", Confirmed));
         var essay = start.Page.Questions.Single(q => q.Slot == 1).Input!.Essay!;
         Assert.Equal((3, 0L), (essay.Attachments!.Max, essay.Attachments.MaxBytes));
 

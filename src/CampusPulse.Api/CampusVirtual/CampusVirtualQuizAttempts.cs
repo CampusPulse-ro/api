@@ -65,10 +65,12 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
     /// which), and answers its current page. Refused before anything is sent when the attempt is taken on Campus Virtual (409
     /// <c>campus-virtual-quiz-not-in-app</c>), when Moodle says no attempt may start now (409
     /// <c>campus-virtual-quiz-not-allowed</c>, <c>cannotStart</c>, with Moodle's reasons), and when the quiz has a password and
-    /// none came (409 <c>campus-virtual-quiz-password-needed</c>). A password Moodle refuses is 422
-    /// <c>campus-virtual-quiz-password-wrong</c>, and nothing starts.
+    /// none came (409 <c>campus-virtual-quiz-password-needed</c>). A new attempt starts only with <paramref name="confirm"/>
+    /// (the student confirmed it; else 400 <c>campus-virtual-invalid-input</c>, <c>confirm</c>). A password Moodle refuses is
+    /// 422 <c>campus-virtual-quiz-password-wrong</c>, and nothing starts.
     /// </summary>
-    public async Task<CampusVirtualQuizAttemptStart> StartAsync(OpenConnection open, QuizRef quiz, string? password, CancellationToken cancellationToken)
+    public async Task<CampusVirtualQuizAttemptStart> StartAsync(OpenConnection open, QuizRef quiz, string? password, bool confirm,
+        CancellationToken cancellationToken)
     {
         var session = open.Session;
         var access = await moodle.ReadAsync(session, MoodleFunctions.QuizAccessInformation, Quiz(quiz), cancellationToken);
@@ -105,6 +107,12 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
         if (rules.Password && password is null)
         {
             throw new CampusVirtualProblemException(CampusVirtualProblems.QuizPasswordNeeded());
+        }
+
+        // A new attempt starts its timer and uses one of the quiz's attempts: only once the student confirmed it.
+        if (!confirm)
+        {
+            throw new CampusVirtualProblemException(CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Confirm)]));
         }
 
         JsonElement? started = null;
