@@ -647,6 +647,219 @@
         },
         "warnings": []
       }
+    },
+    {
+      "label": "workflow (student-api2)",
+      "as": "student-api2",
+      "note": "marking workflow, ready for release: gradingstatus readyforrelease, no feedback",
+      "request": {
+        "assignid": 87
+      },
+      "response": {
+        "lastattempt": {
+          "submission": {
+            "id": 368,
+            "userid": 10,
+            "attemptnumber": 0,
+            "timecreated": 1796755598,
+            "timemodified": 1796755598,
+            "timestarted": null,
+            "status": "submitted",
+            "groupid": 0,
+            "assignment": 87,
+            "latest": 1,
+            "plugins": [
+              {
+                "type": "file",
+                "name": "Trimitere de fișier",
+                "fileareas": [
+                  {
+                    "area": "submission_files",
+                    "files": [
+                      {
+                        "filename": "work.pdf",
+                        "filepath": "/",
+                        "filesize": 1908,
+                        "fileurl": "http://localhost:8095/webservice/pluginfile.php/243/assignsubmission_file/submission_files/368/work.pdf",
+                        "timemodified": 1796755598,
+                        "mimetype": "application/pdf",
+                        "isexternalfile": false,
+                        "icon": "f/pdf"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "comments",
+                "name": "Comentarii la răspunsul trimis"
+              }
+            ]
+          },
+          "submissiongroupmemberswhoneedtosubmit": [],
+          "submissionsenabled": true,
+          "locked": false,
+          "graded": true,
+          "canedit": true,
+          "caneditowner": true,
+          "cansubmit": false,
+          "extensionduedate": 0,
+          "timelimit": 0,
+          "blindmarking": false,
+          "gradingstatus": "readyforrelease",
+          "usergroups": [
+            1
+          ]
+        },
+        "assignmentdata": {
+          "attachments": {
+            "intro": []
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "hidden (student-api2)",
+      "as": "student-api2",
+      "note": "graded, grade hidden in the gradebook: gradingstatus graded, no feedback",
+      "request": {
+        "assignid": 88
+      },
+      "response": {
+        "lastattempt": {
+          "submission": {
+            "id": 369,
+            "userid": 10,
+            "attemptnumber": 0,
+            "timecreated": 1796755599,
+            "timemodified": 1796755599,
+            "timestarted": null,
+            "status": "submitted",
+            "groupid": 0,
+            "assignment": 88,
+            "latest": 1,
+            "plugins": [
+              {
+                "type": "file",
+                "name": "Trimitere de fișier",
+                "fileareas": [
+                  {
+                    "area": "submission_files",
+                    "files": [
+                      {
+                        "filename": "work.pdf",
+                        "filepath": "/",
+                        "filesize": 1908,
+                        "fileurl": "http://localhost:8095/webservice/pluginfile.php/244/assignsubmission_file/submission_files/369/work.pdf",
+                        "timemodified": 1796755599,
+                        "mimetype": "application/pdf",
+                        "isexternalfile": false,
+                        "icon": "f/pdf"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "comments",
+                "name": "Comentarii la răspunsul trimis"
+              }
+            ]
+          },
+          "submissiongroupmemberswhoneedtosubmit": [],
+          "submissionsenabled": true,
+          "locked": false,
+          "graded": true,
+          "canedit": true,
+          "caneditowner": true,
+          "cansubmit": false,
+          "extensionduedate": 0,
+          "timelimit": 0,
+          "blindmarking": false,
+          "gradingstatus": "graded",
+          "usergroups": [
+            1
+          ]
+        },
+        "assignmentdata": {
+          "attachments": {
+            "intro": []
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "hiddenuntil (student-api2)",
+      "as": "student-api2",
+      "note": "graded, grade hidden until a date: gradingstatus graded, no feedback",
+      "request": {
+        "assignid": 89
+      },
+      "response": {
+        "lastattempt": {
+          "submission": {
+            "id": 370,
+            "userid": 10,
+            "attemptnumber": 0,
+            "timecreated": 1796755600,
+            "timemodified": 1796755600,
+            "timestarted": null,
+            "status": "submitted",
+            "groupid": 0,
+            "assignment": 89,
+            "latest": 1,
+            "plugins": [
+              {
+                "type": "file",
+                "name": "Trimitere de fișier",
+                "fileareas": [
+                  {
+                    "area": "submission_files",
+                    "files": [
+                      {
+                        "filename": "work.pdf",
+                        "filepath": "/",
+                        "filesize": 1908,
+                        "fileurl": "http://localhost:8095/webservice/pluginfile.php/245/assignsubmission_file/submission_files/370/work.pdf",
+                        "timemodified": 1796755600,
+                        "mimetype": "application/pdf",
+                        "isexternalfile": false,
+                        "icon": "f/pdf"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "comments",
+                "name": "Comentarii la răspunsul trimis"
+              }
+            ]
+          },
+          "submissiongroupmemberswhoneedtosubmit": [],
+          "submissionsenabled": true,
+          "locked": false,
+          "graded": true,
+          "canedit": true,
+          "caneditowner": true,
+          "cansubmit": false,
+          "extensionduedate": 0,
+          "timelimit": 0,
+          "blindmarking": false,
+          "gradingstatus": "graded",
+          "usergroups": [
+            1
+          ]
+        },
+        "assignmentdata": {
+          "attachments": {
+            "intro": []
+          }
+        },
+        "warnings": []
+      }
     }
   ]
 }

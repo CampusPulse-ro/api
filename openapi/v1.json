@@ -17748,6 +17748,7 @@
           "submission",
           "actions",
           "feedback",
+          "gradeState",
           "previousAttempts"
         ],
         "type": "object",
@@ -17770,6 +17771,9 @@
                 "$ref": "#/components/schemas/CampusVirtualAssignmentFeedback"
               }
             ]
+          },
+          "gradeState": {
+            "$ref": "#/components/schemas/CampusVirtualGradeState"
           },
           "previousAttempts": {
             "type": "array",
@@ -20310,12 +20314,21 @@
           }
         }
       },
+      "CampusVirtualGradeState": {
+        "enum": [
+          "notGraded",
+          "inMarking",
+          "notReleased",
+          "graded"
+        ]
+      },
       "CampusVirtualGradeValue": {
         "required": [
           "grade",
           "min",
           "max",
-          "percentage"
+          "percentage",
+          "text"
         ],
         "type": "object",
         "properties": {
@@ -20340,6 +20353,12 @@
               "number"
             ],
             "format": "double"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

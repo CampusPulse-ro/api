@@ -59,15 +59,40 @@ public static class Grades
         return (new CampusVirtualGrades(courseId, true, categories, course.ValueKind == JsonValueKind.Object ? ValueOf(course) : null, now), seen);
     }
 
-    /// <summary>A grade report item's raw value, range and percentage.</summary>
-    internal static CampusVirtualGradeValue ValueOf(JsonElement item)
+    /// <summary>A grade report item's raw value, range and percentage, and Moodle's text for the grade when the item isn't
+    /// graded in numbers.</summary>
+    public static CampusVirtualGradeValue ValueOf(JsonElement item)
     {
         var min = Number(item, "grademin") ?? 0;
         var max = Number(item, "grademax") ?? 0;
         var grade = Number(item, "graderaw");
         double? percentage = grade is { } g && max > min ? Math.Round((g - min) / (max - min) * 100, 2) : null;
-        return new CampusVirtualGradeValue(grade, min, max, percentage);
+        var text = grade is not null && IsNamed(MoodleJson.String(item, "rangeformatted"))
+            && MoodleJson.String(item, "gradeformatted") is { } formatted && MoodleText.Formatted(formatted).Trim() is { Length: > 0 } shown
+            ? shown
+            : null;
+        return new CampusVirtualGradeValue(grade, min, max, percentage, text);
     }
+
+    /// <summary>
+    /// Whether an item's range, as Moodle shows it, is in words rather than numbers: a scale ("Respins&amp;ndash;Admis"), a
+    /// letter ("F&amp;ndash;A"), not points or a percentage ("0&amp;ndash;10", "0,00 %&amp;ndash;100,00 %"). The report gives a
+    /// scale item no <c>scaleid</c> (measured on the lab), so its range text is how it is told apart.
+    /// </summary>
+    public static bool IsNamed(string? range)
+    {
+        if (range is null)
+        {
+            return false;
+        }
+
+        var ends = MoodleText.Formatted(range).Split('\u2013', 2);
+        return ends.Length == 2 && ends.Any(end => !IsNumber(end));
+    }
+
+    private static bool IsNumber(string text) =>
+        MoodleJson.RealText(text.Replace("%", "", StringComparison.Ordinal).Replace("\u00a0", "", StringComparison.Ordinal)
+            .Replace(" ", "", StringComparison.Ordinal)) is not null;
 
     private static double? Number(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number

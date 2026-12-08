@@ -44,7 +44,7 @@ public static partial class MoodleText
             "quot" => "\"",
             "apos" => "'",
             "nbsp" => " ",
-            _ => match.Value,
+            _ => System.Net.WebUtility.HtmlDecode(match.Value), // the others by name (&ndash;, &rsquo;…); an unknown one stays
         };
     }).Trim();
 
