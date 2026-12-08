@@ -120,7 +120,8 @@ public static class ProblemTypes
             + "such Campus Virtual assignment, activity, file or kept course, questionnaire or feedback page, submission or database; a file "
             + "link that isn't one this server signed)."),
         new(Rfc9110 + "15.6.1", [500], "An unexpected error (logged with requestId)."),
-        new(Rfc9110 + "15.6.3", [502], "The push service couldn't be reached."),
-        new(Rfc9110 + "15.6.5", [504], "The request took too long and was cancelled."),
+        new(Rfc9110 + "15.6.3", [502], "The push service couldn't be reached; or, from nginx in front of the API, the API is restarting "
+            + "(a deploy) or can't be reached: try again after Retry-After seconds."),
+        new(Rfc9110 + "15.6.5", [504], "The request took too long and was cancelled (or nginx in front of the API gave up waiting)."),
     ];
 }

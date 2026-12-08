@@ -259,6 +259,16 @@ connection.
   certbot, cert `campuspulse`; bodies up to 1 MB, except Campus Virtual's submissions, forum posts and quiz attempts'
   writes (answers can carry an essay, an essay its attachments), up to 105 MB, which have their own `location`) and [`nginx-campuspulse-request-id.conf`](nginx-campuspulse-request-id.conf) in
   `/etc/nginx/conf.d/`.
+- nginx's own errors (the API restarting during a deploy: 502; a timeout: 504; a body over a location's limit: 413) answer
+  as the API's JSON problems with CORS headers, `X-Request-Id`, and `Retry-After` on a 502, so a browser sees the status
+  instead of a CORS block (#108): [`nginx-campuspulse-errors.conf`](nginx-campuspulse-errors.conf), installed with
+  `sudo install -D -m 644 deploy/pi/nginx-campuspulse-errors.conf /etc/nginx/snippets/campuspulse-errors.conf`, then the
+  `include snippets/campuspulse-errors.conf;` line added by hand after `access_log` in both server blocks of
+  `/etc/nginx/sites-available/campuspulse` (don't copy the repo file over the live one: it also has the piguard line and
+  certbot's), then `sudo nginx -t && sudo systemctl reload nginx`. Check:
+  `curl -si -X POST https://campuspulse-api-stage.thorsp.net/auth/refresh -H 'Origin: https://x.campuspulse-web.pages.dev' --data-binary @<(head -c 2000000 /dev/zero)`
+  answers a 413 `application/problem+json` with `Access-Control-Allow-Origin: *`. `proxy_intercept_errors` stays off: the
+  API's own errors pass through unchanged.
 - tinyproxy: write [`tinyproxy.conf`](tinyproxy.conf) to `/etc/tinyproxy/` and [`egress-allow`](egress-allow) to
   `/etc/tinyproxy/campuspulse-allow` BEFORE `apt install tinyproxy -o Dpkg::Options::=--force-confold` (its
   default config listens on every interface), plus [`tinyproxy.service.d-campuspulse.conf`](tinyproxy.service.d-campuspulse.conf)
