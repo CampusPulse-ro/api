@@ -1333,6 +1333,13 @@ client's address and scheme from nginx's `X-Forwarded-For` and `X-Forwarded-Prot
 loopback proxy and only nginx's own hop: a client can't choose the address it is counted under, and the header from
 anywhere else is ignored (`ProxyHeaders`).
 
+Every error a browser can get carries the CORS headers (an answer without them reaches the web app as a CORS block, not as
+its status): the API's own (problems, a 400 or 413 body, the exception handler's 500, a 429, the 401 of the token check)
+because `UseCors()` runs before authentication, the rate limiter and the endpoints and sets them as the response starts
+(`AuthCorsTests`); nginx's own (502 while the API restarts during a deploy, 504, 413 over a location's body limit) because
+[`deploy/pi/nginx-campuspulse-errors.conf`](deploy/pi/nginx-campuspulse-errors.conf) answers them as JSON problems with
+`Access-Control-Allow-Origin: *`, the request id and, on a 502, `Retry-After` (#108).
+
 ### Rate limits
 
 ASP.NET Core's rate limiter with token buckets in memory (`RateLimitSetup`). A bucket holds *Burst* requests and gets
