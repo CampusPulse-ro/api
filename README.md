@@ -790,7 +790,10 @@ The poller reads a watch only when it is due: 10 minutes before a quiz opens, at
 that in case the teacher moved it, never twice within a minute; at most 20 a tick (`MaxWatchesPerTick`), so within 15 s
 of the minute, through **the global cap**. A moved opening reschedules it (and a quiz's "soon" goes again for the new
 time); an activity that closed, or that Campus Virtual no longer shows the student, ends its watch without a notice.
-Each notice is once (its source key names the activity and the opening), saved together with the watch's new state.
+Each notice is once (its source key names the activity and the opening), saved together with the watch's new state,
+and the watch changes only once everything for its notice was read (a sign-up's places that can't be read leave them
+out of the notice). A watch Campus Virtual can't be read for waits a minute without holding up the others; a student
+whose connection Campus Virtual refused is skipped, and a watch still untold a day after its opening goes.
 Table `campus_virtual_watches`, under the Campus Virtual connection: disconnecting drops them.
 
 **Submission comments** (the channel with the teacher on every UPT assignment):

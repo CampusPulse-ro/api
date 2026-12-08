@@ -103,11 +103,12 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         return Item(watch);
     }
 
-    /// <summary>Watches that notified <see cref="KeepNotified"/> ago (the poller's hourly cleaning).</summary>
+    /// <summary>Watches that notified <see cref="KeepNotified"/> ago, and those whose opening passed that long ago untold (a
+    /// connection Campus Virtual refused meanwhile: a notice that late would mislead). The poller's hourly cleaning.</summary>
     public Task<int> ForgetNotifiedAsync(CancellationToken cancellationToken)
     {
         var kept = time.GetUtcNow() - KeepNotified;
-        return db.CampusVirtualWatches.Where(w => w.NotifiedAt < kept).ExecuteDeleteAsync(cancellationToken);
+        return db.CampusVirtualWatches.Where(w => w.NotifiedAt < kept || (w.NotifiedAt == null && w.OpensAt < kept)).ExecuteDeleteAsync(cancellationToken);
     }
 
     /// <summary>Stops watching (nothing when it wasn't watched).</summary>
@@ -144,10 +145,12 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
     {
         var now = time.GetUtcNow();
 
-        // Narrowed in the database (near the opening, or not read for a while), then exactly here.
+        // Narrowed in the database (near the opening, or not read for a while; only students whose connection Campus Virtual
+        // still takes, so a refused one's watches never use up the tick), then exactly here.
         var (near, stale, recent) = (now + SoonBefore, now - RefreshEvery, now - MinCheckGap);
+        var usable = db.CampusVirtualConnections.Where(c => c.Ciphertext != null && c.RefusedAt == null).Select(c => c.UserId);
         var candidates = await db.CampusVirtualWatches
-            .Where(w => w.NotifiedAt == null && w.CheckedAt <= recent && (w.OpensAt <= near || w.CheckedAt <= stale))
+            .Where(w => w.NotifiedAt == null && w.CheckedAt <= recent && (w.OpensAt <= near || w.CheckedAt <= stale) && usable.Contains(w.UserId))
             .OrderBy(w => w.OpensAt).Take(max * 4).ToListAsync(cancellationToken);
         var due = candidates.Where(w => DueAt(w) <= now).OrderBy(w => DueAt(w)).Take(max).ToList();
         foreach (var student in due.GroupBy(w => w.UserId))
@@ -175,8 +178,9 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
                     connection = null;
                     watch.Checked(now);
                 }
-                catch (Exception e) when (e is MoodleUnavailableException or MoodleErrorException)
+                catch (Exception e) when (e is not OperationCanceledException)
                 {
+                    // Campus Virtual down or answering oddly: this watch waits a minute; the others go on.
                     LogCheckFailed(logger, student.Key, e.GetType().Name);
                     watch.Checked(now);
                 }
@@ -215,13 +219,14 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         var quiz = watch.Kind == CampusVirtualWatchKind.QuizOpens;
         if (activity.Opens is not { } opens || opens <= now)
         {
+            // Everything read first; the watch changes only with the notice in hand.
+            var places = quiz ? null : await PlacesAsync(open, activity.Choice!, cancellationToken);
             var opened = activity.Opens ?? watch.OpensAt;
-            watch.Read(activity.Name, opened, activity.Closes, now);
-            watch.Notified(now);
             var body = quiz
                 ? $"{activity.Name} is open" + (activity.Closes is { } c ? $", closes {When(c, now)}" : "")
-                : $"{activity.Name}: open now" + (await PlacesAsync(open, activity.Choice!, cancellationToken) is { } places
-                    ? string.Create(CultureInfo.InvariantCulture, $". {places} {(places == 1 ? "place" : "places")}") : "");
+                : $"{activity.Name}: open now" + (places is { } n ? string.Create(CultureInfo.InvariantCulture, $". {n} {(n == 1 ? "place" : "places")}") : "");
+            watch.Read(activity.Name, opened, activity.Closes, now);
+            watch.Notified(now);
             return Notice(watch, "open", opened, body);
         }
 
@@ -253,10 +258,20 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         return RomanianTime.DateOf(instant) == RomanianTime.DateOf(now) ? local.ToString("HH:mm", English) : local.ToString("ddd d MMM, HH:mm", English);
     }
 
-    /// <summary>The free places of an open sign-up, when every option says its limit and how many took it.</summary>
+    /// <summary>The free places of an open sign-up, when every option says its limit and how many took it; null when they
+    /// can't be read (the notice goes without them: being told it opened matters more).</summary>
     private async Task<int?> PlacesAsync(OpenConnection open, ChoiceRef found, CancellationToken cancellationToken)
     {
-        var choice = await choices.ChoiceAsync(open, found, null, cancellationToken);
+        CampusVirtualChoice choice;
+        try
+        {
+            choice = await choices.ChoiceAsync(open, found, null, cancellationToken);
+        }
+        catch (Exception e) when (e is not (OperationCanceledException or MoodleTokenRefusedException))
+        {
+            return null;
+        }
+
         return choice.Options.Count > 0 && choice.Options.All(o => o.Capacity is not null && o.Taken is not null)
             ? choice.Options.Sum(o => Math.Max(0, o.Capacity!.Value - o.Taken!.Value))
             : null;

@@ -112,11 +112,11 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         public DateTimeOffset Now => Clock.GetUtcNow();
 
         /// <summary>One run of the poller's watch check.</summary>
-        public async Task<int> Check()
+        public async Task<int> Check(int max = 20)
         {
             await using var scope = App.Accounts.App.Services.CreateAsyncScope();
             return await scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>()
-                .CheckDueAsync(scope.ServiceProvider.GetRequiredService<CampusVirtualConnections>(), 20, CancellationToken.None);
+                .CheckDueAsync(scope.ServiceProvider.GetRequiredService<CampusVirtualConnections>(), max, CancellationToken.None);
         }
 
         public async Task Forget()
@@ -301,5 +301,50 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         Assert.Equal((NotificationKind.SignupOpens, "Distributed systems and algorithms", "Pick your lab slot: open now. 4 places", $"choice:{LabSlots}"),
             (open.Kind, open.Title, open.Body, open.Target));
         Assert.Equal(0, lab.Pushes); // reminders are off: the inbox only
+    }
+
+    [PostgresFact]
+    public async Task A_signup_whose_places_cant_be_read_is_still_told_it_opened()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        lab.SlotsOpen = lab.Now.AddHours(1);
+        await app.Read<CampusVirtualWatchItem>(await lab.Watch(student, LabSlots, "signupOpens"));
+
+        app.Moodle.Answers["mod_choice_get_choice_options"] = _ => LabForums.Error("invalidrecord"); // a moment's trouble on Campus Virtual
+        lab.Clock.Advance(TimeSpan.FromHours(1));
+        Assert.Equal(1, await lab.Check());
+        Assert.Equal("Pick your lab slot: open now", Assert.Single(await lab.Inbox(student)).Body);
+        Assert.NotNull(Assert.Single(await lab.Watches(student)).NotifiedAt);
+    }
+
+    [PostgresFact]
+    public async Task Watches_of_a_refused_connection_wait_without_holding_up_the_others_and_go_a_day_after_their_opening()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var refused = await app.ConnectedStudent(moodleUserId: 3);
+        var other = await app.ConnectedStudent(moodleUserId: 3);
+        lab.SlotsOpen = lab.Now.AddHours(1);
+        await app.Read<CampusVirtualWatchItem>(await lab.Watch(refused, LabSlots, "signupOpens"));
+        await app.Read<CampusVirtualWatchItem>(await lab.Watch(other, LabSlots, "signupOpens"));
+        using (var db = factory.CreateDbContext())
+        {
+            (await db.CampusVirtualConnections.SingleAsync(c => c.UserId == refused.Id)).Refused(lab.Now); // as when Campus Virtual refuses the token
+            await db.SaveChangesAsync();
+        }
+
+        // One read a tick: it is the other student's, though the refused one's is as overdue.
+        lab.Clock.Advance(TimeSpan.FromHours(1));
+        Assert.Equal(1, await lab.Check(max: 1));
+        Assert.Single(await lab.Inbox(other));
+        Assert.Equal(0, await lab.Check(max: 1));
+        Assert.Empty(await lab.Inbox(refused));
+
+        // Untold a day after its opening: gone (told that late, it would mislead).
+        lab.Clock.Advance(TimeSpan.FromDays(1).Add(TimeSpan.FromMinutes(1)));
+        await lab.Forget();
+        Assert.Empty(await lab.Watches(refused));
     }
 }
