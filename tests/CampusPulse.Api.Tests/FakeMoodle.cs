@@ -587,7 +587,7 @@ public sealed class FakeMoodle : HttpMessageHandler
     /// <summary>An assignment as <c>mod_assign_get_assignments</c> lists it.</summary>
     public static JsonObject Assignment(long id, long cmid, long course, string name, bool onlineText = false, int? wordLimit = null,
         bool files = false, int maxFiles = 1, long maxBytes = 0, string fileTypes = "", bool drafts = true, bool statement = false,
-        long? opens = null, long? due = null, long? cutoff = null)
+        long? opens = null, long? due = null, long? cutoff = null, double grade = 10)
     {
         JsonObject Config(string plugin, string configName, string value) =>
             new() { ["plugin"] = plugin, ["subtype"] = "assignsubmission", ["name"] = configName, ["value"] = value };
@@ -603,6 +603,7 @@ public sealed class FakeMoodle : HttpMessageHandler
             ["duedate"] = due ?? 0,
             ["allowsubmissionsfromdate"] = opens ?? 0,
             ["cutoffdate"] = cutoff ?? 0,
+            ["grade"] = grade,
             ["requiresubmissionstatement"] = statement ? 1 : 0,
             ["submissionstatement"] = statement ? "This submission is my own work, except where I have acknowledged the use of the works of other people." : "",
             ["configs"] = new JsonArray

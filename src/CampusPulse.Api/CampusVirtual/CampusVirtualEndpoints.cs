@@ -56,9 +56,12 @@ public sealed record CampusVirtualSubmission(CampusVirtualSubmissionStatus Statu
         s.ModifiedAt, s.ExtensionDueAt, s.Text, MoodleText.HasEmbeddedFiles(s.TextHtml), s.Files);
 }
 
-/// <summary>An assignment, the student's submission, and what they may do now (checked again at every write).</summary>
+/// <summary>An assignment, the student's submission, and what they may do now (checked again at every write).
+/// <see cref="Feedback"/>: the teacher's grade and feedback on the latest attempt, when Moodle shows the student any (for a
+/// reopened assignment, the grade is the gradebook's: the last graded attempt's); <see cref="PreviousAttempts"/>: the
+/// earlier attempts of a reopened assignment, newest first, each with its own feedback.</summary>
 public sealed record CampusVirtualAssignmentDetail(CampusVirtualAssignment Assignment, CampusVirtualSubmission Submission,
-    CampusVirtualActions Actions);
+    CampusVirtualActions Actions, CampusVirtualAssignmentFeedback? Feedback, IReadOnlyList<CampusVirtualPreviousAttempt> PreviousAttempts);
 
 /// <summary>
 /// Campus Virtual through the API (CampusPulse-ro/api#86): the student's connection (<c>/me/campus-virtual</c>) and what
@@ -355,8 +358,8 @@ public static partial class CampusVirtualEndpoints
         UseAsync<IReadOnlyList<CampusVirtualAssignment>>(principal, db, configuration, connections, loggers, async open =>
             TypedResults.Ok(await ReadAssignmentsAsync(moodle, open, courseId, cancellationToken)), cancellationToken);
 
-    /// <summary>An assignment of a course, the student's submission, and what they may do now. 404 when the course has
-    /// no such assignment for the student.</summary>
+    /// <summary>An assignment of a course, the student's submission, what they may do now, and the teacher's grade and
+    /// feedback (<see cref="ReadDetailAsync"/>). 404 when the course has no such assignment for the student.</summary>
     internal static Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> Assignment(long courseId, long assignmentId,
         ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections,
         MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken) =>
@@ -368,7 +371,7 @@ public static partial class CampusVirtualEndpoints
                 return NoAssignment();
             }
 
-            return TypedResults.Ok(Detail(rules, await ReadSubmissionAsync(moodle, open, rules, files, cancellationToken), time.GetUtcNow()));
+            return TypedResults.Ok(await ReadDetailAsync(moodle, open, rules, files, time.GetUtcNow(), cancellationToken));
         }, cancellationToken);
 
     /// <summary>Submits the saved draft for grading; after it the student can't change it (clients confirm twice). Sent
@@ -401,7 +404,7 @@ public static partial class CampusVirtualEndpoints
 
             await moodle.WriteAsync(open.Session, MoodleFunctions.SubmitForGrading,
                 Assignments.SubmitForGradingParams(rules, request.AcceptStatement), cancellationToken);
-            return TypedResults.Ok(Detail(rules, await ReadSubmissionAsync(moodle, open, rules, files, cancellationToken), time.GetUtcNow()));
+            return TypedResults.Ok(await ReadDetailAsync(moodle, open, rules, files, time.GetUtcNow(), cancellationToken));
         }, cancellationToken);
 
     /// <summary>
@@ -510,8 +513,42 @@ public static partial class CampusVirtualEndpoints
         return state with { Files = registered };
     }
 
-    internal static CampusVirtualAssignmentDetail Detail(CampusVirtualAssignment rules, SubmissionState state, DateTimeOffset now) =>
-        new(rules, CampusVirtualSubmission.Of(state), Assignments.Allowed(rules, state, now));
+    /// <summary>
+    /// The assignment as the apps get it: the submission (its files registered, <see cref="ReadSubmissionAsync(MoodleClient,
+    /// OpenConnection, CampusVirtualAssignment, CampusVirtualFiles, CancellationToken)"/>), what the student may do now, and
+    /// the teacher's feedback (<see cref="AssignmentFeedback"/>) with its files registered too. When Moodle shows a grade,
+    /// its numbers come from the course's grade report (one more read, only then): the same item the course's grades give,
+    /// so they agree with Moodle's text even after an override in the gradebook. A report Moodle refuses leaves the
+    /// numbers out, never the assignment.
+    /// </summary>
+    internal static async Task<CampusVirtualAssignmentDetail> ReadDetailAsync(MoodleClient moodle, OpenConnection open, CampusVirtualAssignment rules,
+        CampusVirtualFiles files, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var state = await ReadSubmissionAsync(moodle, open, rules, files, cancellationToken);
+        CampusVirtualGradeValue? gradebook = null;
+        if (state.Feedback?.GradeDisplay is not null && rules.Grading != CampusVirtualGrading.None)
+        {
+            try
+            {
+                gradebook = AssignmentFeedback.GradebookValue(await moodle.ReadAsync(open.Session, MoodleFunctions.GradeItems,
+                    new MoodleParams().Add("courseid", rules.CourseId).Add("userid", open.Row.MoodleUserId), cancellationToken), rules);
+            }
+            catch (MoodleErrorException)
+            {
+                // Moodle's text without the numbers rather than no assignment (a course that shows students no grade report).
+            }
+        }
+
+        var userId = open.Session.UserId;
+        var feedback = AssignmentFeedback.Resolve(state.Feedback, rules, gradebook, files, userId);
+        var previous = (state.PreviousAttempts ?? []).Select(a => AssignmentFeedback.ResolveAttempt(a, rules, files, userId)).ToList();
+        await files.SaveAsync(cancellationToken);
+        return Detail(rules, state, now, feedback, previous);
+    }
+
+    internal static CampusVirtualAssignmentDetail Detail(CampusVirtualAssignment rules, SubmissionState state, DateTimeOffset now,
+        CampusVirtualAssignmentFeedback? feedback, IReadOnlyList<CampusVirtualPreviousAttempt> previous) =>
+        new(rules, CampusVirtualSubmission.Of(state), Assignments.Allowed(rules, state, now), feedback, previous);
 
     internal static ProblemHttpResult NoAssignment() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound,
         title: "No such assignment", detail: "The course has no such assignment for this student on Campus Virtual.");

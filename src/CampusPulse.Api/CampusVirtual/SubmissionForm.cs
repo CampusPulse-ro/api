@@ -394,8 +394,7 @@ public static partial class SubmissionForm
 
         await moodle.WriteAsync(open.Session, MoodleFunctions.SaveSubmission,
             Assignments.SaveParams(rules, textHtml, textItemId, filesItemId), token);
-        return TypedResults.Ok(CampusVirtualEndpoints.Detail(rules,
-            await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, rules, campusFiles, token), time.GetUtcNow()));
+        return TypedResults.Ok(await CampusVirtualEndpoints.ReadDetailAsync(moodle, open, rules, campusFiles, time.GetUtcNow(), token));
     }
 
     /// <summary>The <c>keep</c> field: a JSON array of the submission's file ids, at most <see cref="MaxKept"/>; null when

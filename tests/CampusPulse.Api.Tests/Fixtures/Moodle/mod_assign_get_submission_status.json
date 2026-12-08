@@ -1,0 +1,652 @@
+{
+  "function": "mod_assign_get_submission_status",
+  "calls": [
+    {
+      "label": "annotated (student-api2)",
+      "as": "student-api2",
+      "note": "graded 7.25/10 with comments (an inline image), two feedback files and an annotated PDF (editpdf download area) plus its page images",
+      "request": {
+        "assignid": 83
+      },
+      "response": {
+        "lastattempt": {
+          "submission": {
+            "id": 344,
+            "userid": 10,
+            "attemptnumber": 0,
+            "timecreated": 1796737928,
+            "timemodified": 1796737928,
+            "timestarted": null,
+            "status": "submitted",
+            "groupid": 0,
+            "assignment": 83,
+            "latest": 1,
+            "plugins": [
+              {
+                "type": "file",
+                "name": "Trimitere de fișier",
+                "fileareas": [
+                  {
+                    "area": "submission_files",
+                    "files": [
+                      {
+                        "filename": "report.pdf",
+                        "filepath": "/",
+                        "filesize": 1908,
+                        "fileurl": "http://localhost:8095/webservice/pluginfile.php/227/assignsubmission_file/submission_files/344/report.pdf",
+                        "timemodified": 1796737928,
+                        "mimetype": "application/pdf",
+                        "isexternalfile": false,
+                        "icon": "f/pdf"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "comments",
+                "name": "Comentarii la răspunsul trimis"
+              }
+            ]
+          },
+          "submissiongroupmemberswhoneedtosubmit": [],
+          "submissionsenabled": true,
+          "locked": false,
+          "graded": true,
+          "canedit": true,
+          "caneditowner": true,
+          "cansubmit": false,
+          "extensionduedate": 0,
+          "timelimit": 0,
+          "blindmarking": false,
+          "gradingstatus": "graded",
+          "usergroups": [
+            1
+          ]
+        },
+        "feedback": {
+          "grade": {
+            "id": 4,
+            "assignment": 83,
+            "userid": 10,
+            "attemptnumber": 0,
+            "timecreated": 1796737929,
+            "timemodified": 1796737930,
+            "grader": 5,
+            "grade": "7.25000"
+          },
+          "gradefordisplay": "7,25&nbsp;/&nbsp;10,00",
+          "gradeddate": 1796737930,
+          "plugins": [
+            {
+              "type": "comments",
+              "name": "Comentarii de feedback",
+              "fileareas": [
+                {
+                  "area": "feedback",
+                  "files": [
+                    {
+                      "filename": "diagram.png",
+                      "filepath": "/",
+                      "filesize": 14883,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/227/assignfeedback_comments/feedback/4/diagram.png",
+                      "timemodified": 1796737930,
+                      "mimetype": "image/png",
+                      "isexternalfile": false,
+                      "icon": "f/image"
+                    }
+                  ]
+                }
+              ],
+              "editorfields": [
+                {
+                  "name": "comments",
+                  "description": "Comentarii de feedback",
+                  "text": "<p>Solid report. My notes are <em>on the PDF</em>; the diagram:</p><p><img src=\"http://localhost:8095/webservice/pluginfile.php/227/assignfeedback_comments/feedback/4/diagram.png\" alt=\"Diagram\" width=\"40\" height=\"40\" /></p>",
+                  "format": 1
+                }
+              ]
+            },
+            {
+              "type": "editpdf",
+              "name": "Adnotări PDF",
+              "fileareas": [
+                {
+                  "area": "download",
+                  "files": [
+                    {
+                      "filename": "Agent API2_36_0.pdf",
+                      "filepath": "/",
+                      "filesize": 254108,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/227/assignfeedback_editpdf/download/4/Agent%20API2_36_0.pdf",
+                      "timemodified": 1796737930,
+                      "mimetype": "application/pdf",
+                      "isexternalfile": false,
+                      "icon": "f/pdf"
+                    }
+                  ]
+                },
+                {
+                  "area": "combined",
+                  "files": [
+                    {
+                      "filename": "combined.pdf",
+                      "filepath": "/",
+                      "filesize": 111806,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/227/assignfeedback_editpdf/combined/4/combined.pdf",
+                      "timemodified": 1796737929,
+                      "mimetype": "application/pdf",
+                      "isexternalfile": false,
+                      "icon": "f/pdf"
+                    }
+                  ]
+                },
+                {
+                  "area": "partial",
+                  "files": []
+                },
+                {
+                  "area": "importhtml",
+                  "files": []
+                },
+                {
+                  "area": "pages",
+                  "files": [
+                    {
+                      "filename": "image_page0.png",
+                      "filepath": "/",
+                      "filesize": 66199,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/227/assignfeedback_editpdf/pages/4/image_page0.png",
+                      "timemodified": 1796737930,
+                      "mimetype": "image/png",
+                      "isexternalfile": false,
+                      "icon": "f/image"
+                    }
+                  ]
+                },
+                {
+                  "area": "readonlypages",
+                  "files": [
+                    {
+                      "filename": "image_page0.png",
+                      "filepath": "/",
+                      "filesize": 66199,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/227/assignfeedback_editpdf/readonlypages/4/image_page0.png",
+                      "timemodified": 1796737930,
+                      "mimetype": "image/png",
+                      "isexternalfile": false,
+                      "icon": "f/image"
+                    }
+                  ]
+                },
+                {
+                  "area": "stamps",
+                  "files": []
+                },
+                {
+                  "area": "tmp_jpg_to_pdf",
+                  "files": []
+                },
+                {
+                  "area": "tmp_rotated_jpg",
+                  "files": []
+                }
+              ]
+            },
+            {
+              "type": "file",
+              "name": "Fişiere de feedback",
+              "fileareas": [
+                {
+                  "area": "feedback_files",
+                  "files": [
+                    {
+                      "filename": "Corectură - lab 1.txt",
+                      "filepath": "/",
+                      "filesize": 96,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/227/assignfeedback_file/feedback_files/4/Corectur%C4%83%20-%20lab%201.txt",
+                      "timemodified": 1796737930,
+                      "mimetype": "text/plain",
+                      "isexternalfile": false,
+                      "icon": "f/text"
+                    },
+                    {
+                      "filename": "rubric notes.pdf",
+                      "filepath": "/",
+                      "filesize": 1908,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/227/assignfeedback_file/feedback_files/4/rubric%20notes.pdf",
+                      "timemodified": 1796737930,
+                      "mimetype": "application/pdf",
+                      "isexternalfile": false,
+                      "icon": "f/pdf"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "assignmentdata": {
+          "attachments": {
+            "intro": []
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "reopened (student-api2)",
+      "as": "student-api2",
+      "note": "attempt 1 graded 4/10 with comments, then reopened: the gradebook's grade with no plugins, previousattempts[0] with its own grade and feedback",
+      "request": {
+        "assignid": 84
+      },
+      "response": {
+        "lastattempt": {
+          "submission": {
+            "id": 346,
+            "userid": 10,
+            "attemptnumber": 1,
+            "timecreated": 1796737932,
+            "timemodified": 1796737932,
+            "timestarted": null,
+            "status": "reopened",
+            "groupid": 0,
+            "assignment": 84,
+            "latest": 1,
+            "plugins": [
+              {
+                "type": "file",
+                "name": "Trimitere de fișier",
+                "fileareas": [
+                  {
+                    "area": "submission_files",
+                    "files": []
+                  }
+                ]
+              },
+              {
+                "type": "comments",
+                "name": "Comentarii la răspunsul trimis"
+              }
+            ]
+          },
+          "submissiongroupmemberswhoneedtosubmit": [],
+          "submissionsenabled": true,
+          "locked": false,
+          "graded": false,
+          "canedit": true,
+          "caneditowner": true,
+          "cansubmit": false,
+          "extensionduedate": 0,
+          "timelimit": 0,
+          "blindmarking": false,
+          "gradingstatus": "notgraded",
+          "usergroups": [
+            1
+          ]
+        },
+        "feedback": {
+          "gradefordisplay": "4,00&nbsp;/&nbsp;10,00",
+          "gradeddate": 1796737932
+        },
+        "previousattempts": [
+          {
+            "attemptnumber": 0,
+            "submission": {
+              "id": 345,
+              "userid": 10,
+              "attemptnumber": 0,
+              "timecreated": 1796737931,
+              "timemodified": 1796737931,
+              "timestarted": null,
+              "status": "submitted",
+              "groupid": 0,
+              "assignment": 84,
+              "latest": 0,
+              "plugins": [
+                {
+                  "type": "file",
+                  "name": "Trimitere de fișier",
+                  "fileareas": [
+                    {
+                      "area": "submission_files",
+                      "files": [
+                        {
+                          "filename": "attempt1.pdf",
+                          "filepath": "/",
+                          "filesize": 1908,
+                          "fileurl": "http://localhost:8095/webservice/pluginfile.php/228/assignsubmission_file/submission_files/345/attempt1.pdf",
+                          "timemodified": 1796737931,
+                          "mimetype": "application/pdf",
+                          "isexternalfile": false,
+                          "icon": "f/pdf"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "comments",
+                  "name": "Comentarii la răspunsul trimis"
+                }
+              ]
+            },
+            "grade": {
+              "id": 5,
+              "assignment": 84,
+              "userid": 10,
+              "attemptnumber": 0,
+              "timecreated": 1796737932,
+              "timemodified": 1796737932,
+              "grader": 5,
+              "grade": "4.00000",
+              "gradefordisplay": "4,00&nbsp;/&nbsp;10,00"
+            },
+            "feedbackplugins": [
+              {
+                "type": "comments",
+                "name": "Comentarii de feedback",
+                "fileareas": [
+                  {
+                    "area": "feedback",
+                    "files": []
+                  }
+                ],
+                "editorfields": [
+                  {
+                    "name": "comments",
+                    "description": "Comentarii de feedback",
+                    "text": "<p>Not enough: redo part 2 and hand it in again.</p>",
+                    "format": 1
+                  }
+                ]
+              },
+              {
+                "type": "editpdf",
+                "name": "Adnotări PDF",
+                "fileareas": [
+                  {
+                    "area": "download",
+                    "files": []
+                  },
+                  {
+                    "area": "combined",
+                    "files": [
+                      {
+                        "filename": "combined.pdf",
+                        "filepath": "/",
+                        "filesize": 111806,
+                        "fileurl": "http://localhost:8095/webservice/pluginfile.php/228/assignfeedback_editpdf/combined/5/combined.pdf",
+                        "timemodified": 1796737934,
+                        "mimetype": "application/pdf",
+                        "isexternalfile": false,
+                        "icon": "f/pdf"
+                      }
+                    ]
+                  },
+                  {
+                    "area": "partial",
+                    "files": []
+                  },
+                  {
+                    "area": "importhtml",
+                    "files": []
+                  },
+                  {
+                    "area": "pages",
+                    "files": [
+                      {
+                        "filename": "image_page0.png",
+                        "filepath": "/",
+                        "filesize": 66199,
+                        "fileurl": "http://localhost:8095/webservice/pluginfile.php/228/assignfeedback_editpdf/pages/5/image_page0.png",
+                        "timemodified": 1796737935,
+                        "mimetype": "image/png",
+                        "isexternalfile": false,
+                        "icon": "f/image"
+                      }
+                    ]
+                  },
+                  {
+                    "area": "readonlypages",
+                    "files": [
+                      {
+                        "filename": "image_page0.png",
+                        "filepath": "/",
+                        "filesize": 66199,
+                        "fileurl": "http://localhost:8095/webservice/pluginfile.php/228/assignfeedback_editpdf/readonlypages/5/image_page0.png",
+                        "timemodified": 1796737935,
+                        "mimetype": "image/png",
+                        "isexternalfile": false,
+                        "icon": "f/image"
+                      }
+                    ]
+                  },
+                  {
+                    "area": "stamps",
+                    "files": []
+                  },
+                  {
+                    "area": "tmp_jpg_to_pdf",
+                    "files": []
+                  },
+                  {
+                    "area": "tmp_rotated_jpg",
+                    "files": []
+                  }
+                ]
+              },
+              {
+                "type": "file",
+                "name": "Fişiere de feedback",
+                "fileareas": [
+                  {
+                    "area": "feedback_files",
+                    "files": []
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "assignmentdata": {
+          "attachments": {
+            "intro": []
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "label": "scale (student-api2)",
+      "as": "student-api2",
+      "note": "graded Admis on a two-item scale; the teacher opened the annotator but drew nothing: page images, no annotated PDF",
+      "request": {
+        "assignid": 86
+      },
+      "response": {
+        "lastattempt": {
+          "submission": {
+            "id": 348,
+            "userid": 10,
+            "attemptnumber": 0,
+            "timecreated": 1796738021,
+            "timemodified": 1796738021,
+            "timestarted": null,
+            "status": "submitted",
+            "groupid": 0,
+            "assignment": 86,
+            "latest": 1,
+            "plugins": [
+              {
+                "type": "file",
+                "name": "Trimitere de fișier",
+                "fileareas": [
+                  {
+                    "area": "submission_files",
+                    "files": [
+                      {
+                        "filename": "log.pdf",
+                        "filepath": "/",
+                        "filesize": 1908,
+                        "fileurl": "http://localhost:8095/webservice/pluginfile.php/230/assignsubmission_file/submission_files/348/log.pdf",
+                        "timemodified": 1796738021,
+                        "mimetype": "application/pdf",
+                        "isexternalfile": false,
+                        "icon": "f/pdf"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "comments",
+                "name": "Comentarii la răspunsul trimis"
+              }
+            ]
+          },
+          "submissiongroupmemberswhoneedtosubmit": [],
+          "submissionsenabled": true,
+          "locked": false,
+          "graded": true,
+          "canedit": true,
+          "caneditowner": true,
+          "cansubmit": false,
+          "extensionduedate": 0,
+          "timelimit": 0,
+          "blindmarking": false,
+          "gradingstatus": "graded",
+          "usergroups": [
+            1
+          ]
+        },
+        "feedback": {
+          "grade": {
+            "id": 7,
+            "assignment": 86,
+            "userid": 10,
+            "attemptnumber": 0,
+            "timecreated": 1796738021,
+            "timemodified": 1796738021,
+            "grader": 5,
+            "grade": "2.00000"
+          },
+          "gradefordisplay": "Admis",
+          "gradeddate": 1796738021,
+          "plugins": [
+            {
+              "type": "comments",
+              "name": "Comentarii de feedback",
+              "fileareas": [
+                {
+                  "area": "feedback",
+                  "files": []
+                }
+              ],
+              "editorfields": [
+                {
+                  "name": "comments",
+                  "description": "Comentarii de feedback",
+                  "text": "",
+                  "format": 0
+                }
+              ]
+            },
+            {
+              "type": "editpdf",
+              "name": "Adnotări PDF",
+              "fileareas": [
+                {
+                  "area": "download",
+                  "files": []
+                },
+                {
+                  "area": "combined",
+                  "files": [
+                    {
+                      "filename": "combined.pdf",
+                      "filepath": "/",
+                      "filesize": 111806,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/230/assignfeedback_editpdf/combined/7/combined.pdf",
+                      "timemodified": 1796738021,
+                      "mimetype": "application/pdf",
+                      "isexternalfile": false,
+                      "icon": "f/pdf"
+                    }
+                  ]
+                },
+                {
+                  "area": "partial",
+                  "files": []
+                },
+                {
+                  "area": "importhtml",
+                  "files": []
+                },
+                {
+                  "area": "pages",
+                  "files": [
+                    {
+                      "filename": "image_page0.png",
+                      "filepath": "/",
+                      "filesize": 66199,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/230/assignfeedback_editpdf/pages/7/image_page0.png",
+                      "timemodified": 1796738022,
+                      "mimetype": "image/png",
+                      "isexternalfile": false,
+                      "icon": "f/image"
+                    }
+                  ]
+                },
+                {
+                  "area": "readonlypages",
+                  "files": [
+                    {
+                      "filename": "image_page0.png",
+                      "filepath": "/",
+                      "filesize": 66199,
+                      "fileurl": "http://localhost:8095/webservice/pluginfile.php/230/assignfeedback_editpdf/readonlypages/7/image_page0.png",
+                      "timemodified": 1796738022,
+                      "mimetype": "image/png",
+                      "isexternalfile": false,
+                      "icon": "f/image"
+                    }
+                  ]
+                },
+                {
+                  "area": "stamps",
+                  "files": []
+                },
+                {
+                  "area": "tmp_jpg_to_pdf",
+                  "files": []
+                },
+                {
+                  "area": "tmp_rotated_jpg",
+                  "files": []
+                }
+              ]
+            },
+            {
+              "type": "file",
+              "name": "Fişiere de feedback",
+              "fileareas": [
+                {
+                  "area": "feedback_files",
+                  "files": []
+                }
+              ]
+            }
+          ]
+        },
+        "assignmentdata": {
+          "attachments": {
+            "intro": []
+          }
+        },
+        "warnings": []
+      }
+    }
+  ]
+}

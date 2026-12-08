@@ -18,15 +18,6 @@ public static class Grades
         var items = MoodleJson.Array(raw, "gradeitems").Where(i => MoodleJson.Bool(i, "gradeishidden") != true).ToList();
         var seen = new Dictionary<long, CampusVirtualGradeSeen>();
 
-        CampusVirtualGradeValue Value(JsonElement item)
-        {
-            var min = Number(item, "grademin") ?? 0;
-            var max = Number(item, "grademax") ?? 0;
-            var grade = Number(item, "graderaw");
-            double? percentage = grade is { } g && max > min ? Math.Round((g - min) / (max - min) * 100, 2) : null;
-            return new CampusVirtualGradeValue(grade, min, max, percentage);
-        }
-
         var course = items.FirstOrDefault(i => MoodleJson.String(i, "itemtype") == "course");
         var topCategory = course.ValueKind == JsonValueKind.Object ? MoodleJson.Number(course, "iteminstance") : null;
         var totals = items.Where(i => MoodleJson.String(i, "itemtype") == "category" && MoodleJson.Number(i, "iteminstance") is not null)
@@ -44,7 +35,7 @@ public static class Grades
                     continue;
                 }
 
-                var value = Value(item);
+                var value = ValueOf(item);
                 var feedback = files.CleanHtml(userId, courseId, MoodleJson.String(item, "feedback"));
                 var before = previous?.GetValueOrDefault(id);
                 var record = before is not null && before.Grade == value.Grade && before.Feedback == feedback
@@ -60,12 +51,22 @@ public static class Grades
 
             var name = group.Key == topCategory ? null
                 : group.Select(i => MoodleJson.Number(i, "id")).OfType<long>().Select(categoryNames.GetValueOrDefault).FirstOrDefault(n => n is not null);
-            categories.Add(new CampusVirtualGradeCategory(group.Key, name, totals.TryGetValue(group.Key, out var total) ? Value(total) : null, list));
+            categories.Add(new CampusVirtualGradeCategory(group.Key, name, totals.TryGetValue(group.Key, out var total) ? ValueOf(total) : null, list));
         }
 
         // The course's own category first, then the others in Campus Virtual's order.
         categories = [.. categories.OrderBy(c => c.Id == topCategory ? 0 : 1)];
-        return (new CampusVirtualGrades(courseId, true, categories, course.ValueKind == JsonValueKind.Object ? Value(course) : null, now), seen);
+        return (new CampusVirtualGrades(courseId, true, categories, course.ValueKind == JsonValueKind.Object ? ValueOf(course) : null, now), seen);
+    }
+
+    /// <summary>A grade report item's raw value, range and percentage.</summary>
+    internal static CampusVirtualGradeValue ValueOf(JsonElement item)
+    {
+        var min = Number(item, "grademin") ?? 0;
+        var max = Number(item, "grademax") ?? 0;
+        var grade = Number(item, "graderaw");
+        double? percentage = grade is { } g && max > min ? Math.Round((g - min) / (max - min) * 100, 2) : null;
+        return new CampusVirtualGradeValue(grade, min, max, percentage);
     }
 
     private static double? Number(JsonElement element, string name) =>
