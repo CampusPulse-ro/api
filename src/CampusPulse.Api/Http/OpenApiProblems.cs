@@ -37,6 +37,7 @@ public static class OpenApiProblems
     public const string CampusVirtualWriteRefusedProblem = "CampusVirtualWriteRefusedProblem";
     public const string CampusVirtualNoAccessProblem = "CampusVirtualNoAccessProblem";
     public const string CampusVirtualQuizProblem = "CampusVirtualQuizProblem";
+    public const string ConversionProblem = "ConversionProblem";
     private const string ProblemJson = "application/problem+json";
 
     /// <summary>A ProblemDetails response of <paramref name="status"/> whose body is the documented
@@ -266,6 +267,19 @@ public static class OpenApiProblems
                     Type = JsonSchemaType.Array,
                     Items = Integer("A question's slot."),
                     Description = "campus-virtual-quiz-changed: the questions saved elsewhere since they were read.",
+                },
+            },
+            []);
+        schemas[ConversionProblem] = Extended(document,
+            "The 422, 429 and 503 of previews and conversions: conversion-unsupported, conversion-failed, conversion-limit and "
+            + "conversion-unavailable, with why.",
+            new Dictionary<string, IOpenApiSchema>
+            {
+                ["reason"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.String,
+                    Description = "unsupported: type, tooBig, passwordProtected; failed: load, crash, timeout; unavailable: off, busy, "
+                        + "source, error, full; limit: pending, kept.",
                 },
             },
             []);

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using CampusPulse.Api.CampusVirtual;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace CampusPulse.Api.Tests;
@@ -20,7 +21,7 @@ public sealed class CampusVirtualApp : IDisposable
     private readonly string _keyFile = Path.Combine(Path.GetTempPath(), $"campus-virtual-{Guid.NewGuid():N}.keys");
 
     public CampusVirtualApp(PostgresAppFactory factory, bool withKey = true, IReadOnlyDictionary<string, string>? settings = null,
-        ILoggerProvider? logs = null, DateTimeOffset? clockStart = null, string baseUrl = "https://cv.test")
+        ILoggerProvider? logs = null, DateTimeOffset? clockStart = null, string baseUrl = "https://cv.test", Action<IServiceCollection>? services = null)
     {
         File.WriteAllText(_keyFile, $"# test key\n1={Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))}\n");
         var all = new Dictionary<string, string> { ["CampusVirtual:BaseUrl"] = baseUrl };
@@ -35,7 +36,11 @@ public sealed class CampusVirtualApp : IDisposable
         }
 
         Logs = logs as CollectingLoggerProvider ?? new CollectingLoggerProvider();
-        Accounts = new AccountsApp(factory, all, logs ?? Logs, services => PushTesting.UseHandler(services, Moodle), clockStart);
+        Accounts = new AccountsApp(factory, all, logs ?? Logs, collection =>
+        {
+            PushTesting.UseHandler(collection, Moodle);
+            services?.Invoke(collection);
+        }, clockStart);
         Factory = factory;
     }
 

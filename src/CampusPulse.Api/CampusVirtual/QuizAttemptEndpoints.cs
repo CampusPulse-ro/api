@@ -61,12 +61,14 @@ public static class QuizAttemptEndpoints
             async open => TypedResults.Ok(await work(open, await attempts.QuizAsync(open, cmid, cancellationToken))), cancellationToken);
 
     /// <summary>Starts an attempt (or continues the one in progress: <c>new</c> says which) and answers its current page. The
-    /// quiz password goes here, for a quiz that has one. Clients confirm a start first (twice for the last attempt).</summary>
+    /// quiz password goes here, for a quiz that has one. A new attempt starts its timer and uses one of the quiz's attempts:
+    /// only with <c>confirm: true</c>, which the client sets once the student confirmed (twice for the last attempt); without
+    /// it, 400 <c>campus-virtual-invalid-input</c> (<c>confirm</c>) and nothing is sent. Continuing needs none.</summary>
     internal static Task<Results<Ok<CampusVirtualQuizAttemptStart>, ProblemHttpResult>> Start(long cmid, StartQuizAttemptRequest? request,
         ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections,
         CampusVirtualQuizAttempts attempts, ILoggerFactory loggers, CancellationToken cancellationToken) =>
         UseAsync(cmid, principal, db, configuration, connections, attempts, loggers,
-            (open, quiz) => attempts.StartAsync(open, quiz, request?.Password, cancellationToken), cancellationToken);
+            (open, quiz) => attempts.StartAsync(open, quiz, request?.Password, request?.Confirm == true, cancellationToken), cancellationToken);
 
     /// <summary>A page of the attempt (<c>page</c> absent: the current one), its questions as typed data. In a sequential quiz
     /// only the current page; an attempt in its grace period answers with no questions.</summary>

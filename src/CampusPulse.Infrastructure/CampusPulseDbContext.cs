@@ -74,6 +74,12 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<CampusVirtualQuizPassword> CampusVirtualQuizPasswords => Set<CampusVirtualQuizPassword>();
 
+    public DbSet<DocumentPreview> DocumentPreviews => Set<DocumentPreview>();
+
+    public DbSet<CampusVirtualFileContent> CampusVirtualFileContents => Set<CampusVirtualFileContent>();
+
+    public DbSet<DocumentConversion> DocumentConversions => Set<DocumentConversion>();
+
     public DbSet<StaffDirectoryEntry> StaffDirectory => Set<StaffDirectoryEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -230,6 +236,42 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             state.ToTable("campus_virtual_poll_states");
             state.HasKey(s => s.UserId);
             state.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // The office-file converter (UX spec 04 §4.3): converted PDFs by content hash and the URL → hash map, shared and with no
+        // student's data (the PDFs are on disk in the converter's cache, in no backup); and the queue of conversions students
+        // asked for, under their accounts.
+        modelBuilder.Entity<DocumentPreview>(preview =>
+        {
+            preview.ToTable("document_previews");
+            preview.HasKey(p => p.Sha256);
+            preview.Property(p => p.Outcome).HasConversion<string>().HasMaxLength(16);
+            preview.Property(p => p.Reason).HasMaxLength(DocumentPreview.ReasonMaxLength);
+            preview.Property(p => p.ConverterVersion).HasMaxLength(DocumentPreview.VersionMaxLength);
+            preview.HasIndex(p => p.LastUsedAt);
+        });
+
+        modelBuilder.Entity<CampusVirtualFileContent>(content =>
+        {
+            content.ToTable("campus_virtual_file_contents");
+            content.HasKey(c => c.SourceKey);
+            content.HasIndex(c => c.Sha256);
+        });
+
+        modelBuilder.Entity<DocumentConversion>(conversion =>
+        {
+            conversion.ToTable("document_conversions");
+            conversion.HasKey(c => c.Id);
+            conversion.Property(c => c.Id).ValueGeneratedNever();
+            conversion.HasOne<User>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
+            conversion.Property(c => c.Kind).HasConversion<string>().HasMaxLength(16);
+            conversion.Property(c => c.State).HasConversion<string>().HasMaxLength(16);
+            conversion.Property(c => c.SourceName).HasMaxLength(DocumentConversion.NameMaxLength).IsRequired();
+            conversion.Property(c => c.Extension).HasMaxLength(DocumentConversion.ExtensionMaxLength).IsRequired();
+            conversion.Property(c => c.Reason).HasMaxLength(DocumentConversion.ReasonMaxLength);
+            conversion.HasIndex(c => new { c.State, c.RequestedAt });
+            conversion.HasIndex(c => c.SourceKey);
+            conversion.HasIndex(c => c.UserId);
         });
 
         // UPT departments' public staff pages (no student's data): read weekly, a source's rows replaced at each refresh.

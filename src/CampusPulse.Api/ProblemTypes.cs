@@ -82,8 +82,8 @@ public static class ProblemTypes
         new("campus-virtual-write-refused", [422], "Campus Virtual answered the write but didn't make it: its reasons in reasons."),
         new("campus-virtual-no-access", [410], "Campus Virtual no longer gives this student access to the course (UPT unenrols past years); "
             + "historyAvailable: CampusPulse kept it (GET /me/campus-virtual/history/{courseId})."),
-        new("campus-virtual-link-expired", [403], "A file link (GET /campus-virtual/files/{fileId}?exp=&sig=) is past its expiry: ask for a "
-            + "new one (POST /me/campus-virtual/files/{fileId}/link)."),
+        new("campus-virtual-link-expired", [403], "A file link (GET /campus-virtual/files/{fileId}?exp=&sig=, or …/preview?…) is past its "
+            + "expiry: ask for a new one (POST /me/campus-virtual/files/{fileId}/link, or …/preview/link)."),
         new("campus-virtual-quiz-not-in-app", [409], "The quiz's attempt is taken on Campus Virtual (attemptReason: the secure window, Safe "
             + "Exam Browser, a question type the app doesn't draw (unsupportedTypes) or a rule it doesn't handle); nothing was sent."),
         new("campus-virtual-quiz-not-allowed", [409], "A fresh read says Moodle wouldn't take this in the attempt now, so nothing was sent: "
@@ -91,6 +91,15 @@ public static class ProblemTypes
         new("campus-virtual-quiz-password-needed", [409], "The quiz has a password and none is kept for this attempt: ask the student, then "
             + "POST /me/campus-virtual/quizzes/{cmid}/attempts with it (it continues the attempt)."),
         new("campus-virtual-quiz-password-wrong", [422], "Moodle didn't accept the quiz password; nothing was started."),
+        new("conversion-unsupported", [422], "The office-file converter doesn't take this file: reason type (not one it converts), tooBig (over "
+            + "50 MB) or passwordProtected. Offer the download."),
+        new("conversion-failed", [422], "LibreOffice couldn't convert the file (reason load, crash or timeout); tried again once LibreOffice "
+            + "changes. Offer the download."),
+        new("conversion-unavailable", [503], "The converter can't be used right now: reason off (not running), busy (it stayed busy too "
+            + "long), source (Campus Virtual didn't give the file), error (ours) or full (no room for students' own files). Offer the "
+            + "download; asking again later starts afresh."),
+        new("conversion-limit", [429], "The student has as many files waiting (reason pending) or of their own kept (kept) as allowed: "
+            + "wait Retry-After seconds."),
         new("campus-virtual-quiz-changed", [409], "These questions (slots) changed since the read the answers were given on (another device "
             + "or Campus Virtual in a browser saved them): read them again; nothing was sent."),
 

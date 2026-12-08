@@ -59,7 +59,8 @@ public static class CampusVirtualProblems
         new Dictionary<string, object?> { ["historyAvailable"] = historyAvailable });
 
     public static ProblemHttpResult LinkExpired() => Problems.Of(StatusCodes.Status403Forbidden, "campus-virtual-link-expired",
-        "This file link has expired", "File links work for a few minutes: ask for a new one (POST /me/campus-virtual/files/{fileId}/link).");
+        "This file link has expired",
+        "File links work for a few minutes: ask for a new one (POST /me/campus-virtual/files/{fileId}/link, or …/preview/link for a preview).");
 
     /// <summary>404 without a type of its own: an activity, file or kept course this student doesn't have.</summary>
     public static ProblemHttpResult NotFound() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found",

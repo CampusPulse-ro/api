@@ -148,14 +148,14 @@ public sealed class AuthTests(AuthTests.ConfiguredFactory factory) : IClassFixtu
         Assert.True(deleteMe.GetProperty("responses").TryGetProperty("204", out _));
         Assert.True(deleteMe.GetProperty("responses").TryGetProperty("401", out _));
         // Every operation is secured except the anonymous ones, the same rule as the fallback policy. A Campus Virtual file
-        // link carries its own signature instead of a bearer.
+        // link (and a preview link) carries its own signature instead of a bearer.
         foreach (var path in doc.GetProperty("paths").EnumerateObject())
         {
             foreach (var operation in path.Value.EnumerateObject())
             {
                 var secured = operation.Value.TryGetProperty("security", out _);
                 var anonymous = path.Name.StartsWith("/health", StringComparison.Ordinal) || path.Name.StartsWith("/auth/", StringComparison.Ordinal)
-                    || path.Name == "/campus-virtual/files/{fileId}";
+                    || path.Name is "/campus-virtual/files/{fileId}" or "/campus-virtual/files/{fileId}/preview";
                 Assert.True(secured != anonymous, $"{operation.Name} {path.Name}: secured={secured}");
             }
         }

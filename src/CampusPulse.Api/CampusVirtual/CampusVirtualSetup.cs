@@ -46,8 +46,11 @@ public sealed class CampusVirtualOptions
 /// one made up for this process (Development).</summary>
 public sealed record CampusVirtualConfiguration(CampusVirtualKeyRing? Keys, bool Ephemeral);
 
-public static class CampusVirtualSetup
+public static partial class CampusVirtualSetup
 {
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9.\-]+:[0-9]{1,5}$")]
+    private static partial System.Text.RegularExpressions.Regex EndpointShape();
+
     public const string UploadTimeoutPolicy = "campus-virtual-upload";
 
     /// <summary>
@@ -110,6 +113,18 @@ public static class CampusVirtualSetup
         builder.Services.AddScoped<CampusVirtualQuizPasswords>();
         builder.Services.AddScoped<CampusVirtualQuizAttempts>();
         builder.Services.AddMemoryCache();
+        // The office-file converter (DocumentConverterOptions): off unless its endpoint and cache are set.
+        builder.Services.AddOptions<DocumentConverterOptions>().Bind(builder.Configuration.GetSection(DocumentConverterOptions.Section))
+            .Validate(o => o.CacheMaxBytes >= 1 && o.MaxSourceBytes >= 1 && o.TimeoutSeconds >= 10 && o.UploadHours >= 1
+                && o.MaxPendingPerStudent >= 1 && o.MaxUploadsPerStudent >= 1 && o.UploadsMaxBytes >= 1
+                && (string.IsNullOrWhiteSpace(o.Endpoint) || EndpointShape().IsMatch(o.Endpoint)),
+                "Converter:Endpoint must be host:port; CacheMaxBytes, MaxSourceBytes, UploadHours, MaxPendingPerStudent, "
+                + "MaxUploadsPerStudent and UploadsMaxBytes at least 1, TimeoutSeconds at least 10.")
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IDocumentConverter, TcpDocumentConverter>();
+        builder.Services.AddSingleton<DocumentConversionWorker>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<DocumentConversionWorker>());
+        builder.Services.AddScoped<DocumentConversions>();
         builder.Services.AddScoped<CampusVirtualChat>();
         builder.Services.AddScoped<Notifier>();
         builder.Services.AddScoped<CampusVirtualPolling>();

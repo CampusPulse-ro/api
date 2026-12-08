@@ -246,6 +246,34 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.ToTable("campus_virtual_files", (string)null);
                 });
 
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualFileContent", b =>
+                {
+                    b.Property<byte[]>("SourceKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("source_key");
+
+                    b.Property<DateTimeOffset>("SeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seen_at");
+
+                    b.Property<byte[]>("Sha256")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("sha256");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.HasKey("SourceKey")
+                        .HasName("pk_campus_virtual_file_contents");
+
+                    b.HasIndex("Sha256")
+                        .HasDatabaseName("ix_campus_virtual_file_contents_sha256");
+
+                    b.ToTable("campus_virtual_file_contents", (string)null);
+                });
+
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualPollState", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -341,6 +369,135 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasDatabaseName("ix_campus_virtual_quiz_passwords_expires_at");
 
                     b.ToTable("campus_virtual_quiz_passwords", (string)null);
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.DocumentConversion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Extension")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("extension");
+
+                    b.Property<Guid?>("FileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_id");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<long?>("PdfBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pdf_bytes");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<long?>("SourceBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_bytes");
+
+                    b.Property<byte[]>("SourceKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("source_key");
+
+                    b.Property<string>("SourceName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("source_name");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_conversions");
+
+                    b.HasIndex("SourceKey")
+                        .HasDatabaseName("ix_document_conversions_source_key");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_document_conversions_user_id");
+
+                    b.HasIndex("State", "RequestedAt")
+                        .HasDatabaseName("ix_document_conversions_state_requested_at");
+
+                    b.ToTable("document_conversions", (string)null);
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.DocumentPreview", b =>
+                {
+                    b.Property<byte[]>("Sha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("sha256");
+
+                    b.Property<DateTimeOffset>("ConvertedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("converted_at");
+
+                    b.Property<string>("ConverterVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("converter_version");
+
+                    b.Property<DateTimeOffset>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<long?>("PdfBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pdf_bytes");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reason");
+
+                    b.HasKey("Sha256")
+                        .HasName("pk_document_previews");
+
+                    b.HasIndex("LastUsedAt")
+                        .HasDatabaseName("ix_document_previews_last_used_at");
+
+                    b.ToTable("document_previews", (string)null);
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.Notification", b =>
@@ -1586,6 +1743,16 @@ namespace CampusPulse.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_campus_virtual_quiz_passwords_campus_virtual_connections_us");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.DocumentConversion", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_conversions_users_user_id");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.Notification", b =>

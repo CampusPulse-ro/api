@@ -1,0 +1,15 @@
+# CampusPulse's office-file converter (CampusPulse-ro/api#86): one sandboxed LibreOffice conversion per connection, one at a
+# time for stage and prod together (MaxConnections=1: a second connection is closed unanswered and the API retries). Loopback
+# only; the network guard (netguard.nft) lets only the two API users connect. Installed by hand: deploy/pi/README.md,
+# "Document converter".
+[Unit]
+Description=CampusPulse document converter (socket)
+Documentation=https://github.com/CampusPulse-ro/api/blob/main/deploy/pi/README.md
+
+[Socket]
+ListenStream=127.0.0.1:5096
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target
