@@ -38,6 +38,13 @@ public sealed class CampusVirtualWatchRulesTests
         var signup = Watch(CampusVirtualWatchKind.SignupOpens, TimeSpan.FromHours(1));
         Assert.Equal(Now.AddHours(1), CampusVirtualWatches.DueAt(signup));
 
+        // One the poller follows on its own (api#101): its "soon" only, without refreshes of its own; then nothing.
+        var followed = new CampusVirtualWatch(Guid.NewGuid(), CampusVirtualWatchKind.QuizOpens, 119, 4, "Course", "Exam quiz", Now.AddDays(2), null, Now,
+            asked: false);
+        Assert.Equal(Now.AddDays(2).AddMinutes(-10), CampusVirtualWatches.DueAt(followed));
+        followed.Soon(Now.AddDays(2).AddMinutes(-10));
+        Assert.Null(CampusVirtualWatches.DueAt(followed));
+
         // Never read twice within a minute; done once it notified.
         Assert.Equal(Now.AddMinutes(1), CampusVirtualWatches.DueAt(Watch(CampusVirtualWatchKind.SignupOpens, TimeSpan.FromSeconds(10))));
         signup.Notified(Now.AddHours(1));
@@ -117,6 +124,13 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
             await using var scope = App.Accounts.App.Services.CreateAsyncScope();
             return await scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>()
                 .CheckDueAsync(scope.ServiceProvider.GetRequiredService<CampusVirtualConnections>(), max, CancellationToken.None);
+        }
+
+        /// <summary>One poll of the student's upcoming quizzes (the poller's check).</summary>
+        public async Task<PollChecks> PollQuizzes(Guid userId)
+        {
+            await using var scope = App.Accounts.App.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(userId, PollChecks.Quizzes, CancellationToken.None);
         }
 
         public async Task Forget()
@@ -346,5 +360,88 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         lab.Clock.Advance(TimeSpan.FromDays(1).Add(TimeSpan.FromMinutes(1)));
         await lab.Forget();
         Assert.Empty(await lab.Watches(refused));
+    }
+
+    [PostgresFact]
+    public async Task The_quiz_choice_and_signups_reads_say_what_the_student_watches()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        (lab.QuizOpens, lab.SlotsOpen) = (lab.Now.AddDays(2), lab.Now.AddHours(1));
+        await app.Read<CampusVirtualWatchItem>(await lab.Watch(student, ExamQuiz, "quizOpens"));
+        await app.Read<CampusVirtualWatchItem>(await lab.Watch(student, LabSlots, "signupOpens"));
+
+        Assert.True((await app.Read<CampusVirtualQuiz>(await app.Get(student, $"/me/campus-virtual/quizzes/{ExamQuiz}"))).Watched);
+        Assert.False((await app.Read<CampusVirtualQuiz>(await app.Get(student, "/me/campus-virtual/quizzes/109"))).Watched);
+        Assert.True((await app.Read<CampusVirtualChoice>(await app.Get(student, $"/me/campus-virtual/choices/{LabSlots}"))).Watched);
+        Assert.False((await app.Read<CampusVirtualChoice>(await app.Get(student, "/me/campus-virtual/choices/105"))).Watched);
+        var signups = await app.Read<CampusVirtualSignups>(await app.Get(student, "/me/campus-virtual/signups"));
+        Assert.Equal([(LabSlots, true), (105L, false)], signups.Items.Where(i => i.Cmid is LabSlots or 105).OrderBy(i => i.Cmid).Select(i => (i.Cmid, i.Watched)));
+
+        // Another student's reads: theirs only.
+        var other = await app.ConnectedStudent(moodleUserId: 3);
+        Assert.False((await app.Read<CampusVirtualQuiz>(await app.Get(other, $"/me/campus-virtual/quizzes/{ExamQuiz}"))).Watched);
+    }
+
+    [PostgresFact]
+    public async Task An_upcoming_quiz_the_student_didnt_watch_is_told_soon_in_the_inbox_only()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        Assert.True((await app.Accounts.Send(HttpMethod.Post, "/me/devices", new { token = PushTesting.NewToken(), platform = "android" },
+            student.AccessToken)).IsSuccessStatusCode);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses")); // the app's home: the course rows
+        (lab.QuizOpens, lab.QuizCloses) = (lab.Now.AddHours(2), lab.Now.AddHours(3));
+
+        // The poller finds it and follows it on its own: not the student's watch, not "watched".
+        Assert.Equal(PollChecks.Quizzes, await lab.PollQuizzes(student.Id));
+        Assert.Empty(await lab.Watches(student));
+        Assert.False((await app.Read<CampusVirtualQuiz>(await app.Get(student, $"/me/campus-virtual/quizzes/{ExamQuiz}"))).Watched);
+
+        // Ten minutes before: "opens in 10 min" in the inbox, no push; then nothing more, not even at the opening.
+        lab.Clock.Advance(TimeSpan.FromMinutes(110));
+        Assert.Equal(1, await lab.Check());
+        var soon = Assert.Single(await lab.Inbox(student));
+        Assert.Equal((NotificationKind.QuizOpens, $"quiz:{ExamQuiz}"), (soon.Kind, soon.Target));
+        Assert.StartsWith("Exam quiz (opens later) opens in 10 min, at ", soon.Body, StringComparison.Ordinal);
+        Assert.Equal(0, lab.Pushes);
+        lab.Clock.Advance(TimeSpan.FromMinutes(15));
+        Assert.Equal(0, await lab.Check());
+        Assert.Single(await lab.Inbox(student));
+    }
+
+    [PostgresFact]
+    public async Task Watching_a_quiz_the_poller_follows_makes_it_the_students_and_reminders_off_follows_none()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        var quiet = await app.ConnectedStudent(moodleUserId: 3); // keeps reminders off (below)
+        foreach (var each in new[] { student, quiet })
+        {
+            await app.Read<CampusVirtualCourseList>(await app.Get(each, "/me/campus-virtual/courses"));
+        }
+
+        await app.Accounts.Send(HttpMethod.Put, "/me/notification-settings", new NotificationSettingsBody(true, true, true, true, false), quiet.AccessToken);
+        lab.QuizOpens = lab.Now.AddHours(2);
+        await lab.PollQuizzes(student.Id);
+
+        // Asked for: the student's (listed, watched), told as theirs (pushed, opening included).
+        var watched = await app.Read<CampusVirtualWatchItem>(await lab.Watch(student, ExamQuiz, "quizOpens"));
+        Assert.Equal(ExamQuiz, watched.Cmid);
+        Assert.Equal([ExamQuiz], (await lab.Watches(student)).Select(w => w.Cmid));
+        lab.Clock.Advance(TimeSpan.FromMinutes(121));
+        Assert.Equal(1, await lab.Check());
+        Assert.StartsWith("Exam quiz (opens later) is open", (await lab.Inbox(student))[0].Body, StringComparison.Ordinal);
+
+        // Reminders off: a student's upcoming quizzes aren't followed at all.
+        lab.QuizOpens = lab.Now.AddHours(2);
+        await lab.PollQuizzes(quiet.Id);
+        lab.Clock.Advance(TimeSpan.FromMinutes(110));
+        Assert.Equal(0, await lab.Check());
+        using var db = factory.CreateDbContext();
+        Assert.False(await db.CampusVirtualWatches.AnyAsync(w => w.UserId == quiet.Id));
     }
 }

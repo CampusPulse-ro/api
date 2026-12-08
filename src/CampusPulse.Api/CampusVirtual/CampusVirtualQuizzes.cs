@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
+using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -13,7 +16,8 @@ public sealed record QuizRef(long Cmid, long Id, long CourseId, JsonElement Sett
 /// function, so no view is logged and no completion changes). Where an attempt is taken follows the teacher's settings: the
 /// secure window and Safe Exam Browser keep it on Campus Virtual (Sebastian's decision, 2026-12-07).
 /// </summary>
-public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options)
+public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options,
+    CampusPulseDbContext db)
 {
     private static readonly HashSet<string> NotFoundCodes = new(StringComparer.Ordinal)
     {
@@ -107,10 +111,12 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
 
         var intro = files.CleanHtml(session.UserId, quiz.CourseId, MoodleJson.String(settings, "intro"));
         await files.SaveAsync(cancellationToken);
+        var watched = await db.CampusVirtualWatches.AsNoTracking().AnyAsync(w => w.UserId == session.UserId && w.Kind == CampusVirtualWatchKind.QuizOpens
+            && w.Cmid == quiz.Cmid && w.Asked, cancellationToken);
         return new CampusVirtualQuiz(quiz.Cmid, quiz.Id, quiz.CourseId, MoodleText.Formatted(MoodleJson.String(settings, "name") ?? ""), intro, opens, closes,
             state, maxGrade, rules, reason is null ? CampusVirtualQuizAttemptMode.InApp : CampusVirtualQuizAttemptMode.CampusVirtual, reason, unsupported,
             canStart, prevent, [.. MoodleJson.Array(access, "accessrules").Select(r => MoodleText.Plain(r.GetString() ?? "")).Where(r => r.Length > 0)],
-            attempts, bestGrade, string.IsNullOrEmpty(feedback) ? null : feedback, $"{Site}/mod/quiz/view.php?id={quiz.Cmid}");
+            attempts, bestGrade, string.IsNullOrEmpty(feedback) ? null : feedback, $"{Site}/mod/quiz/view.php?id={quiz.Cmid}", watched);
     }
 
     private static double? Scaled(double? sum, double? quizSum, double? maxGrade) =>

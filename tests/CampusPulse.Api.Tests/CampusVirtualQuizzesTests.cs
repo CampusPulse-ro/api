@@ -283,6 +283,10 @@ public sealed class CampusVirtualQuizzesApiTests(PostgresAppFactory factory) : I
         Assert.Equal((CampusVirtualQuestionState.Partial, (double?)0.5), (review.Questions.Single(q => q.Slot == 3).State, review.Questions.Single(q => q.Slot == 3).Mark));
         Assert.Equal(CampusVirtualQuestionState.NeedsGrading, review.Questions.Single(q => q.Slot == 8).State);
         Assert.Equal(CampusVirtualQuestionState.Info, review.Questions.Single(q => q.Slot == 1).State);
+        // A calculated multichoice that Moodle numbers "ERR" (a numbering style it doesn't know): no label.
+        Assert.Equal([("", "5,5 + 5,5", true), ("", "5,5 - 5,5", false)],
+            review.Questions.Single(q => q.Slot == 20).Response.Choices!.Take(2).Select(c => (c.Label, c.Html, c.Selected)));
+        Assert.Equal(["1.", "2.", "3.", "4."], first.Response.Choices!.Select(c => c.Label));
 
         // An attempt of another quiz isn't this one's.
         Assert.Equal(HttpStatusCode.NotFound, (await app.Get(student, "/me/campus-virtual/quizzes/116/attempts/99/review")).StatusCode);

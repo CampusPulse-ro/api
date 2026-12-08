@@ -327,6 +327,18 @@ public static partial class QuizQuestionHtml
         return null;
     }
 
+    /// <summary>
+    /// A choice's numbering ("a. ", "1. ", or none), taken out of its label. Moodle writes <c>ERR</c> there when the question's
+    /// numbering style isn't one it knows (seen on calculated multichoice questions): no numbering, not a label to show.
+    /// </summary>
+    internal static string AnswerNumber(IElement? label)
+    {
+        var number = label?.QuerySelector(".answernumber");
+        var text = number?.TextContent.Trim() ?? "";
+        number?.Remove();
+        return text == "ERR" ? "" : text;
+    }
+
     /// <summary>A choice's label and content: the teacher's numbering ("a. ") apart, the per-choice feedback apart.</summary>
     private static (string Label, string Html, string? Feedback) ChoiceContent(IElement row, IElement input, Func<string, string> clean)
     {
@@ -334,9 +346,7 @@ public static partial class QuizQuestionHtml
         var label = row.QuerySelector("[data-region=answer-label]")
             ?? row.QuerySelectorAll("label").FirstOrDefault(l => id is not null && l.GetAttribute("for") == id)
             ?? row.QuerySelector("label");
-        var number = label?.QuerySelector(".answernumber");
-        var numbering = number?.TextContent.Trim() ?? "";
-        number?.Remove();
+        var numbering = AnswerNumber(label);
         var feedback = row.QuerySelectorAll(".specificfeedback").Select(f => f.InnerHtml).ToList();
         foreach (var specific in row.QuerySelectorAll(".specificfeedback"))
         {

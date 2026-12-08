@@ -46,25 +46,62 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-GB");
 
+    /// <summary>How far ahead the poller looks for the student's quizzes to follow on its own (api#101).</summary>
+    public static readonly TimeSpan FollowAhead = TimeSpan.FromDays(7);
+
     public async Task<CampusVirtualWatchList> ListAsync(Guid userId, CancellationToken cancellationToken) =>
-        new([.. (await db.CampusVirtualWatches.AsNoTracking().Where(w => w.UserId == userId).OrderBy(w => w.OpensAt).ThenBy(w => w.Cmid)
+        new([.. (await db.CampusVirtualWatches.AsNoTracking().Where(w => w.UserId == userId && w.Asked).OrderBy(w => w.OpensAt).ThenBy(w => w.Cmid)
             .ToListAsync(cancellationToken)).Select(Item)]);
+
+    /// <summary>
+    /// The poller's look at the student's upcoming quizzes (api#101): each quiz of their current courses that opens within
+    /// <see cref="FollowAhead"/> (and later than its "soon" time) is followed as an unasked watch, for an inbox-only "opens
+    /// soon", and a followed one gets its opening as read now; one the student watches keeps its own reads.
+    /// </summary>
+    public async Task FollowAsync(Guid userId, IEnumerable<(long Cmid, long CourseId, string CourseName, string Name, DateTimeOffset Opens,
+        DateTimeOffset? Closes)> quizzes, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var upcoming = quizzes.Where(q => q.Opens > now + SoonBefore + MinCheckGap && q.Opens <= now + FollowAhead && (q.Closes is null || q.Closes > q.Opens))
+            .DistinctBy(q => q.Cmid).ToList();
+        if (upcoming.Count == 0)
+        {
+            return;
+        }
+
+        var cmids = upcoming.Select(q => q.Cmid).ToList();
+        var known = await db.CampusVirtualWatches.Where(w => w.UserId == userId && w.Kind == CampusVirtualWatchKind.QuizOpens && cmids.Contains(w.Cmid))
+            .ToDictionaryAsync(w => w.Cmid, cancellationToken);
+        foreach (var quiz in upcoming)
+        {
+            if (!known.TryGetValue(quiz.Cmid, out var followed))
+            {
+                db.CampusVirtualWatches.Add(new CampusVirtualWatch(userId, CampusVirtualWatchKind.QuizOpens, quiz.Cmid, quiz.CourseId, quiz.CourseName,
+                    quiz.Name, quiz.Opens, quiz.Closes, now, asked: false));
+            }
+            else if (!followed.Asked && followed.NotifiedAt is null && (followed.OpensAt != quiz.Opens || followed.ClosesAt != quiz.Closes))
+            {
+                followed.Read(quiz.Name, quiz.Opens, quiz.Closes, now); // moved: its "soon" for the new time
+            }
+        }
+    }
 
     /// <summary>
     /// Watches the activity, after a fresh read: 404 when it isn't the student's or isn't of that kind (a quiz, or a choice
     /// or group choice); 409 <c>campus-virtual-watch-refused</c> when it is already open (<c>open</c>: nothing to wait for),
     /// closed (<c>closed</c>), or the student watches as many as allowed (<c>limit</c>). Asking again for one already
-    /// watched answers it unchanged.
+    /// watched answers it unchanged; one the poller followed on its own becomes the student's.
     /// </summary>
     public async Task<CampusVirtualWatchItem> AddAsync(OpenConnection open, long cmid, CampusVirtualWatchKind kind, CancellationToken cancellationToken)
     {
         var userId = open.Session.UserId;
-        if (await FindAsync(userId, kind, cmid, cancellationToken) is { } existing)
+        var existing = await FindAsync(userId, kind, cmid, cancellationToken);
+        if (existing is { Asked: true })
         {
             return Item(existing);
         }
 
-        if (await db.CampusVirtualWatches.CountAsync(w => w.UserId == userId, cancellationToken) >= MaxPerStudent)
+        if (await db.CampusVirtualWatches.CountAsync(w => w.UserId == userId && w.Asked, cancellationToken) >= MaxPerStudent)
         {
             throw new CampusVirtualProblemException(WatchProblems.Refused("limit"));
         }
@@ -79,6 +116,15 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         if (activity.Opens is not { } opens || opens <= now)
         {
             throw new CampusVirtualProblemException(WatchProblems.Refused("open"));
+        }
+
+        if (existing is not null)
+        {
+            // Followed by the poller until now: the student's from here, as the fresh read has it.
+            existing.Read(activity.Name, opens, activity.Closes, now);
+            existing.Ask();
+            await db.SaveChangesAsync(cancellationToken);
+            return Item(existing);
         }
 
         var watch = new CampusVirtualWatch(userId, kind, cmid, activity.CourseId, await CourseNameAsync(open, activity.CourseId, cancellationToken),
@@ -111,24 +157,27 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         return db.CampusVirtualWatches.Where(w => w.NotifiedAt < kept || (w.NotifiedAt == null && w.OpensAt < kept)).ExecuteDeleteAsync(cancellationToken);
     }
 
-    /// <summary>Stops watching (nothing when it wasn't watched).</summary>
+    /// <summary>Stops watching (nothing when it wasn't watched). A quiz the poller then finds again is followed on its own,
+    /// inbox only.</summary>
     public Task RemoveAsync(Guid userId, long cmid, CampusVirtualWatchKind kind, CancellationToken cancellationToken) =>
-        db.CampusVirtualWatches.Where(w => w.UserId == userId && w.Kind == kind && w.Cmid == cmid).ExecuteDeleteAsync(cancellationToken);
+        db.CampusVirtualWatches.Where(w => w.UserId == userId && w.Kind == kind && w.Cmid == cmid && w.Asked).ExecuteDeleteAsync(cancellationToken);
 
     /// <summary>
     /// When the poller next reads Campus Virtual for <paramref name="watch"/>: a quiz's "soon" time (10 minutes before it
     /// opens; only when the watch was made earlier than that), its opening, or the next refresh, whichever comes first, but
-    /// never within <see cref="MinCheckGap"/> of the last read. Null once it notified.
+    /// never within <see cref="MinCheckGap"/> of the last read. Null once it notified, and for one the poller follows on
+    /// its own once its "soon" has gone (or can't: nothing more to tell).
     /// </summary>
     public static DateTimeOffset? DueAt(CampusVirtualWatch watch)
     {
-        if (watch.NotifiedAt is not null)
+        if (watch.NotifiedAt is not null || (!watch.Asked && !SoonWanted(watch)))
         {
             return null;
         }
 
+        // An unasked one isn't refreshed by reads of its own: the poller's look at the student's quizzes keeps its opening.
         var next = SoonWanted(watch) ? watch.OpensAt - SoonBefore : watch.OpensAt;
-        var due = next < watch.CheckedAt + RefreshEvery ? next : watch.CheckedAt + RefreshEvery;
+        var due = !watch.Asked || next < watch.CheckedAt + RefreshEvery ? next : watch.CheckedAt + RefreshEvery;
         return due > watch.CheckedAt + MinCheckGap ? due : watch.CheckedAt + MinCheckGap;
     }
 
@@ -150,13 +199,16 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         var (near, stale, recent) = (now + SoonBefore, now - RefreshEvery, now - MinCheckGap);
         var usable = db.CampusVirtualConnections.Where(c => c.Ciphertext != null && c.RefusedAt == null).Select(c => c.UserId);
         var candidates = await db.CampusVirtualWatches
-            .Where(w => w.NotifiedAt == null && w.CheckedAt <= recent && (w.OpensAt <= near || w.CheckedAt <= stale) && usable.Contains(w.UserId))
+            .Where(w => w.NotifiedAt == null && w.CheckedAt <= recent && (w.Asked || w.SoonAt == null)
+                && (w.OpensAt <= near || (w.Asked && w.CheckedAt <= stale)) && usable.Contains(w.UserId))
             .OrderBy(w => w.OpensAt).Take(max * 4).ToListAsync(cancellationToken);
         var due = candidates.Where(w => DueAt(w) <= now).OrderBy(w => DueAt(w)).Take(max).ToList();
         foreach (var student in due.GroupBy(w => w.UserId))
         {
             var found = new List<NewNotification>();
             var (connection, _) = await connections.OpenAsync(student.Key, cancellationToken);
+            var reminders = student.Any(w => !w.Asked)
+                && (await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(n => n.UserId == student.Key, cancellationToken))?.Reminders != false;
             foreach (var watch in student)
             {
                 if (connection is not { } open)
@@ -167,7 +219,7 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
 
                 try
                 {
-                    if (await CheckAsync(open, watch, cancellationToken) is { } notice)
+                    if (await CheckAsync(open, watch, reminders, cancellationToken) is { } notice)
                     {
                         found.Add(notice);
                     }
@@ -195,8 +247,9 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         return due.Count;
     }
 
-    /// <summary>Reads one watched activity and says what is new: it opened, or (a quiz) opens soon; or ends the watch.</summary>
-    private async Task<NewNotification?> CheckAsync(OpenConnection open, CampusVirtualWatch watch, CancellationToken cancellationToken)
+    /// <summary>Reads one watched activity and says what is new: it opened, or (a quiz) opens soon; or ends the watch. One
+    /// the poller follows on its own tells "soon" only, to the inbox only, and only with <paramref name="reminders"/> on.</summary>
+    private async Task<NewNotification?> CheckAsync(OpenConnection open, CampusVirtualWatch watch, bool reminders, CancellationToken cancellationToken)
     {
         Activity activity;
         try
@@ -217,6 +270,12 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         }
 
         var quiz = watch.Kind == CampusVirtualWatchKind.QuizOpens;
+        if (!watch.Asked && (activity.Opens is not { } at || at <= now))
+        {
+            watch.Notified(now); // open already: nothing left to tell unasked
+            return null;
+        }
+
         if (activity.Opens is not { } opens || opens <= now)
         {
             // Everything read first; the watch changes only with the notice in hand.
@@ -234,6 +293,11 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         if (SoonWanted(watch) && opens - now <= SoonBefore)
         {
             watch.Soon(now);
+            if (!watch.Asked && !reminders)
+            {
+                return null; // reminders off: nothing unasked
+            }
+
             var minutes = Math.Max(1, (int)Math.Ceiling((opens - now).TotalMinutes));
             return Notice(watch, "soon", opens, string.Create(CultureInfo.InvariantCulture, $"{activity.Name} opens in {minutes} min, at {When(opens, now)}"));
         }
@@ -248,7 +312,8 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         var title = watch.CourseName.Length > 0 ? watch.CourseName : watch.Name;
         return new NewNotification(quiz ? NotificationKind.QuizOpens : NotificationKind.SignupOpens,
             string.Create(CultureInfo.InvariantCulture, $"watch:{(quiz ? "quiz" : "signup")}:{watch.Cmid}:{what}:{opens.ToUnixTimeSeconds()}"),
-            watch.CourseId, title, body, string.Create(CultureInfo.InvariantCulture, $"{(quiz ? "quiz" : "choice")}:{watch.Cmid}"), title, body);
+            watch.CourseId, title, body, string.Create(CultureInfo.InvariantCulture, $"{(quiz ? "quiz" : "choice")}:{watch.Cmid}"), title, body,
+            InboxOnly: !watch.Asked);
     }
 
     /// <summary>Romanian time, as a student reads it: the time today, else the day and time.</summary>

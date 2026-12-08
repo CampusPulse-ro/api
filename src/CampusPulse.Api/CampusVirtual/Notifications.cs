@@ -29,9 +29,9 @@ public sealed record NotificationSettingsBody(bool Messages, bool Grades, bool A
 public sealed record CampusVirtualUnread(int Messages, int Notifications, DateTimeOffset? PolledAt);
 
 /// <summary>Something the poller found: the inbox item, and the push (whose text may say more than the item keeps: a
-/// message's text travels in the push only, never stored).</summary>
+/// message's text travels in the push only, never stored). <see cref="InboxOnly"/>: never pushed, whatever the settings.</summary>
 public sealed record NewNotification(NotificationKind Kind, string SourceKey, long? CourseId, string Title, string Body, string? Target,
-    string PushTitle, string PushBody);
+    string PushTitle, string PushBody, bool InboxOnly = false);
 
 /// <summary>
 /// Stores what the poller found in the student's inbox, once per <see cref="NewNotification.SourceKey"/>, and pushes the
@@ -63,7 +63,7 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
         var settings = await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, cancellationToken)
             ?? new NotificationSettings(userId);
         var devices = await db.PushDevices.AsNoTracking().Where(d => d.UserId == userId).ToListAsync(cancellationToken);
-        var messages = fresh.Zip(rows).Where(p => settings.Pushes(p.First.Kind))
+        var messages = fresh.Zip(rows).Where(p => !p.First.InboxOnly && settings.Pushes(p.First.Kind))
             .SelectMany(p => devices.Select(d => (d, new PushMessage(d.Token, p.First.PushTitle, p.First.PushBody)
             {
                 Data = new Dictionary<string, string>

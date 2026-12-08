@@ -320,6 +320,10 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("popups_seen_until");
 
+                    b.Property<DateTimeOffset?>("QuizzesAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("quizzes_at");
+
                     b.Property<int>("UnreadMessages")
                         .HasColumnType("integer")
                         .HasColumnName("unread_messages");
@@ -385,6 +389,10 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.Property<long>("Cmid")
                         .HasColumnType("bigint")
                         .HasColumnName("cmid");
+
+                    b.Property<bool>("Asked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("asked");
 
                     b.Property<DateTimeOffset>("CheckedAt")
                         .HasColumnType("timestamp with time zone")

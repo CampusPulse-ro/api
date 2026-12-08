@@ -16,7 +16,8 @@ public enum PollChecks
     Announcements = 4,
     Grades = 8,
     Counts = 16,
-    All = Messages | Popups | Announcements | Grades | Counts,
+    Quizzes = 32,
+    All = Messages | Popups | Announcements | Grades | Counts | Quizzes,
 }
 
 /// <summary>How often the poller looks (UX spec 09 §9.5), while the student uses the app (any CampusPulse request in the last
@@ -48,6 +49,9 @@ public sealed class CampusVirtualPollerOptions
     public int GradesIdleMinutes { get; set; } = 180;
 
     public int CountsHours { get; set; } = 6;
+
+    /// <summary>How often the student's upcoming quizzes are looked for (api#101: followed for an inbox-only "opens soon").</summary>
+    public int QuizzesHours { get; set; } = 6;
 
     /// <summary>At most this many students a tick; the rest wait for the next (the most overdue first).</summary>
     public int MaxStudentsPerTick { get; set; } = 30;
@@ -86,6 +90,11 @@ public sealed class CampusVirtualPollerOptions
             checks |= PollChecks.Counts;
         }
 
+        if (Old(state?.QuizzesAt, TimeSpan.FromHours(QuizzesHours)))
+        {
+            checks |= PollChecks.Quizzes;
+        }
+
         return checks;
     }
 }
@@ -100,7 +109,8 @@ public sealed class CampusVirtualPollerOptions
 /// polls take the rest as seen.
 /// </summary>
 public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, CampusVirtualConnections connections, MoodleClient moodle,
-    CampusVirtualCourses courses, CampusVirtualForums forums, Notifier notifier, TimeProvider time, ILogger<CampusVirtualPolling> logger)
+    CampusVirtualCourses courses, CampusVirtualForums forums, CampusVirtualWatches watches, Notifier notifier, TimeProvider time,
+    ILogger<CampusVirtualPolling> logger)
 {
     public const int Conversations = 20;
 
@@ -157,6 +167,13 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
                 state.CountsAt = time.GetUtcNow();
                 await CountsAsync(open, cancellationToken);
                 done |= PollChecks.Counts;
+            }
+
+            if (checks.HasFlag(PollChecks.Quizzes))
+            {
+                state.QuizzesAt = time.GetUtcNow();
+                await UpcomingQuizzesAsync(open, cancellationToken);
+                done |= PollChecks.Quizzes;
             }
         }
         catch (MoodleTokenRefusedException)
@@ -297,6 +314,42 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
         return [.. (enrolled.ValueKind == JsonValueKind.Array ? enrolled.EnumerateArray() : Enumerable.Empty<JsonElement>())
             .Where(c => MoodleJson.Number(c, "id") is { } id && kept.Contains(id) && (MoodleJson.Time(c, "enddate") is not { } end || end > now))
             .Select(c => (MoodleJson.Number(c, "id")!.Value, MoodleText.Formatted(MoodleJson.String(c, "fullname") ?? "")))];
+    }
+
+    /// <summary>The quizzes of the student's current courses that open within a week, followed for an inbox-only "opens
+    /// soon" (api#101; one call for every course); nothing while the student keeps reminders off.</summary>
+    private async Task UpcomingQuizzesAsync(OpenConnection open, CancellationToken cancellationToken)
+    {
+        var userId = open.Session.UserId;
+        if ((await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, cancellationToken))?.Reminders == false)
+        {
+            return;
+        }
+
+        var current = (await CurrentCoursesAsync(open, cancellationToken)).ToDictionary(c => c.Id, c => c.Name);
+        if (current.Count == 0)
+        {
+            return;
+        }
+
+        JsonElement body;
+        try
+        {
+            body = await moodle.ReadAsync(open.Session, MoodleFunctions.QuizzesByCourses, new MoodleParams().AddList("courseids", current.Keys),
+                cancellationToken);
+        }
+        catch (MoodleErrorException e)
+        {
+            LogFailed(logger, userId, "quizzes: " + e.ErrorCode); // nothing to follow this time; the other checks stand
+            return;
+        }
+
+        await watches.FollowAsync(userId, MoodleJson.Array(body, "quizzes")
+            .Where(q => MoodleJson.Number(q, "coursemodule") is not null && MoodleJson.Number(q, "course") is { } c && current.ContainsKey(c)
+                && MoodleJson.Time(q, "timeopen") is not null)
+            .Select(q => (MoodleJson.Number(q, "coursemodule")!.Value, MoodleJson.Number(q, "course")!.Value, current[MoodleJson.Number(q, "course")!.Value],
+                MoodleText.Formatted(MoodleJson.String(q, "name") ?? ""), MoodleJson.Time(q, "timeopen")!.Value, MoodleJson.Time(q, "timeclose"))),
+            cancellationToken);
     }
 
     /// <summary>Grades that appeared or changed since the last read CampusPulse kept (none the first time: that read is the

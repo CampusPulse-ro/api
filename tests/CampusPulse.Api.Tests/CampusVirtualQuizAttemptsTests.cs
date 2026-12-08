@@ -239,6 +239,17 @@ public sealed class CampusVirtualQuizQuestionTests
 
     private static ParsedQuizQuestion AllTypes(int slot) => Question($"alltypes page {slot - 1}", slot).Parsed;
 
+    /// <summary>Moodle writes <c>ERR</c> as the numbering of a calculated multichoice whose numbering style it doesn't know
+    /// (the lab's question 17 of quiz 188, recorded): no label, as with no numbering; a multichoice keeps "1.".</summary>
+    [Fact]
+    public void A_choices_numbering_moodle_couldnt_write_is_no_label()
+    {
+        var calculated = AllTypes(20).Input!;
+        Assert.Equal(CampusVirtualQuizInputKind.OneChoice, calculated.Kind);
+        Assert.Equal([("", "5,5 + 5,5"), ("", "5,5 - 5,5"), ("", "*")], calculated.Options!.Select(o => (o.Label, o.Html)));
+        Assert.Equal(["1.", "2.", "3.", "4."], AllTypes(2).Input!.Options!.Select(o => o.Label));
+    }
+
     private static IReadOnlyList<(string Name, string Value)> Fields(ParsedQuizQuestion question, CampusVirtualQuizAnswer answer)
     {
         var (fields, problem) = QuizAnswers.Fields(question, answer);

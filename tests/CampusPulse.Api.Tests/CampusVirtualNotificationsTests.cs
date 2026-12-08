@@ -24,6 +24,7 @@ public sealed class CampusVirtualPollingRulesTests
         AnnouncementsAt = Now - polledAgo,
         GradesAt = Now - polledAgo,
         CountsAt = Now - polledAgo,
+        QuizzesAt = Now - polledAgo,
     };
 
     /// <summary>One of Campus Virtual's notifications, shaped as <c>message_popup_get_popup_notifications</c> answers.</summary>
@@ -60,7 +61,7 @@ public sealed class CampusVirtualPollingRulesTests
         Assert.Equal(PollChecks.Messages, rates.Due(State(using1, TimeSpan.FromSeconds(60)), Now));
         Assert.Equal(PollChecks.Messages | PollChecks.Popups, rates.Due(State(using1, TimeSpan.FromMinutes(2)), Now));
         Assert.Equal(PollChecks.Messages | PollChecks.Popups | PollChecks.Announcements, rates.Due(State(using1, TimeSpan.FromMinutes(15)), Now));
-        Assert.Equal(PollChecks.All & ~PollChecks.Counts, rates.Due(State(using1, TimeSpan.FromHours(1)), Now));
+        Assert.Equal(PollChecks.All & ~PollChecks.Counts & ~PollChecks.Quizzes, rates.Due(State(using1, TimeSpan.FromHours(1)), Now));
 
         // Idle: messages every 10 minutes, notifications every 15, announcements hourly, grades every 3 hours, counts every 6.
         Assert.Equal(PollChecks.None, rates.Due(State(TimeSpan.FromMinutes(16), TimeSpan.FromMinutes(9)), Now));
@@ -68,7 +69,7 @@ public sealed class CampusVirtualPollingRulesTests
         Assert.Equal(PollChecks.Messages | PollChecks.Popups, rates.Due(State(null, TimeSpan.FromMinutes(59)), Now));
         Assert.Equal(PollChecks.Messages | PollChecks.Popups | PollChecks.Announcements, rates.Due(State(null, TimeSpan.FromHours(1)), Now));
         Assert.Equal(PollChecks.Messages | PollChecks.Popups | PollChecks.Announcements, rates.Due(State(null, TimeSpan.FromMinutes(179)), Now));
-        Assert.Equal(PollChecks.All & ~PollChecks.Counts, rates.Due(State(null, TimeSpan.FromHours(3)), Now));
+        Assert.Equal(PollChecks.All & ~PollChecks.Counts & ~PollChecks.Quizzes, rates.Due(State(null, TimeSpan.FromHours(3)), Now));
         Assert.Equal(PollChecks.All, rates.Due(State(null, TimeSpan.FromHours(6)), Now));
 
         // A grading notification brings the grades check forward; a hand-in through CampusPulse, the counts.

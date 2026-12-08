@@ -2,7 +2,10 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CampusPulse.Api.Timetable;
+using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Domain.Timetable;
+using CampusPulse.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -43,15 +46,17 @@ public sealed record CampusVirtualChoiceOption(long Id, string Text, long? Group
 /// </summary>
 public sealed record CampusVirtualChoice(long Cmid, long Id, long CourseId, CampusVirtualChoiceKind Kind, string Name, string IntroHtml,
     DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt, CampusVirtualChoiceState State, bool? AllowMultiple, bool? AllowUpdate, bool Answered,
-    bool CanAnswer, bool CanRemove, CampusVirtualNotEditable? Reason, IReadOnlyList<CampusVirtualChoiceOption> Options, string CvUrl);
+    bool CanAnswer, bool CanRemove, CampusVirtualNotEditable? Reason, IReadOnlyList<CampusVirtualChoiceOption> Options, string CvUrl,
+    bool Watched = false);
 
 /// <summary>The options the student picks: one, or several where the choice allows it.</summary>
 public sealed record CampusVirtualChoiceAnswer(IReadOnlyList<long> OptionIds);
 
 /// <summary>An open or upcoming sign-up (choice or group choice) in one of the student's courses; <see cref="Chosen"/>:
-/// the student's answer (option names), for open ones.</summary>
+/// the student's answer (option names), for open ones; <see cref="Watched"/>: the student asked to be told when it opens
+/// (a <c>signupOpens</c> watch, api#101).</summary>
 public sealed record CampusVirtualSignup(long Cmid, long CourseId, string CourseName, CampusVirtualChoiceKind Kind, string Name,
-    DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt, CampusVirtualChoiceState State, IReadOnlyList<string> Chosen);
+    DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt, CampusVirtualChoiceState State, IReadOnlyList<string> Chosen, bool Watched = false);
 
 /// <summary>Open sign-ups first (the soonest closing first), then upcoming ones (the soonest opening first).</summary>
 public sealed record CampusVirtualSignups(IReadOnlyList<CampusVirtualSignup> Items);
@@ -149,7 +154,7 @@ public sealed record ChoiceRef(long Cmid, long Id, long CourseId, CampusVirtualC
 /// updates allowed), and the open and upcoming sign-ups of the student's courses.
 /// </summary>
 public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options,
-    TimetableCache timetable)
+    TimetableCache timetable, CampusPulseDbContext db)
 {
     private static readonly HashSet<string> NotFoundCodes = new(StringComparer.Ordinal)
     {
@@ -199,7 +204,21 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualFiles
         }
     }
 
+    /// <summary>The choice with its options and the student's answer, and <c>watched</c> (a <c>signupOpens</c> watch).</summary>
     public async Task<CampusVirtualChoice> ChoiceAsync(OpenConnection open, ChoiceRef choice, StudentTimetableChoices? student,
+        CancellationToken cancellationToken) =>
+        await ReadChoiceAsync(open, choice, student, cancellationToken) with
+        {
+            Watched = (await WatchedAsync(open.Session.UserId, [choice.Cmid], cancellationToken)).Count > 0,
+        };
+
+    /// <summary>Of <paramref name="cmids"/>, those the student watches for their opening (asked for).</summary>
+    private async Task<HashSet<long>> WatchedAsync(Guid userId, IReadOnlyCollection<long> cmids, CancellationToken cancellationToken) =>
+        (await db.CampusVirtualWatches.AsNoTracking()
+            .Where(w => w.UserId == userId && w.Kind == CampusVirtualWatchKind.SignupOpens && w.Asked && cmids.Contains(w.Cmid)).Select(w => w.Cmid)
+            .ToListAsync(cancellationToken)).ToHashSet();
+
+    private async Task<CampusVirtualChoice> ReadChoiceAsync(OpenConnection open, ChoiceRef choice, StudentTimetableChoices? student,
         CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
@@ -530,7 +549,9 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualFiles
             }
         }
 
-        return new CampusVirtualSignups([.. items.OrderBy(i => i.State == CampusVirtualChoiceState.Open ? 0 : 1)
+        var watched = await WatchedAsync(open.Session.UserId, [.. items.Select(i => i.Cmid)], cancellationToken);
+        return new CampusVirtualSignups([.. items.Select(i => i with { Watched = watched.Contains(i.Cmid) })
+            .OrderBy(i => i.State == CampusVirtualChoiceState.Open ? 0 : 1)
             .ThenBy(i => i.State == CampusVirtualChoiceState.Open ? i.ClosesAt ?? DateTimeOffset.MaxValue : i.OpensAt ?? DateTimeOffset.MaxValue)
             .ThenBy(i => i.Name, StringComparer.Ordinal)]);
     }
