@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CampusPulse.Api.CampusVirtual;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CampusPulse.Api.Tests;
 
@@ -211,23 +213,23 @@ public sealed class CampusVirtualQuizRulesTests
 /// <summary>The quiz endpoints against the lab's recorded answers (student1, Moodle id 3).</summary>
 public sealed class CampusVirtualQuizzesApiTests(PostgresAppFactory factory) : IClassFixture<PostgresAppFactory>
 {
-    private CampusVirtualApp Lab()
+    private CampusVirtualApp Lab(IReadOnlyDictionary<string, string>? settings = null)
     {
-        var app = new CampusVirtualApp(factory, baseUrl: LabFixtures.Site);
+        var app = new CampusVirtualApp(factory, settings: settings, baseUrl: LabFixtures.Site);
         LabFixtures.Use(app.Moodle);
         LabQuizzes.Use(app.Moodle);
         return app;
     }
 
     [PostgresFact]
-    public async Task A_secure_window_quiz_opens_on_campus_virtual_with_its_rules_in_the_app()
+    public async Task A_secure_window_quiz_is_taken_in_the_app_with_the_window_for_the_client_to_enforce()
     {
         using var app = Lab();
         var student = await app.ConnectedStudent(moodleUserId: 3);
 
         var quiz = await app.Read<CampusVirtualQuiz>(await app.Get(student, "/me/campus-virtual/quizzes/173"));
-        Assert.Equal((CampusVirtualQuizAttemptMode.CampusVirtual, (CampusVirtualQuizAttemptReason?)CampusVirtualQuizAttemptReason.SecureWindow),
-            (quiz.AttemptMode, quiz.Reason));
+        Assert.Equal((CampusVirtualQuizAttemptMode.InApp, (CampusVirtualQuizAttemptReason?)null, true), (quiz.AttemptMode, quiz.Reason, quiz.Rules.SecureWindow));
+        Assert.Equal(new CampusVirtualQuizRestrictions(SecureWindow: true, OpenBook: false), quiz.Restrictions);
         Assert.Equal((CampusVirtualQuizState.Open, true, 600, 4L), (quiz.State, quiz.CanStart, quiz.Rules.TimeLimitSeconds, quiz.CourseId));
         Assert.Equal(["Limită de timp: 10 min"], quiz.AccessRules);
         Assert.Equal(LabFixtures.Site + "/mod/quiz/view.php?id=173", quiz.CvUrl);
@@ -236,6 +238,25 @@ public sealed class CampusVirtualQuizzesApiTests(PostgresAppFactory factory) : I
         Assert.DoesNotContain(app.Moodle.Functions, f => f.Contains("_view_", StringComparison.Ordinal));
         Assert.All(app.Moodle.CallsOf("mod_quiz_get_user_attempts").Concat(app.Moodle.CallsOf("mod_quiz_get_user_best_grade")),
             c => Assert.Equal("3", c.Fields["userid"]));
+    }
+
+    [PostgresFact]
+    public async Task The_server_can_keep_secure_window_quizzes_on_campus_virtual_or_make_them_open_book()
+    {
+        using (var kept = Lab(new Dictionary<string, string> { ["CampusVirtual:SecureWindowQuizzes"] = "CampusVirtual" }))
+        {
+            var student = await kept.ConnectedStudent(moodleUserId: 3);
+            var quiz = await kept.Read<CampusVirtualQuiz>(await kept.Get(student, "/me/campus-virtual/quizzes/173"));
+            Assert.Equal((CampusVirtualQuizAttemptMode.CampusVirtual, (CampusVirtualQuizAttemptReason?)CampusVirtualQuizAttemptReason.SecureWindow),
+                (quiz.AttemptMode, quiz.Reason));
+            Assert.Equal(new CampusVirtualQuizRestrictions(false, false), quiz.Restrictions);
+        }
+
+        using var openBook = Lab(new Dictionary<string, string> { ["CampusVirtual:QuizOpenBook"] = "true" });
+        var other = await openBook.ConnectedStudent(moodleUserId: 3);
+        var open = await openBook.Read<CampusVirtualQuiz>(await openBook.Get(other, "/me/campus-virtual/quizzes/173"));
+        Assert.Equal((CampusVirtualQuizAttemptMode.InApp, new CampusVirtualQuizRestrictions(SecureWindow: false, OpenBook: true)),
+            (open.AttemptMode, open.Restrictions));
     }
 
     [PostgresFact]
@@ -305,5 +326,35 @@ public sealed class CampusVirtualQuizzesApiTests(PostgresAppFactory factory) : I
         app.Moodle.FileBytes[pdf] = ("%PDF-1.4 x"u8.ToArray(), "application/pdf");
         var file = await app.Get(student, $"/me/campus-virtual/files/{files[1].FileId}");
         Assert.Equal(HttpStatusCode.OK, file.StatusCode); // Moodle's bare /pluginfile.php/ link, fetched through the web service one
+    }
+}
+
+/// <summary>The quiz policy's settings (<c>CampusVirtual__SecureWindowQuizzes</c>, <c>__QuizOpenBook</c>): a value it doesn't
+/// know stops the API at startup rather than fall back silently.</summary>
+public sealed class CampusVirtualQuizPolicyTests
+{
+    private sealed class Factory(string secureWindowQuizzes) : Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Testing");
+            builder.UseSetting("ConnectionStrings:Postgres", "Host=127.0.0.1;Port=1;Database=unused;Username=unused;Password=unused;Timeout=2");
+            builder.UseSetting("Reminders:Enabled", "false");
+            builder.UseSetting("CampusVirtual:SecureWindowQuizzes", secureWindowQuizzes);
+        }
+    }
+
+    [Fact]
+    public void An_unknown_value_stops_the_api_and_a_known_one_starts_it()
+    {
+        using (var wrong = new Factory("Elsewhere"))
+        {
+            Assert.ThrowsAny<Exception>(() => wrong.CreateClient());
+        }
+
+        using var right = new Factory("CampusVirtual");
+        right.CreateClient();
+        var policy = right.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<CampusVirtualQuizPolicy>>().Value;
+        Assert.Equal((CampusVirtualSecureWindowQuizzes.CampusVirtual, false), (policy.SecureWindowQuizzes, policy.QuizOpenBook));
     }
 }

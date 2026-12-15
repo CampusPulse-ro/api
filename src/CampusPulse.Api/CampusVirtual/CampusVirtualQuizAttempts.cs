@@ -6,7 +6,8 @@ namespace CampusPulse.Api.CampusVirtual;
 
 /// <summary>
 /// The in-app quiz attempt (CampusPulse-ro/api#86, UX spec 06 §6.4), for quizzes whose attempt isn't taken on Campus Virtual
-/// (<see cref="QuizRules.AttemptMode"/>: no secure window, no Safe Exam Browser, every question type drawn). Every write is
+/// (<see cref="QuizRules.AttemptMode"/>: no Safe Exam Browser, every question type drawn; a secure window as the
+/// <see cref="CampusVirtualQuizPolicy"/> says, the client enforcing its rules). Every write is
 /// checked against a fresh read of the questions it touches (the attempt in progress, the page the student may see, each
 /// answer one its question takes, the sequence check the answer was given on), sent only then, and the questions are read
 /// again from Campus Virtual and returned. A refusal from that read sends nothing (<see cref="CampusVirtualProblemException"/>).
@@ -17,7 +18,8 @@ namespace CampusPulse.Api.CampusVirtual;
 /// passed.</para>
 /// </summary>
 public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, CampusVirtualQuizzes quizzes, CampusVirtualFiles files,
-    CampusVirtualQuizPasswords passwords, IMemoryCache cache, TimeProvider time, ILogger<CampusVirtualQuizAttempts> logger)
+    CampusVirtualQuizPasswords passwords, IMemoryCache cache, TimeProvider time, ILogger<CampusVirtualQuizAttempts> logger,
+    Microsoft.Extensions.Options.IOptions<CampusVirtualQuizPolicy> policy)
 {
     /// <summary>The most answers one write takes.</summary>
     public const int MaxAnswers = 200;
@@ -76,7 +78,7 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
         var access = await moodle.ReadAsync(session, MoodleFunctions.QuizAccessInformation, Quiz(quiz), cancellationToken);
         var active = MoodleJson.Array(access, "activerulenames").Select(r => r.GetString()).OfType<string>().ToList();
         var rules = QuizRules.Rules(quiz.Settings, active);
-        var (reason, unsupported) = QuizRules.AttemptMode(rules, active, await quizzes.QuestionTypesAsync(open, quiz, cancellationToken));
+        var (reason, unsupported) = QuizRules.AttemptMode(rules, active, await quizzes.QuestionTypesAsync(open, quiz, cancellationToken), policy.Value);
         if (reason is { } why)
         {
             throw new CampusVirtualProblemException(CampusVirtualProblems.QuizNotInApp(why, unsupported));

@@ -18,10 +18,11 @@ public enum CampusVirtualQuizAttemptMode
     CampusVirtual,
 }
 
-/// <summary>Why an attempt opens on Campus Virtual: the teacher's secure window or Safe Exam Browser, a question type the
-/// app can't show (<see cref="UnsupportedTypes"/>), or a setting the app doesn't handle yet (<see cref="NotInAppYet"/>: an
-/// access rule such as an IP address restriction, which Moodle would check against the API's address rather than the
-/// student's, or certainty-based marking).</summary>
+/// <summary>Why an attempt opens on Campus Virtual: the teacher's secure window (only when
+/// <see cref="CampusVirtualQuizPolicy.SecureWindowQuizzes"/> keeps those there) or Safe Exam Browser, a question type the app
+/// can't show (<see cref="UnsupportedTypes"/>), or a setting the app doesn't handle yet (<see cref="NotInAppYet"/>: an access
+/// rule such as an IP address restriction, which Moodle would check against the API's address rather than the student's, or
+/// certainty-based marking).</summary>
 public enum CampusVirtualQuizAttemptReason
 {
     SecureWindow,
@@ -29,6 +30,40 @@ public enum CampusVirtualQuizAttemptReason
     UnsupportedTypes,
     NotInAppYet,
 }
+
+/// <summary>Where a quiz with the teacher's secure window is taken (<see cref="CampusVirtualQuizPolicy"/>).</summary>
+public enum CampusVirtualSecureWindowQuizzes
+{
+    /// <summary>In the app, the client enforcing the secure window's rules itself (<see cref="CampusVirtualQuizRestrictions"/>).</summary>
+    InApp,
+
+    /// <summary>On Campus Virtual (reason <c>secureWindow</c>).</summary>
+    CampusVirtual,
+}
+
+/// <summary>
+/// How the API treats the quizzes UPT's teachers protect (Sebastian's decision, 2026-12-15): every UPT quiz has Moodle's
+/// secure window, so by default its attempt is taken in the app and the client enforces the window's rules itself
+/// (<see cref="CampusVirtualQuizRestrictions"/>); <see cref="QuizOpenBook"/> turns those client restrictions off. Bound from the
+/// <c>CampusVirtual</c> section (<c>CampusVirtual__SecureWindowQuizzes</c>, <c>CampusVirtual__QuizOpenBook</c>); the place for
+/// them if an admin section is ever added. Safe Exam Browser and question types the app doesn't draw stay on Campus Virtual
+/// whatever this says.
+/// </summary>
+public sealed class CampusVirtualQuizPolicy
+{
+    public CampusVirtualSecureWindowQuizzes SecureWindowQuizzes { get; set; } = CampusVirtualSecureWindowQuizzes.InApp;
+
+    /// <summary>"Open book": the client applies no secure-window restriction in an in-app attempt.</summary>
+    public bool QuizOpenBook { get; set; }
+}
+
+/// <summary>
+/// What the client enforces during an in-app attempt of this quiz. <see cref="SecureWindow"/>: Moodle's secure-window rules
+/// (<c>mod/quiz/module.js</c>, <c>M.mod_quiz.secure_window</c>): no context menu, no text selection or dragging, no cut, copy
+/// or paste (the keys included: Ctrl/⌘+C, V, X), and the page hidden when printed; Moodle never stopped switching windows.
+/// Set for a secure-window quiz taken in the app unless <see cref="OpenBook"/>: the API's open-book mode, which lifts them.
+/// </summary>
+public sealed record CampusVirtualQuizRestrictions(bool SecureWindow, bool OpenBook);
 
 /// <summary>How an attempt left open when time runs out ends: submitted, a grace period to submit, or not counted.</summary>
 public enum CampusVirtualQuizOverdue
@@ -65,14 +100,15 @@ public sealed record CampusVirtualQuizAttempt(long Id, int Number, CampusVirtual
 /// <see cref="Reason"/> and the <see cref="UnsupportedTypes"/>), whether the student may start one now (else Moodle's own
 /// <see cref="PreventReasons"/>, in the student's language), the attempts, the best grade and the teacher's feedback for it.
 /// <see cref="AccessRules"/>: Moodle's own sentences for the rules ("Time limit: 10 min"). <see cref="CvUrl"/>: the quiz's
-/// page on Campus Virtual (where a secure-window attempt is taken). <see cref="Watched"/>: the student asked to be told when
-/// it opens (a <c>quizOpens</c> watch, api#101).
+/// page on Campus Virtual (where an attempt not taken in the app is). <see cref="Restrictions"/>: what the client enforces
+/// during an in-app attempt (the secure window's rules). <see cref="Watched"/>: the student asked to be told when it opens (a
+/// <c>quizOpens</c> watch, api#101).
 /// </summary>
 public sealed record CampusVirtualQuiz(long Cmid, long Id, long CourseId, string Name, string IntroHtml, DateTimeOffset? OpensAt,
     DateTimeOffset? ClosesAt, CampusVirtualQuizState State, double? MaxGrade, CampusVirtualQuizRules Rules, CampusVirtualQuizAttemptMode AttemptMode,
     CampusVirtualQuizAttemptReason? Reason, IReadOnlyList<string> UnsupportedTypes, bool CanStart, IReadOnlyList<string> PreventReasons,
     IReadOnlyList<string> AccessRules, IReadOnlyList<CampusVirtualQuizAttempt> Attempts, double? BestGrade, string? OverallFeedbackHtml, string CvUrl,
-    bool Watched = false);
+    CampusVirtualQuizRestrictions Restrictions, bool Watched = false);
 
 /// <summary>A question's state after the attempt, from Moodle's own (<c>gradedright</c>, <c>needsgrading</c>…);
 /// <see cref="Info"/> for a description, which has none.</summary>
@@ -139,13 +175,18 @@ public static class QuizRules
     };
 
     /// <summary>The access rules the in-app attempt handles: dates, attempts, a delay between them, a time limit, a password
-    /// (kept for the attempt), the mobile app's offline-attempts rule. The secure window and Safe Exam Browser send the
-    /// attempt to Campus Virtual; any other (an IP address restriction, a plugin's rule) too.</summary>
+    /// (kept for the attempt), the mobile app's offline-attempts rule; the secure window too when the policy takes such quizzes
+    /// in the app (<see cref="SecureWindowRule"/>). Safe Exam Browser sends the attempt to Campus Virtual; any other rule (an IP
+    /// address restriction, a plugin's) too.</summary>
     public static readonly IReadOnlySet<string> InAppRules = new HashSet<string>(StringComparer.Ordinal)
     {
         "quizaccess_openclosedate", "quizaccess_numattempts", "quizaccess_delaybetweenattempts", "quizaccess_timelimit", "quizaccess_password",
         "quizaccess_offlineattempts",
     };
+
+    /// <summary>Moodle's secure-window access rule (it adds the browser's restrictions on the website; it never refuses an
+    /// attempt, so the web service starts one).</summary>
+    public const string SecureWindowRule = "quizaccess_securewindow";
 
     /// <summary>The question behaviours the in-app attempt handles (certainty-based marking adds a control it doesn't draw).</summary>
     public static readonly IReadOnlySet<string> InAppBehaviours = new HashSet<string>(StringComparer.Ordinal)
@@ -154,19 +195,29 @@ public static class QuizRules
     };
 
     /// <summary>Where the quiz's attempt is taken: in the app (a null reason), or on Campus Virtual and why, with the question
-    /// types the app doesn't draw (Sebastian's decision, 2026-12-07: the teacher's secure window keeps it there).</summary>
+    /// types the app doesn't draw. A secure-window quiz is taken in the app unless <paramref name="policy"/> keeps those on
+    /// Campus Virtual (Sebastian's decision, 2026-12-15, reversing the 2026-12-07 one); Safe Exam Browser never is.</summary>
     public static (CampusVirtualQuizAttemptReason? Reason, IReadOnlyList<string> UnsupportedTypes) AttemptMode(CampusVirtualQuizRules rules,
-        IReadOnlyCollection<string> activeRules, IEnumerable<string> questionTypes)
+        IReadOnlyCollection<string> activeRules, IEnumerable<string> questionTypes, CampusVirtualQuizPolicy policy)
     {
+        var secureInApp = policy.SecureWindowQuizzes == CampusVirtualSecureWindowQuizzes.InApp;
         var unsupported = questionTypes.Where(t => !InAppTypes.Contains(t)).Distinct().Order(StringComparer.Ordinal).ToList();
-        CampusVirtualQuizAttemptReason? reason = rules.SecureWindow ? CampusVirtualQuizAttemptReason.SecureWindow
-            : rules.SafeExamBrowser ? CampusVirtualQuizAttemptReason.SafeExamBrowser
+        CampusVirtualQuizAttemptReason? reason = rules.SafeExamBrowser ? CampusVirtualQuizAttemptReason.SafeExamBrowser
+            : rules.SecureWindow && !secureInApp ? CampusVirtualQuizAttemptReason.SecureWindow
             : unsupported.Count > 0 ? CampusVirtualQuizAttemptReason.UnsupportedTypes
-            : activeRules.Any(r => !InAppRules.Contains(r)) || (rules.Behaviour is { } b && !InAppBehaviours.Contains(b))
+            : activeRules.Any(r => !InAppRules.Contains(r) && !(secureInApp && r == SecureWindowRule))
+                || (rules.Behaviour is { } b && !InAppBehaviours.Contains(b))
                 ? CampusVirtualQuizAttemptReason.NotInAppYet
                 : null;
         return (reason, unsupported);
     }
+
+    /// <summary>What the client enforces in this quiz's in-app attempt: the secure window's rules for a secure-window quiz
+    /// taken in the app, unless the policy is "open book" (which <see cref="CampusVirtualQuizRestrictions.OpenBook"/> always
+    /// reports).</summary>
+    public static CampusVirtualQuizRestrictions RestrictionsOf(CampusVirtualQuizRules rules, CampusVirtualQuizAttemptReason? reason,
+        CampusVirtualQuizPolicy policy) =>
+        new(rules.SecureWindow && reason is null && !policy.QuizOpenBook, policy.QuizOpenBook);
 
     /// <summary>When Moodle ends an attempt started at <paramref name="started"/>: its time limit or the quiz's close, the
     /// earlier (null: neither).</summary>
