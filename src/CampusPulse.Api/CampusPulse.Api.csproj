@@ -66,6 +66,10 @@
          patched 2.x release. Do NOT jump to 3.x: it makes IOpenApiMediaType.Example read-only
          and the ASP.NET Core 10 XML-comment source generator fails to compile. -->
     <PackageReference Include="Microsoft.OpenApi" Version="2.13.1" />
+    <!-- Pinned (#120): Microsoft.AspNetCore.Authentication.JwtBearer pulls in Microsoft.IdentityModel.Tokens, which pulls in
+         Microsoft.Bcl.Cryptography 10.0.2, which carries GHSA-jhxf-6qff-p2jg (high: .NET denial of service; fixed in 10.0.16).
+         No IdentityModel release asks for a fixed one yet (8.25.0 still takes [10.0.2, )): drop this pin once one does. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!-- Metrics (MetricsSetup): the OpenTelemetry SDK, and its Prometheus exporter for ASP.NET Core. The exporter is
          the only Prometheus one OpenTelemetry ships and is still marked beta (the Prometheus spec it follows isn't
          final); it is the one Microsoft's ASP.NET Core metrics docs use. Pinned to the release of the SDK. -->
