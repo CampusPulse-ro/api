@@ -543,11 +543,36 @@ public sealed class CampusVirtualQuizQuestionTests
     public void Where_the_attempt_is_taken()
     {
         var rules = QuizRules.Rules(LabQuizzes.Settings(3), []);
-        Assert.Equal(((CampusVirtualQuizAttemptReason?)null, 0), QuizRules.AttemptMode(rules, ["quizaccess_openclosedate"], ["multichoice"]) is var m ? (m.Reason, m.UnsupportedTypes.Count) : default);
-        Assert.Equal(CampusVirtualQuizAttemptReason.NotInAppYet, QuizRules.AttemptMode(rules, ["quizaccess_ipaddress"], ["multichoice"]).Reason);
-        Assert.Equal(CampusVirtualQuizAttemptReason.NotInAppYet, QuizRules.AttemptMode(rules with { Behaviour = "deferredcbm" }, [], ["multichoice"]).Reason);
-        Assert.Equal(CampusVirtualQuizAttemptReason.UnsupportedTypes, QuizRules.AttemptMode(rules, [], ["ddmarker", "multichoice"]).Reason);
-        Assert.Equal(CampusVirtualQuizAttemptReason.SecureWindow, QuizRules.AttemptMode(rules with { SecureWindow = true }, [], ["ddmarker"]).Reason);
+        var policy = new CampusVirtualQuizPolicy(); // the default: secure-window quizzes in the app
+        Assert.Equal(((CampusVirtualQuizAttemptReason?)null, 0), QuizRules.AttemptMode(rules, ["quizaccess_openclosedate"], ["multichoice"], policy) is var m ? (m.Reason, m.UnsupportedTypes.Count) : default);
+        Assert.Equal(CampusVirtualQuizAttemptReason.NotInAppYet, QuizRules.AttemptMode(rules, ["quizaccess_ipaddress"], ["multichoice"], policy).Reason);
+        Assert.Equal(CampusVirtualQuizAttemptReason.NotInAppYet, QuizRules.AttemptMode(rules with { Behaviour = "deferredcbm" }, [], ["multichoice"], policy).Reason);
+        Assert.Equal(CampusVirtualQuizAttemptReason.UnsupportedTypes, QuizRules.AttemptMode(rules, [], ["ddmarker", "multichoice"], policy).Reason);
+
+        // The secure window: in the app by default (its access rule handled), on Campus Virtual where the server keeps it there.
+        var secure = rules with { SecureWindow = true };
+        string[] secureRules = ["quizaccess_openclosedate", QuizRules.SecureWindowRule, "quizaccess_timelimit"];
+        Assert.Null(QuizRules.AttemptMode(secure, secureRules, ["multichoice", "truefalse"], policy).Reason);
+        Assert.Equal(CampusVirtualQuizAttemptReason.UnsupportedTypes, QuizRules.AttemptMode(secure, secureRules, ["ddmarker"], policy).Reason);
+        var onCampusVirtual = new CampusVirtualQuizPolicy { SecureWindowQuizzes = CampusVirtualSecureWindowQuizzes.CampusVirtual };
+        Assert.Equal(CampusVirtualQuizAttemptReason.SecureWindow, QuizRules.AttemptMode(secure, secureRules, ["multichoice"], onCampusVirtual).Reason);
+        Assert.Equal(CampusVirtualQuizAttemptReason.NotInAppYet, QuizRules.AttemptMode(rules, [QuizRules.SecureWindowRule], ["multichoice"], onCampusVirtual).Reason);
+        // Safe Exam Browser never runs in the app, whatever the policy.
+        Assert.Equal(CampusVirtualQuizAttemptReason.SafeExamBrowser, QuizRules.AttemptMode(secure with { SafeExamBrowser = true }, secureRules, ["multichoice"], policy).Reason);
+    }
+
+    [Fact]
+    public void The_client_enforces_the_secure_window_in_the_app_unless_the_quiz_is_open_book()
+    {
+        var rules = QuizRules.Rules(LabQuizzes.Settings(3), []);
+        var secure = rules with { SecureWindow = true };
+        var openBook = new CampusVirtualQuizPolicy { QuizOpenBook = true };
+        Assert.Equal(new CampusVirtualQuizRestrictions(true, false), QuizRules.RestrictionsOf(secure, null, new CampusVirtualQuizPolicy()));
+        Assert.Equal(new CampusVirtualQuizRestrictions(false, true), QuizRules.RestrictionsOf(secure, null, openBook));
+        Assert.Equal(new CampusVirtualQuizRestrictions(false, false), QuizRules.RestrictionsOf(rules, null, new CampusVirtualQuizPolicy()));
+        // Taken on Campus Virtual: nothing for the client to enforce.
+        Assert.Equal(new CampusVirtualQuizRestrictions(false, false), QuizRules.RestrictionsOf(secure, CampusVirtualQuizAttemptReason.SecureWindow,
+            new CampusVirtualQuizPolicy { SecureWindowQuizzes = CampusVirtualSecureWindowQuizzes.CampusVirtual }));
     }
 }
 
@@ -631,9 +656,9 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
 {
     private const string Base = "/me/campus-virtual/quizzes";
 
-    private (CampusVirtualApp App, LabAttempts Lab) Lab(DateTimeOffset? clock = null)
+    private (CampusVirtualApp App, LabAttempts Lab) Lab(DateTimeOffset? clock = null, IReadOnlyDictionary<string, string>? settings = null)
     {
-        var app = new CampusVirtualApp(factory, baseUrl: LabFixtures.Site, clockStart: clock);
+        var app = new CampusVirtualApp(factory, settings: settings, baseUrl: LabFixtures.Site, clockStart: clock);
         return (app, new LabAttempts(app.Moodle));
     }
 
@@ -987,15 +1012,24 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
     }
 
     [PostgresFact]
-    public async Task A_secure_window_quiz_never_starts_here()
+    public async Task A_secure_window_quiz_starts_here_by_default_and_never_where_the_server_keeps_it_on_campus_virtual()
     {
         var (app, _) = Lab();
-        using var __ = app;
-        var student = await app.ConnectedStudent(moodleUserId: 3);
-        var refused = await Send(app, student, HttpMethod.Post, $"{Base}/173/attempts", Confirmed);
+        using (app)
+        {
+            var student = await app.ConnectedStudent(moodleUserId: 3);
+            app.Moodle.Answers["mod_quiz_start_attempt"] = _ => LabForums.Error("attemptstillinprogress"); // no start recorded for it
+            await Send(app, student, HttpMethod.Post, $"{Base}/173/attempts", Confirmed);
+            Assert.Equal("14", Assert.Single(app.Moodle.CallsOf("mod_quiz_start_attempt")).Fields["quizid"]); // it went to Moodle
+        }
+
+        var (kept, _) = Lab(settings: new Dictionary<string, string> { ["CampusVirtual:SecureWindowQuizzes"] = "CampusVirtual" });
+        using var __ = kept;
+        var other = await kept.ConnectedStudent(moodleUserId: 3);
+        var refused = await Send(kept, other, HttpMethod.Post, $"{Base}/173/attempts", Confirmed);
         var (status, type, body) = await CampusVirtualApp.ProblemOf(refused);
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-quiz-not-in-app", "secureWindow"), (status, type, body.GetProperty("attemptReason").GetString()));
-        Assert.Empty(app.Moodle.CallsOf("mod_quiz_start_attempt"));
+        Assert.Empty(kept.Moodle.CallsOf("mod_quiz_start_attempt"));
     }
 
     [PostgresFact]

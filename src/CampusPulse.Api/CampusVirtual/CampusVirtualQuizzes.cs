@@ -17,7 +17,7 @@ public sealed record QuizRef(long Cmid, long Id, long CourseId, JsonElement Sett
 /// secure window and Safe Exam Browser keep it on Campus Virtual (Sebastian's decision, 2026-12-07).
 /// </summary>
 public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options,
-    CampusPulseDbContext db)
+    CampusPulseDbContext db, IOptions<CampusVirtualQuizPolicy> policy)
 {
     private static readonly HashSet<string> NotFoundCodes = new(StringComparer.Ordinal)
     {
@@ -78,7 +78,7 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
             .Select(r => MoodleText.Plain(r.GetString() ?? "")).Where(r => r.Length > 0).Distinct().ToList();
         var canStart = MoodleJson.Bool(access, "canattempt") == true && prevent.Count == 0;
 
-        var (reason, unsupported) = QuizRules.AttemptMode(rules, active, await QuestionTypesAsync(open, quiz, cancellationToken));
+        var (reason, unsupported) = QuizRules.AttemptMode(rules, active, await QuestionTypesAsync(open, quiz, cancellationToken), policy.Value);
 
         var maxGrade = MoodleJson.Real(settings, "grade");
         var sumGrades = MoodleJson.Real(settings, "sumgrades");
@@ -116,7 +116,8 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
         return new CampusVirtualQuiz(quiz.Cmid, quiz.Id, quiz.CourseId, MoodleText.Formatted(MoodleJson.String(settings, "name") ?? ""), intro, opens, closes,
             state, maxGrade, rules, reason is null ? CampusVirtualQuizAttemptMode.InApp : CampusVirtualQuizAttemptMode.CampusVirtual, reason, unsupported,
             canStart, prevent, [.. MoodleJson.Array(access, "accessrules").Select(r => MoodleText.Plain(r.GetString() ?? "")).Where(r => r.Length > 0)],
-            attempts, bestGrade, string.IsNullOrEmpty(feedback) ? null : feedback, $"{Site}/mod/quiz/view.php?id={quiz.Cmid}", watched);
+            attempts, bestGrade, string.IsNullOrEmpty(feedback) ? null : feedback, $"{Site}/mod/quiz/view.php?id={quiz.Cmid}",
+            QuizRules.RestrictionsOf(rules, reason, policy.Value), watched);
     }
 
     private static double? Scaled(double? sum, double? quizSum, double? maxGrade) =>

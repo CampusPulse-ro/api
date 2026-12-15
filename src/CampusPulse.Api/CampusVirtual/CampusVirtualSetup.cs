@@ -116,6 +116,10 @@ public static partial class CampusVirtualSetup
         builder.Services.AddScoped<CampusVirtualDatabases>();
         builder.Services.AddScoped<CampusVirtualQuizPasswords>();
         builder.Services.AddScoped<CampusVirtualQuizAttempts>();
+        // Secure-window quizzes in the app by default, "open book" off (CampusVirtual__SecureWindowQuizzes, __QuizOpenBook).
+        builder.Services.AddOptions<CampusVirtualQuizPolicy>().Bind(builder.Configuration.GetSection(CampusVirtualOptions.Section))
+            .Validate(o => Enum.IsDefined(o.SecureWindowQuizzes), "CampusVirtual:SecureWindowQuizzes must be InApp or CampusVirtual.")
+            .ValidateOnStart();
         builder.Services.AddScoped<CampusVirtualWatches>();
         builder.Services.AddMemoryCache();
         // The office-file converter (DocumentConverterOptions): off unless its endpoint and cache are set.
