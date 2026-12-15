@@ -77,7 +77,13 @@ public sealed class DocumentConversions(CampusPulseDbContext db, CampusVirtualFi
             return Problem(ConversionProblems.Unavailable("off"));
         }
 
+        // The job is read before the preview: the worker keeps a preview's outcome before it removes the job, so a job gone by
+        // now has left its outcome for the reads below. Read the other way round, a conversion ending between the two reads
+        // looked like a file never asked for (a 404 to the student polling it, or a second job queued for it).
         var key = SourceKey(file);
+        var now = time.GetUtcNow();
+        var job = await db.DocumentConversions.AsNoTracking().Where(c => c.SourceKey == key && c.Kind == ConversionKind.Preview)
+            .OrderByDescending(c => c.RequestedAt).FirstOrDefaultAsync(cancellationToken);
         var content = await db.CampusVirtualFileContents.AsNoTracking().FirstOrDefaultAsync(c => c.SourceKey == key, cancellationToken);
         if (content is not null && await db.DocumentPreviews.AsNoTracking().FirstOrDefaultAsync(p => p.Sha256 == content.Sha256, cancellationToken)
             is { } preview)
@@ -104,9 +110,6 @@ public sealed class DocumentConversions(CampusPulseDbContext db, CampusVirtualFi
             }
         }
 
-        var now = time.GetUtcNow();
-        var job = await db.DocumentConversions.AsNoTracking().Where(c => c.SourceKey == key && c.Kind == ConversionKind.Preview)
-            .OrderByDescending(c => c.RequestedAt).FirstOrDefaultAsync(cancellationToken);
         if (job is { State: ConversionState.Queued or ConversionState.Converting })
         {
             return await PendingAsync(job, null, cancellationToken);
