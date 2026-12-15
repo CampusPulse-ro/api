@@ -309,11 +309,11 @@ public static partial class CampusVirtualEndpoints
 
     /// <summary>The student's Campus Virtual deadlines (calendar action events) due from <paramref name="from"/> (default:
     /// now) to <paramref name="to"/> (default: two weeks later; at most a year), soonest first, at most
-    /// <see cref="MaxEvents"/>.</summary>
+    /// <see cref="MaxEvents"/>; an assignment's with the student's remembered extension (no call of its own).</summary>
     internal static Task<Results<Ok<IReadOnlyList<CampusVirtualDeadline>>, ProblemHttpResult>> Deadlines(DateTimeOffset? from,
         DateTimeOffset? to, ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration,
-        CampusVirtualConnections connections, MoodleClient moodle, TimeProvider time, ILoggerFactory loggers,
-        CancellationToken cancellationToken)
+        CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualAssignmentExtensions extensions, TimeProvider time,
+        ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var start = from ?? time.GetUtcNow();
         var end = to ?? start + DefaultDeadlineSpan;
@@ -328,7 +328,7 @@ public static partial class CampusVirtualEndpoints
             var events = await moodle.ReadAsync(open.Session, MoodleFunctions.ActionEvents, new MoodleParams()
                 .Add("timesortfrom", start.ToUnixTimeSeconds()).Add("timesortto", end.ToUnixTimeSeconds()).Add("limitnum", MaxEvents),
                 cancellationToken);
-            return TypedResults.Ok(Activities.ParseDeadlines(events));
+            return TypedResults.Ok(await extensions.WithExtensionsAsync(open.Session.UserId, Activities.ParseDeadlines(events), cancellationToken));
         }, cancellationToken);
     }
 
@@ -368,15 +368,17 @@ public static partial class CampusVirtualEndpoints
     /// a submission must follow.</summary>
     internal static Task<Results<Ok<IReadOnlyList<CampusVirtualAssignment>>, ProblemHttpResult>> AssignmentList(long? courseId,
         ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections,
-        MoodleClient moodle, ILoggerFactory loggers, CancellationToken cancellationToken) =>
+        MoodleClient moodle, CampusVirtualAssignmentExtensions extensions, ILoggerFactory loggers, CancellationToken cancellationToken) =>
         UseAsync<IReadOnlyList<CampusVirtualAssignment>>(principal, db, configuration, connections, loggers, async open =>
-            TypedResults.Ok(await ReadAssignmentsAsync(moodle, open, courseId, cancellationToken)), cancellationToken);
+            TypedResults.Ok(await extensions.WithExtensionsAsync(open.Session.UserId, await ReadAssignmentsAsync(moodle, open, courseId,
+                cancellationToken), cancellationToken)), cancellationToken);
 
     /// <summary>An assignment of a course, the student's submission, what they may do now, and the teacher's grade and
     /// feedback (<see cref="ReadDetailAsync"/>). 404 when the course has no such assignment for the student.</summary>
     internal static Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> Assignment(long courseId, long assignmentId,
         ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections,
-        MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken) =>
+        MoodleClient moodle, CampusVirtualFiles files, CampusVirtualAssignmentExtensions extensions, TimeProvider time, ILoggerFactory loggers,
+        CancellationToken cancellationToken) =>
         UseAsync<CampusVirtualAssignmentDetail>(principal, db, configuration, connections, loggers, async open =>
         {
             var rules = await FindAssignmentAsync(moodle, open, courseId, assignmentId, cancellationToken);
@@ -385,7 +387,7 @@ public static partial class CampusVirtualEndpoints
                 return NoAssignment();
             }
 
-            return TypedResults.Ok(await ReadDetailAsync(moodle, open, rules, files, time.GetUtcNow(), cancellationToken));
+            return TypedResults.Ok(await ReadDetailAsync(moodle, open, rules, files, extensions, time.GetUtcNow(), cancellationToken));
         }, cancellationToken);
 
     /// <summary>Submits the saved draft for grading; after it the student can't change it (clients confirm twice). Sent
@@ -394,8 +396,8 @@ public static partial class CampusVirtualEndpoints
     /// <c>statement</c>). Answers the assignment read again.</summary>
     internal static Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SubmitForGrading(long courseId, long assignmentId,
         SubmitForGradingRequest request, ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration,
-        CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, ILoggerFactory loggers,
-        CancellationToken cancellationToken) =>
+        CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualFiles files, CampusVirtualAssignmentExtensions extensions,
+        TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken) =>
         UseAsync<CampusVirtualAssignmentDetail>(principal, db, configuration, connections, loggers, async open =>
         {
             var rules = await FindAssignmentAsync(moodle, open, courseId, assignmentId, cancellationToken);
@@ -418,7 +420,7 @@ public static partial class CampusVirtualEndpoints
 
             await moodle.WriteAsync(open.Session, MoodleFunctions.SubmitForGrading,
                 Assignments.SubmitForGradingParams(rules, request.AcceptStatement), cancellationToken);
-            return TypedResults.Ok(await ReadDetailAsync(moodle, open, rules, files, time.GetUtcNow(), cancellationToken));
+            return TypedResults.Ok(await ReadDetailAsync(moodle, open, rules, files, extensions, time.GetUtcNow(), cancellationToken));
         }, cancellationToken);
 
     /// <summary>
@@ -513,11 +515,13 @@ public static partial class CampusVirtualEndpoints
             new MoodleParams().Add("assignid", assignmentId), cancellationToken));
 
     /// <summary>The submission with its files registered for the student (<see cref="CampusVirtualSubmittedFile.FileId"/>):
-    /// the file proxy serves them, and a save may keep them.</summary>
+    /// the file proxy serves them, and a save may keep them. Its extension (or none) is remembered for the lists
+    /// (<see cref="CampusVirtualAssignmentExtensions"/>).</summary>
     internal static async Task<SubmissionState> ReadSubmissionAsync(MoodleClient moodle, OpenConnection open, CampusVirtualAssignment rules,
-        CampusVirtualFiles files, CancellationToken cancellationToken)
+        CampusVirtualFiles files, CampusVirtualAssignmentExtensions extensions, CancellationToken cancellationToken)
     {
         var state = await ReadSubmissionAsync(moodle, open, rules.Id, cancellationToken);
+        await extensions.RecordAsync(open, rules, state.ExtensionDueAt, cancellationToken);
         var sources = state.Sources ?? [];
         var registered = state.Files.Select((f, i) => i < sources.Count && sources[i].Url is { } url
                 ? f with { FileId = files.Register(open.Session.UserId, rules.CourseId, url, f.Name, f.MimeType, f.Bytes, sources[i].ModifiedAt)?.FileId }
@@ -536,9 +540,9 @@ public static partial class CampusVirtualEndpoints
     /// numbers out, never the assignment.
     /// </summary>
     internal static async Task<CampusVirtualAssignmentDetail> ReadDetailAsync(MoodleClient moodle, OpenConnection open, CampusVirtualAssignment rules,
-        CampusVirtualFiles files, DateTimeOffset now, CancellationToken cancellationToken)
+        CampusVirtualFiles files, CampusVirtualAssignmentExtensions extensions, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var state = await ReadSubmissionAsync(moodle, open, rules, files, cancellationToken);
+        var state = await ReadSubmissionAsync(moodle, open, rules, files, extensions, cancellationToken);
         CampusVirtualGradeValue? gradebook = null;
         if (state.Feedback?.GradeDisplay is not null && rules.Grading != CampusVirtualGrading.None)
         {
@@ -562,7 +566,7 @@ public static partial class CampusVirtualEndpoints
 
     internal static CampusVirtualAssignmentDetail Detail(CampusVirtualAssignment rules, SubmissionState state, DateTimeOffset now,
         CampusVirtualAssignmentFeedback? feedback, IReadOnlyList<CampusVirtualPreviousAttempt> previous) =>
-        new(rules, CampusVirtualSubmission.Of(state), Assignments.Allowed(rules, state, now), feedback,
+        new(rules with { ExtensionDue = state.ExtensionDueAt }, CampusVirtualSubmission.Of(state), Assignments.Allowed(rules, state, now), feedback,
             GradeStateOf(state.GradingStatus, feedback is not null), previous);
 
     /// <summary>

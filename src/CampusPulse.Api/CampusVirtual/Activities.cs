@@ -11,10 +11,12 @@ public sealed record CampusVirtualCourseRef(long Id, string ShortName, string Fu
 /// (<c>assign</c>, <c>quiz</c>, <c>forum</c>, …); <see cref="Cmid"/> the activity's course module id when the event says
 /// it (completion is looked up by it); <see cref="EventType"/> Moodle's (<c>due</c>, <c>close</c>,
 /// <c>expectcompletionon</c>, …); <see cref="ActionName"/> what Campus Virtual asks the student to do ("Add
-/// submission"), when it says. Names are plain text.
+/// submission"), when it says. Names are plain text. <see cref="ExtensionDue"/>: for an assignment's due event, the student's
+/// extension (until then they may still submit, whatever the due and cut-off dates), as their own read of the assignment
+/// last said it; null when unknown or none (CampusPulse-ro/api#122).
 /// </summary>
 public sealed record CampusVirtualDeadline(long Id, string Name, string ActivityName, string Module, long? Cmid, string EventType,
-    DateTimeOffset DueAt, bool Overdue, string? Url, CampusVirtualCourseRef? Course, string? ActionName);
+    DateTimeOffset DueAt, bool Overdue, string? Url, CampusVirtualCourseRef? Course, string? ActionName, DateTimeOffset? ExtensionDue);
 
 /// <summary>An activity's completion as Moodle tracks it for the student.</summary>
 public enum CampusVirtualCompletionState
@@ -83,7 +85,7 @@ public static partial class Activities
         return new CampusVirtualDeadline(id, name, activityName.Length > 0 ? activityName : name, MoodleJson.String(e, "modulename") ?? "",
             CmidFromUrl(url) ?? MoodleJson.Number(e, "instance"), MoodleJson.String(e, "eventtype") ?? "",
             DateTimeOffset.FromUnixTimeSeconds(timesort), MoodleJson.Bool(e, "overdue") == true, url, course,
-            actionName.Length > 0 ? actionName : null);
+            actionName.Length > 0 ? actionName : null, null);
     }
 
     /// <summary>The cmid in an activity link (<c>/mod/assign/view.php?id=123</c>), or null.</summary>

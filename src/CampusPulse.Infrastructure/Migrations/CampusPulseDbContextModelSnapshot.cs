@@ -23,6 +23,49 @@ namespace CampusPulse.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualAssignmentExtension", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("AssignmentId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("assignment_id");
+
+                    b.Property<long>("Cmid")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cmid");
+
+                    b.Property<long>("CourseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("course_id");
+
+                    b.Property<DateTimeOffset?>("CutoffAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cutoff_at");
+
+                    b.Property<DateTimeOffset?>("DueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at");
+
+                    b.Property<DateTimeOffset>("ExtensionDue")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("extension_due");
+
+                    b.Property<DateTimeOffset>("SeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seen_at");
+
+                    b.HasKey("UserId", "AssignmentId")
+                        .HasName("pk_campus_virtual_assignment_extensions");
+
+                    b.HasIndex("UserId", "Cmid")
+                        .HasDatabaseName("ix_campus_virtual_assignment_extensions_user_id_cmid");
+
+                    b.ToTable("campus_virtual_assignment_extensions", (string)null);
+                });
+
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualConnection", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1759,6 +1802,16 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasDatabaseName("ix_user_identities_user_id_provider");
 
                     b.ToTable("user_identities", (string)null);
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualAssignmentExtension", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.CampusVirtual.CampusVirtualConnection", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campus_virtual_assignment_extensions_campus_virtual_connect");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualConnection", b =>

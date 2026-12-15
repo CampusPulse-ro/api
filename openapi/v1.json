@@ -17658,7 +17658,8 @@
           "onlineText",
           "files",
           "grading",
-          "maxGrade"
+          "maxGrade",
+          "extensionDue"
         ],
         "type": "object",
         "properties": {
@@ -17739,6 +17740,13 @@
               "number"
             ],
             "format": "double"
+          },
+          "extensionDue": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -19263,7 +19271,8 @@
           "overdue",
           "url",
           "course",
-          "actionName"
+          "actionName",
+          "extensionDue"
         ],
         "type": "object",
         "properties": {
@@ -19318,6 +19327,13 @@
               "null",
               "string"
             ]
+          },
+          "extensionDue": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

@@ -82,6 +82,9 @@ public sealed class FakeMoodle : HttpMessageHandler
         public bool Locked { get; set; }
         public string TextHtml { get; set; } = "";
         public List<(string Name, long Bytes)> Files { get; set; } = [];
+
+        /// <summary>The student's extension (Unix seconds), as <c>lastattempt.extensionduedate</c>.</summary>
+        public long? ExtensionDue { get; set; }
     }
 
     public IReadOnlyList<Call> Calls
@@ -514,7 +517,7 @@ public sealed class FakeMoodle : HttpMessageHandler
                 ["canedit"] = s.CanEdit,
                 ["caneditowner"] = s.CanEdit,
                 ["cansubmit"] = s.CanSubmit,
-                ["extensionduedate"] = null,
+                ["extensionduedate"] = s.ExtensionDue,
                 ["timelimit"] = 0,
                 ["blindmarking"] = false,
                 ["gradingstatus"] = "notgraded",

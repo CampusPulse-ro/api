@@ -123,8 +123,8 @@ public static partial class SubmissionForm
 
     public static async Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SaveAsync(long courseId,
         long assignmentId, HttpContext http, ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration,
-        CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualFiles campusFiles, TimeProvider time,
-        IOptions<CampusVirtualOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
+        CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualFiles campusFiles, CampusVirtualAssignmentExtensions extensions,
+        TimeProvider time, IOptions<CampusVirtualOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         // This endpoint alone takes large bodies (files); everything else keeps Limits:MaxRequestBodyBytes.
         if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
@@ -143,7 +143,7 @@ public static partial class SubmissionForm
             async open =>
             {
                 var result = await FinishAsync(http, loggers, options.Value, open, "submission save",
-                    token => SaveCoreAsync(courseId, assignmentId, http, boundary, open, moodle, campusFiles, time, token));
+                    token => SaveCoreAsync(courseId, assignmentId, http, boundary, open, moodle, campusFiles, extensions, time, token));
                 if (result.Result is Ok<CampusVirtualAssignmentDetail>)
                 {
                     // "N of M handed in" is counted again at the next poll.
@@ -203,8 +203,8 @@ public static partial class SubmissionForm
     private static partial void LogFinished(ILogger logger, string what, Guid userId, string outcome, string client);
 
     private static async Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SaveCoreAsync(long courseId, long assignmentId,
-        HttpContext http, string boundary, OpenConnection open, MoodleClient moodle, CampusVirtualFiles campusFiles, TimeProvider time,
-        CancellationToken token)
+        HttpContext http, string boundary, OpenConnection open, MoodleClient moodle, CampusVirtualFiles campusFiles,
+        CampusVirtualAssignmentExtensions extensions, TimeProvider time, CancellationToken token)
     {
         var rules = await CampusVirtualEndpoints.FindAssignmentAsync(moodle, open, courseId, assignmentId, token);
         if (rules is null)
@@ -212,7 +212,7 @@ public static partial class SubmissionForm
             return CampusVirtualEndpoints.NoAssignment();
         }
 
-        var before = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, rules, campusFiles, token);
+        var before = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, rules, campusFiles, extensions, token);
         var actions = Assignments.Allowed(rules, before, time.GetUtcNow());
         if (!actions.Edit)
         {
@@ -394,7 +394,7 @@ public static partial class SubmissionForm
 
         await moodle.WriteAsync(open.Session, MoodleFunctions.SaveSubmission,
             Assignments.SaveParams(rules, textHtml, textItemId, filesItemId), token);
-        return TypedResults.Ok(await CampusVirtualEndpoints.ReadDetailAsync(moodle, open, rules, campusFiles, time.GetUtcNow(), token));
+        return TypedResults.Ok(await CampusVirtualEndpoints.ReadDetailAsync(moodle, open, rules, campusFiles, extensions, time.GetUtcNow(), token));
     }
 
     /// <summary>The <c>keep</c> field: a JSON array of the submission's file ids, at most <see cref="MaxKept"/>; null when
