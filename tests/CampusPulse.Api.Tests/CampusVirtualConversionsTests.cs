@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -7,7 +8,9 @@ using System.Text;
 using System.Text.Json;
 using CampusPulse.Api.CampusVirtual;
 using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -30,6 +33,9 @@ public sealed class FakeConverter : IDocumentConverter
     /// <summary>While set and not done, a conversion waits on it (to hold a job converting).</summary>
     public TaskCompletionSource? Gate { get; set; }
 
+    /// <summary>Done once a conversion waits on <see cref="Gate"/> (its file fetched and hashed).</summary>
+    public TaskCompletionSource AtGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public IReadOnlyList<string> Converted
     {
         get
@@ -47,6 +53,7 @@ public sealed class FakeConverter : IDocumentConverter
     {
         if (Gate is { } gate)
         {
+            AtGate.TrySetResult();
             await gate.Task.WaitAsync(cancellationToken);
         }
 
@@ -251,7 +258,7 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
     }
 
     private (CampusVirtualApp App, FakeConverter Converter) Lab(long? cacheMaxBytes = null, DateTimeOffset? clock = null, bool enabled = true,
-        Dictionary<string, string>? more = null)
+        Dictionary<string, string>? more = null, Action<IServiceCollection>? services = null)
     {
         // Previews are shared by content (no student in them), and every test lists the lab's same files: each test starts
         // without what an earlier one converted (this class's tests run one at a time).
@@ -279,7 +286,11 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         }
 
         var app = new CampusVirtualApp(factory, settings: settings, baseUrl: LabFixtures.Site, clockStart: clock,
-            services: services => services.AddSingleton<IDocumentConverter>(converter));
+            services: collection =>
+            {
+                collection.AddSingleton<IDocumentConverter>(converter);
+                services?.Invoke(collection);
+            });
         LabFixtures.Use(app.Moodle);
         app.Moodle.FileBytes[Pptx] = ("PK\u0003\u0004 the lecture's slides"u8.ToArray(), "application/vnd.openxmlformats-officedocument.presentationml.presentation");
         app.Moodle.FileBytes[Docx] = ("PK\u0003\u0004 a report template"u8.ToArray(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
@@ -476,6 +487,68 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         }
 
         Assert.Empty(Directory.GetFiles(Path.Combine(_cache, "work")));
+    }
+
+    /// <summary>Holds the first command, once armed, that <paramref name="matches"/>, until released.</summary>
+    private sealed class HoldOneRead(Func<string, bool> matches) : DbCommandInterceptor
+    {
+        private int _armed;
+
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Arm() => Volatile.Write(ref _armed, 1);
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (matches(command.CommandText) && Interlocked.CompareExchange(ref _armed, 0, 1) == 1)
+            {
+                Reached.TrySetResult();
+                await Release.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// A poll held before one of its reads (the job's, the preview's) while the worker keeps the PDF and removes the job:
+    /// whichever it is held before, it answers the PDF, never "not asked" (a 404: CampusPulse-ro/api#124).
+    /// </summary>
+    [PostgresTheory]
+    [InlineData("document_conversions", "source_key =")]
+    [InlineData("document_previews", "sha256 =")]
+    public async Task A_conversion_ending_between_a_polls_reads_is_the_pdf_never_a_404(string table, string filter)
+    {
+        var hold = new HoldOneRead(sql => sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+            && sql.Contains($"FROM {table}", StringComparison.Ordinal) && sql.Contains(filter, StringComparison.Ordinal));
+        var (app, converter) = Lab(services: s => s.ConfigureDbContext<CampusPulseDbContext>(o => o.AddInterceptors(hold)));
+        using var _ = app;
+        var ana = await app.ConnectedStudent(moodleUserId: 3);
+        var slides = (await FilesAsync(app, ana))["Lecture 3 - Slides.pptx"];
+        converter.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.Equal(HttpStatusCode.Accepted, (await Send(app, ana, HttpMethod.Post, $"/me/campus-virtual/files/{slides}/preview")).StatusCode);
+        await converter.AtGate.Task.WaitAsync(TimeSpan.FromSeconds(10)); // fetched and hashed: only converting and keeping are left
+
+        hold.Arm();
+        var poll = app.Get(ana, $"/me/campus-virtual/files/{slides}/preview");
+        await hold.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        converter.Gate.SetResult();
+        await using (var db = factory.CreateDbContext())
+        {
+            var until = DateTime.UtcNow.AddSeconds(10);
+            while (await db.DocumentConversions.AnyAsync() && DateTime.UtcNow < until)
+            {
+                await Task.Delay(25);
+            }
+
+            Assert.False(await db.DocumentConversions.AnyAsync()); // converted, kept, and the job gone
+        }
+
+        hold.Release.SetResult();
+        Assert.Equal(HttpStatusCode.OK, (await poll).StatusCode);
     }
 
     [PostgresFact]

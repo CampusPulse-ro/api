@@ -325,7 +325,9 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
     }
 
     /// <summary>Ends a job: a preview's goes once its outcome is kept (<paramref name="state"/> null), or stays a few minutes
-    /// with a passing failure; an upload's stays with its outcome until it expires.</summary>
+    /// with a passing failure; an upload's stays with its outcome until it expires. Kept first, then gone, never the other
+    /// way round: <see cref="DocumentConversions.PreviewAsync"/> reads the job before the preview, so a student polling it
+    /// sees one or the other, never neither.</summary>
     private async Task<string> FinishAsync(CampusPulseDbContext db, DocumentConversion job, ConversionState? state, string? reason, long? pdfBytes,
         CancellationToken cancellationToken)
     {
