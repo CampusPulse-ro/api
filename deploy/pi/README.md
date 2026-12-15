@@ -113,8 +113,9 @@ To allow a new host (push notifications, error reporting): add one `^host\.name:
 the same PR as the feature, then on the Pi `sudo install -m 644 deploy/pi/egress-allow
 /etc/tinyproxy/campuspulse-allow && sudo systemctl restart tinyproxy`. Don't widen the guard instead.
 
-The proxy itself is confined by the guard too (user `tinyproxy`: DNS on Tailscale's resolver and HTTPS to
-public addresses only), and logs every tunnel as `CONNECT host:443`. Known limits: stage and prod share
+The proxy itself is confined by the guard too (user `tinyproxy`: DNS on public resolvers only (8.8.8.8, 8.8.4.4,
+1.1.1.1: the Pi resolves through NetworkManager's 8.8.8.8, and Tailscale's DNS is off, #116) and HTTPS to public
+addresses only), and logs every tunnel as `CONNECT host:443`. Known limits: stage and prod share
 one proxy, `MaxClients 64`: each API process opens at most 24 tunnels to Campus Virtual (`CampusVirtual__MaxConnections`;
 an upload holds one for as long as it takes) plus a few to Microsoft, Expo and Resend, about 30 each, so one environment
 can't take every tunnel; tinyproxy 1.11 runs a thread per client, so idle tunnels cost little. A change to

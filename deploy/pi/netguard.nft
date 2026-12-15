@@ -31,13 +31,13 @@ table inet campuspulse_guard {
 		meta l4proto tcp ct original ip daddr 127.0.0.1 ct original proto-dst 5096 accept
 		counter reject
 	}
-	# The egress proxy itself: DNS on Tailscale's resolver and HTTPS to public addresses only, so even a
-	# compromised tinyproxy can't reach local services, the LAN or the tailnet. (Its allow-list narrows
-	# that to listed hosts.)
+	# The egress proxy itself: DNS on public resolvers and HTTPS to public addresses only, so even a compromised
+	# tinyproxy can't reach local services, the LAN or the tailnet. (Its allow-list narrows that to listed hosts.)
 	chain proxy_out {
 		ct state established,related accept
-		ip daddr 100.100.100.100 meta l4proto { tcp, udp } th dport 53 accept
-		ip6 daddr fd7a:115c:a1e0::53 meta l4proto { tcp, udp } th dport 53 accept
+		# The Pi resolves through NetworkManager's 8.8.8.8; Tailscale's DNS is off (`--accept-dns=false`), so its
+		# resolver isn't allowed: with Tailscale logged out it answered nothing and the APIs could reach nobody (#116).
+		ip daddr { 8.8.8.8, 8.8.4.4, 1.1.1.1 } meta l4proto { tcp, udp } th dport 53 accept
 		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } counter reject
 		ip6 daddr { ::1, ::ffff:0:0/96, fc00::/7, fe80::/10, ff00::/8 } counter reject
 		tcp dport 443 accept
