@@ -25,10 +25,13 @@ public enum CampusVirtualGrading
 /// saving keeps a draft and "submit for grading" is a separate step; without drafts a save submits.
 /// <see cref="Statement"/>: the statement the student must accept to submit, when the assignment requires one.
 /// <see cref="OnlineText"/> / <see cref="Files"/>: the parts a submission has (null: not this one). <see cref="Grading"/>:
-/// how the teacher grades it; <see cref="MaxGrade"/> the points it is graded out of (only for points).</summary>
+/// how the teacher grades it; <see cref="MaxGrade"/> the points it is graded out of (only for points).
+/// <see cref="ExtensionDue"/>: the student's extension (until then they may still submit, whatever <see cref="DueAt"/> and
+/// <see cref="CutoffAt"/> say): fresh in the assignment's detail; in the list, as the student's own read of the assignment last
+/// said it, null when unknown or none (Moodle's lists don't give it; CampusPulse-ro/api#122).</summary>
 public sealed record CampusVirtualAssignment(long Id, long Cmid, long CourseId, string CourseName, string Name, DateTimeOffset? OpensAt,
     DateTimeOffset? DueAt, DateTimeOffset? CutoffAt, bool Drafts, string? Statement, CampusVirtualOnlineTextRules? OnlineText,
-    CampusVirtualFileRules? Files, CampusVirtualGrading Grading, double? MaxGrade);
+    CampusVirtualFileRules? Files, CampusVirtualGrading Grading, double? MaxGrade, DateTimeOffset? ExtensionDue);
 
 public enum CampusVirtualSubmissionStatus
 {
@@ -237,7 +240,7 @@ public static class Assignments
                 : null,
             files,
             grade > 0 ? CampusVirtualGrading.Points : grade < 0 ? CampusVirtualGrading.Scale : CampusVirtualGrading.None,
-            grade > 0 ? grade : null);
+            grade > 0 ? grade : null, null);
     }
 
     /// <summary>Moodle's type groups (<c>core_filetypes</c>), only the common ones and only the extensions of each that

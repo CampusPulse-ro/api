@@ -76,6 +76,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<CampusVirtualWatch> CampusVirtualWatches => Set<CampusVirtualWatch>();
 
+    public DbSet<CampusVirtualAssignmentExtension> CampusVirtualAssignmentExtensions => Set<CampusVirtualAssignmentExtension>();
+
     public DbSet<DocumentPreview> DocumentPreviews => Set<DocumentPreview>();
 
     public DbSet<CampusVirtualFileContent> CampusVirtualFileContents => Set<CampusVirtualFileContent>();
@@ -172,6 +174,17 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             password.HasOne<CampusVirtualConnection>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
             password.Ignore(p => p.Password);
             password.HasIndex(p => p.ExpiresAt);
+        });
+
+        // An assignment's extension as the student's own read said it (api#122): under the Campus Virtual connection, so
+        // disconnecting drops it.
+        modelBuilder.Entity<CampusVirtualAssignmentExtension>(extension =>
+        {
+            extension.ToTable("campus_virtual_assignment_extensions");
+            extension.HasKey(e => new { e.UserId, e.AssignmentId });
+            extension.Property(e => e.AssignmentId).ValueGeneratedNever();
+            extension.HasOne<CampusVirtualConnection>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+            extension.HasIndex(e => new { e.UserId, e.Cmid });
         });
 
         // A student's "Remind me" for an opening (api#99): under the Campus Virtual connection, so disconnecting drops it.
