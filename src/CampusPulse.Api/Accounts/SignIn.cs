@@ -237,7 +237,7 @@ public static class SignIn
         var (row, refreshToken) = RefreshToken.Start(user.Id, method, now);
         db.RefreshTokens.Add(row);
         await db.SaveChangesAsync(cancellationToken);
-        var (accessToken, accessExpiresAt) = tokens.Issue(user.Id, method);
+        var (accessToken, accessExpiresAt) = tokens.Issue(user.Id, method, row.TokenHash);
         return new TokenResponse(accessToken, accessExpiresAt, refreshToken, row.ExpiresAt, isNew,
             await MeResponse.OfAsync(db, user, cancellationToken));
     }
@@ -255,9 +255,9 @@ public static class SignIn
     }
 
     /// <summary>Replaces <paramref name="presented"/> with the next token of its family. A token that was already
-    /// replaced revokes the family (whoever holds the newest one is signed out too), unless it was replaced less than
-    /// <see cref="RefreshToken.RetryWindow"/> ago and its replacement is unused (<see cref="RefreshToken.MayRetry"/>): the
-    /// client never got that answer, or sent two refreshes at once, and gets new tokens again. The account's row and then
+    /// replaced revokes the family (whoever holds the newest one is signed out too), unless its replacement is unused and the
+    /// client may not have it (<see cref="RefreshToken.MayRetry"/>): the answer got lost, whenever that was, or the client sent
+    /// two refreshes at once. It then gets the replacement's tokens again. The account's row and then
     /// the token's are locked, in the order <c>DELETE /me</c> locks them (so the two can't deadlock), and two refreshes of
     /// one token run one after the other. A retry gets the replacement the first refresh made (it is derived from the
     /// presented token, <see cref="CampusPulseTokens.NextRefreshToken"/>), so a family never has two live tokens and every
@@ -288,7 +288,7 @@ public static class SignIn
         if (row.ReplacedByHash is not null)
         {
             // A retry gets the same replacement again, as long as it is the one derived from this token (a token rotated
-            // before replacements were derived, or under another signing key, isn't) and still unused.
+            // before replacements were derived, or under another signing key, isn't), still unused, and not known received.
             var replacement = await db.RefreshTokens.SingleOrDefaultAsync(t => t.TokenHash == row.ReplacedByHash, cancellationToken);
             if (!row.MayRetry(replacement, now) || replacement!.TokenHash != RefreshToken.HashOf(refreshToken))
             {
@@ -312,7 +312,7 @@ public static class SignIn
         user.Seen(null, now);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        var (accessToken, accessExpiresAt) = tokens.Issue(user.Id, row.Method);
+        var (accessToken, accessExpiresAt) = tokens.Issue(user.Id, row.Method, next.TokenHash);
         return (RefreshResult.Refreshed, new TokenResponse(accessToken, accessExpiresAt, refreshToken, next.ExpiresAt, IsNew: false,
             await MeResponse.OfAsync(db, user, cancellationToken)));
     }

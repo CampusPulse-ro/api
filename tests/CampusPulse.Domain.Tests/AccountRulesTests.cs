@@ -169,14 +169,15 @@ public sealed class RefreshTokenTests
     }
 
     [Fact]
-    public void A_replaced_token_may_be_retried_for_a_minute_while_its_replacement_is_unused()
+    public void A_replaced_token_may_be_retried_while_its_replacement_was_never_received()
     {
         var (row, _) = RefreshToken.Start(Guid.NewGuid(), "email", T0);
         var next = row.Rotate("next-token", T0.AddDays(1));
         var other = RefreshToken.Start(row.UserId, "email", T0).Row;
 
         Assert.True(row.MayRetry(next, T0.AddDays(1).AddSeconds(59)));
-        Assert.False(row.MayRetry(next, T0.AddDays(1).AddMinutes(1)));     // the window is open-ended at a minute
+        Assert.True(row.MayRetry(next, T0.AddDays(30)));                    // however long ago the answer got lost
+        Assert.False(row.MayRetry(next, T0.AddDays(60)));                   // it expired itself
         Assert.False(row.MayRetry(null, T0.AddDays(1)));
         Assert.False(row.MayRetry(other, T0.AddDays(1)));                   // not its replacement
 

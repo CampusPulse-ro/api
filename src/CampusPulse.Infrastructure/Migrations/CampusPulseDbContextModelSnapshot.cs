@@ -1665,6 +1665,10 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("method");
 
+                    b.Property<DateTimeOffset?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
                     b.Property<string>("ReplacedByHash")
                         .HasMaxLength(64)
                         .HasColumnType("character(64)")

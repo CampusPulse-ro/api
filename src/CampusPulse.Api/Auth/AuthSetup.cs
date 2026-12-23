@@ -30,6 +30,8 @@ public static partial class AuthSetup
         var key = CampusPulseTokens.KeyFrom(builder.Configuration, builder.Environment, out var ephemeral);
         builder.Services.AddSingleton(provider => new CampusPulseTokens(key, provider.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<EntraTokenValidator>();
+        builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<SessionReceipts>();
         builder.Services.AddAuthentication(SelectorScheme)
             .AddPolicyScheme(SelectorScheme, null, options => options.ForwardDefaultSelector = SchemeOf)
             .AddJwtBearer(CampusPulseTokens.Scheme, options =>
@@ -40,15 +42,18 @@ public static partial class AuthSetup
                     key ?? new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(CampusPulseTokens.MinimumKeyBytes)));
                 options.Events = new JwtBearerEvents
                 {
-                    OnTokenValidated = context =>
+                    OnTokenValidated = async context =>
                     {
                         if (CampusPulseTokens.UserIdOf(context.Principal!) is null)
                         {
                             LogRefused(Logger(context.HttpContext), "no account id (sub)");
                             context.Fail("The token was refused: no account id.");
+                            return;
                         }
 
-                        return Task.CompletedTask;
+                        var services = context.HttpContext.RequestServices;
+                        await services.GetRequiredService<SessionReceipts>().NoteAsync(services, context.Principal!,
+                            context.HttpContext.RequestAborted);
                     },
                     OnAuthenticationFailed = context =>
                     {

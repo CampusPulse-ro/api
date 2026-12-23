@@ -74,7 +74,8 @@ every other operation as needing the bearer token. Two kinds of bearer token are
 
 - **Ours** (issuer `campuspulse`), what every client sends from now on: a JWT signed with `Auth__SigningKey` (HS256),
   audience `campuspulse-api`, `sub` = the account id, `amr` = how the student signed in (`email` or `upt-microsoft`),
-  valid **15 minutes**. Checked without the database.
+  `rth` = the hash of the refresh token it came with, valid **15 minutes**. Checked without the database; its first use
+  notes there that the client has that refresh token (below).
 - **A UPT Entra access token** (today's scheme), so installed app versions keep working: checked as below, and the
   account found through its `upt-microsoft` identity. Clients otherwise send Entra tokens only to `/auth/microsoft` and
   to link UPT.
@@ -153,12 +154,13 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
   changing it): one live code per address, the same limits, and spaces typed inside a code are ignored.
 - **Refresh tokens:** 256 random bits (base64url), stored as their SHA-256, **60 days** from each refresh, replaced on
   every refresh. One sign-in on one device is one *family*; a token that was already replaced, shown again, means it was
-  copied, and revokes the family. Except for **one minute** after its replacement while the replacement is unused: then
-  the client never got that answer (a dropped connection) or sent two refreshes at once, and the retry gets **the same
-  refresh token** that answer held (a token's replacement is an HMAC of it under a key derived from `Auth__SigningKey`)
-  with a new access token. So a family never has two live tokens, and every answer a client may keep holds the live one.
-  Clients still refresh one request at a time: a retry after that minute, or after the new token was used, signs the
-  device out.
+  copied, and revokes the family. Except when the client may never have got the replacement: its answer was lost (a
+  dropped connection, the app closed before it came), whenever that was, or, for **one minute**, it sent two refreshes at
+  once. The retry then gets **the same refresh token** that answer held (a token's replacement is an HMAC of it under a key
+  derived from `Auth__SigningKey`) with a new access token. So a family never has two live tokens, and every answer a client
+  may keep holds the live one. The replacement counts as received once its access token is used (`received_at`), so **store
+  the refresh token before using the access token**; after that, or once it was refreshed itself, the old one signs the
+  device out. Clients still refresh one request at a time.
 - Logged as counts only (`Email code sent (SignIn)`, with `ReconnectUpt`, `AddEmail`, `ChangeEmail` or `ConfirmEmailChange` for the other flows, `Signed in with UPT (new account: True)`, `A refresh token was used
   again: its session was revoked`): never a code, a token or an address. An hourly job deletes expired refresh tokens
   and an address's code row a day after its last code.
