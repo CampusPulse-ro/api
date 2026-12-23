@@ -80,7 +80,12 @@ public sealed class FakeMoodle : HttpMessageHandler
         public bool CanEdit { get; set; } = true;
         public bool CanSubmit { get; set; } = true;
         public bool Locked { get; set; }
+
+        /// <summary>The online text as Moodle stores it: its own files as <c>@@PLUGINFILE@@/name</c>.</summary>
         public string TextHtml { get; set; } = "";
+
+        /// <summary>The files Moodle keeps with the online text (images pasted on the website).</summary>
+        public List<string> TextFiles { get; set; } = [];
         public List<(string Name, long Bytes)> Files { get; set; } = [];
 
         /// <summary>The student's extension (Unix seconds), as <c>lastattempt.extensionduedate</c>.</summary>
@@ -502,10 +507,26 @@ public sealed class FakeMoodle : HttpMessageHandler
                         {
                             ["type"] = "onlinetext",
                             ["name"] = "Online text",
-                            ["fileareas"] = new JsonArray { new JsonObject { ["area"] = "submissions_onlinetext", ["files"] = new JsonArray() } },
+                            ["fileareas"] = new JsonArray
+                            {
+                                new JsonObject
+                                {
+                                    ["area"] = "submissions_onlinetext",
+                                    ["files"] = new JsonArray([.. s.TextFiles.Select(f => (JsonNode)new JsonObject
+                                    {
+                                        ["filename"] = f, ["filepath"] = "/", ["filesize"] = 10, ["fileurl"] = TextFileBase(assignmentId) + f,
+                                        ["timemodified"] = 1764100000, ["mimetype"] = "image/png", ["isexternalfile"] = false,
+                                    })]),
+                                },
+                            },
                             ["editorfields"] = new JsonArray
                             {
-                                new JsonObject { ["name"] = "onlinetext", ["description"] = "Online text", ["text"] = s.TextHtml, ["format"] = 1 },
+                                new JsonObject
+                                {
+                                    ["name"] = "onlinetext", ["description"] = "Online text", ["format"] = 1,
+                                    // Moodle's web service never gives the stored marker (measured): it writes the files' address.
+                                    ["text"] = s.TextHtml.Replace("@@PLUGINFILE@@/", TextFileBase(assignmentId), StringComparison.Ordinal),
+                                },
                             },
                         },
                     },
@@ -551,6 +572,11 @@ public sealed class FakeMoodle : HttpMessageHandler
             }
 
             s.TextHtml = text;
+            var textItem = long.Parse(fields["plugindata[onlinetext_editor][itemid]"], System.Globalization.CultureInfo.InvariantCulture);
+            if (textItem != -1)
+            {
+                s.TextFiles = [.. Drafts.GetValueOrDefault(textItem, []).Select(f => f.FileName)]; // the area replaces the text's files
+            }
         }
 
         if (fields.TryGetValue("plugindata[files_filemanager]", out var item))
@@ -566,6 +592,9 @@ public sealed class FakeMoodle : HttpMessageHandler
         s.Status = (string?)rules["submissiondrafts"]?.ToString() == "1" ? "draft" : "submitted";
         return Json(Array.Empty<object>());
     }
+
+    private static string TextFileBase(long assignmentId) =>
+        $"https://cv.test/webservice/pluginfile.php/5/assignsubmission_onlinetext/submissions_onlinetext/{assignmentId * 10}/";
 
     /// <summary>Where a submitted file is served (its name encoded as Moodle does in the URLs it gives).</summary>
     public static string SubmittedFilePath(long assignmentId, string name) =>

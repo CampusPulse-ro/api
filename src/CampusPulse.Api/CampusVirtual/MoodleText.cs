@@ -84,10 +84,18 @@ public static partial class MoodleText
         return Word().Count(plain);
     }
 
-    /// <summary>Whether an online text has files embedded in it (images pasted on the website). A save through the API
-    /// would drop them: it can't carry them into a new draft area. Such a submission is changed on Campus Virtual
-    /// only.</summary>
-    public static bool HasEmbeddedFiles(string html) => html.Contains("@@PLUGINFILE@@", StringComparison.Ordinal);
+    /// <summary>Whether an online text shows files or media plain text can't: images pasted on the website (Moodle keeps them
+    /// with the text and gives their address as <c>…/webservice/pluginfile.php/…/assignsubmission_onlinetext/…</c>; measured,
+    /// never the stored <c>@@PLUGINFILE@@</c>), or any image, sound, video or frame. Changing the text from here would drop
+    /// them, so it is changed on Campus Virtual only.</summary>
+    public static bool HasEmbeddedFiles(string html) => html.Contains("@@PLUGINFILE@@", StringComparison.Ordinal)
+        || html.Contains("/assignsubmission_onlinetext/", StringComparison.Ordinal) || Media().IsMatch(html);
+
+    /// <summary>A submission's online text as Moodle stores it, from the one its web service gives: the addresses of the text's
+    /// own files back as <c>@@PLUGINFILE@@</c>. Only those of submission <paramref name="submissionId"/>.</summary>
+    public static string Stored(string html, long? submissionId) => submissionId is not { } id
+        ? html
+        : OwnTextFile().Replace(html, match => match.Groups["id"].Value == id.ToString(CultureInfo.InvariantCulture) ? "@@PLUGINFILE@@/" : match.Value);
 
     private static string DecodeEntities(string text)
     {
@@ -99,6 +107,12 @@ public static partial class MoodleText
             .Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal)
             .Replace("&amp;", "&", StringComparison.Ordinal);
     }
+
+    [GeneratedRegex(@"<\s*(img|picture|video|audio|iframe|object|embed)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Media();
+
+    [GeneratedRegex(@"https?://[^\s""'<>]*?/webservice/pluginfile\.php/\d+/assignsubmission_onlinetext/submissions_onlinetext/(?<id>\d+)/")]
+    private static partial Regex OwnTextFile();
 
     [GeneratedRegex(@"&(lt|gt|amp|quot|#\d+);")]
     private static partial Regex EscapedEntity();

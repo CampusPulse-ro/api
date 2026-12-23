@@ -55,11 +55,16 @@ public sealed record SubmittedFileSource(string? Url, DateTimeOffset? ModifiedAt
 /// <see cref="SubmissionId"/>: Moodle's id of it (the group's, for a team assignment), which its comments hang off.
 /// <see cref="Sources"/>: where each of <see cref="Files"/> is (same order), to register and copy them.
 /// <see cref="Feedback"/>: the teacher's grade and feedback as Moodle shows them to the student (null: none shown);
-/// <see cref="PreviousAttempts"/>: the earlier attempts of a reopened assignment, newest first.</summary>
+/// <see cref="PreviousAttempts"/>: the earlier attempts of a reopened assignment, newest first.
+/// <see cref="TextHasFiles"/>: Moodle keeps files with the online text (images pasted on the website).</summary>
 public sealed record SubmissionState(CampusVirtualSubmissionStatus Status, bool CanEdit, bool CanSubmit, bool Locked, bool Graded,
     string? GradingStatus, DateTimeOffset? ModifiedAt, DateTimeOffset? ExtensionDueAt, string TextHtml, string Text,
     IReadOnlyList<CampusVirtualSubmittedFile> Files, long? SubmissionId = null, IReadOnlyList<SubmittedFileSource>? Sources = null,
-    FeedbackSource? Feedback = null, IReadOnlyList<PreviousAttemptSource>? PreviousAttempts = null);
+    FeedbackSource? Feedback = null, IReadOnlyList<PreviousAttemptSource>? PreviousAttempts = null, bool TextHasFiles = false)
+{
+    /// <summary>The text shows something plain text can't, so changing it from here would lose it.</summary>
+    public bool TextHasEmbeddedFiles => TextHasFiles || MoodleText.HasEmbeddedFiles(TextHtml);
+}
 
 /// <summary>Why the submission can't be edited now.</summary>
 public enum CampusVirtualNotEditable
@@ -103,8 +108,8 @@ public enum CampusVirtualInputProblemKind
     /// <summary>The assignment requires accepting its statement (<c>acceptStatement</c>).</summary>
     Statement,
 
-    /// <summary>The stored text has files embedded in it (images pasted on the website): a save through the API would
-    /// drop them, so it is changed on Campus Virtual only.</summary>
+    /// <summary>The stored text has images or other media (pasted on the website), which changing it from here would drop: it is
+    /// changed on Campus Virtual only. Changing the files alone keeps it as it is.</summary>
     EmbeddedFiles,
 
     /// <summary>A file's bytes don't match the size it was declared with (<c>name</c>).</summary>
@@ -181,7 +186,7 @@ public sealed record PickedFile(string Name, long Bytes);
 /// <item>saving files replaces the whole set; saving without <c>files_filemanager</c> keeps the files;</item>
 /// <item>but saving without the online text fails (<c>dmlwriteexception</c>) when the assignment has one: Moodle saves
 /// every enabled part, and a missing text counts as an empty one. A files-only save sends the stored text back exactly
-/// as it is;</item>
+/// as it is, with the images pasted into it (<see cref="KeepTextFiles"/>);</item>
 /// <item>submitting for grading without the required statement fails; after it, <c>canedit</c> is false;</item>
 /// <item><c>mod_assign_save_submission</c> and <c>mod_assign_submit_for_grading</c> answer with a list of warnings, empty
 /// on success. Warning messages are HTML, escaped.</item>
@@ -316,8 +321,12 @@ public static class Assignments
             MoodleJson.Bool(last, "locked") == true, MoodleJson.Bool(last, "graded") == true, MoodleJson.String(last, "gradingstatus"),
             MoodleJson.Time(submission, "timemodified"), MoodleJson.Time(last, "extensionduedate"), textHtml, MoodleText.HtmlToText(textHtml),
             files, MoodleJson.Number(submission, "id") ?? MoodleJson.Number(MoodleJson.Object(last, "teamsubmission") ?? default, "id"), sources,
-            AssignmentFeedback.ParseLatest(body), AssignmentFeedback.ParsePrevious(body));
+            AssignmentFeedback.ParseLatest(body), AssignmentFeedback.ParsePrevious(body), FilesOf(submission, "onlinetext").Any());
     }
+
+    private static IEnumerable<JsonElement> FilesOf(JsonElement submission, string plugin) =>
+        MoodleJson.Array(submission, "plugins").Where(p => MoodleJson.String(p, "type") == plugin).Take(1)
+            .SelectMany(p => MoodleJson.Array(p, "fileareas")).SelectMany(area => MoodleJson.Array(area, "files"));
 
     /// <summary>A submission's online text (HTML as stored) and its files as Moodle lists them.</summary>
     internal static (string TextHtml, IReadOnlyList<JsonElement> Files) SubmittedParts(JsonElement submission)
@@ -325,9 +334,7 @@ public static class Assignments
         var plugins = MoodleJson.Array(submission, "plugins").ToList();
         var textHtml = string.Concat(plugins.Where(p => MoodleJson.String(p, "type") == "onlinetext").Take(1)
             .SelectMany(p => MoodleJson.Array(p, "editorfields")).Select(f => MoodleJson.String(f, "text") ?? ""));
-        var files = plugins.Where(p => MoodleJson.String(p, "type") == "file").Take(1)
-            .SelectMany(p => MoodleJson.Array(p, "fileareas")).SelectMany(area => MoodleJson.Array(area, "files")).ToList();
-        return (textHtml, files);
+        return (textHtml, FilesOf(submission, "file").ToList());
     }
 
     internal static CampusVirtualSubmissionStatus StatusOf(JsonElement submission) => MoodleJson.String(submission, "status") switch
@@ -424,17 +431,22 @@ public static class Assignments
         return problems;
     }
 
-    /// <summary><c>mod_assign_save_submission</c>'s parameters. <paramref name="textHtml"/> with
-    /// <paramref name="textItemId"/> sets the online text; <paramref name="filesItemId"/> (a draft area) replaces the
-    /// files, and leaving it out keeps them.</summary>
-    public static MoodleParams SaveParams(CampusVirtualAssignment rules, string? textHtml, long? textItemId, long? filesItemId)
+    /// <summary>The online text's draft area in a save: Moodle's "leave the text's files as they are" (<c>IGNORE_FILE_MERGE</c>,
+    /// made for apps). Any other area replaces them: images pasted on the website and not in it are deleted for good (measured on
+    /// the lab, CampusPulse-ro/api#153).</summary>
+    public const long KeepTextFiles = -1;
+
+    /// <summary><c>mod_assign_save_submission</c>'s parameters. <paramref name="textHtml"/> sets the online text, as Moodle stores
+    /// it (<see cref="MoodleText.Stored"/>), and leaves its files; <paramref name="filesItemId"/> (a draft area) replaces the
+    /// submitted files, and leaving it out keeps them.</summary>
+    public static MoodleParams SaveParams(CampusVirtualAssignment rules, string? textHtml, long? filesItemId)
     {
         var parameters = new MoodleParams().Add("assignmentid", rules.Id);
-        if (rules.OnlineText is not null && textHtml is not null && textItemId is { } textItem)
+        if (rules.OnlineText is not null && textHtml is not null)
         {
             parameters.Add("plugindata[onlinetext_editor][text]", textHtml)
                 .Add("plugindata[onlinetext_editor][format]", 1) // FORMAT_HTML
-                .Add("plugindata[onlinetext_editor][itemid]", textItem);
+                .Add("plugindata[onlinetext_editor][itemid]", KeepTextFiles);
         }
 
         if (rules.Files is not null && filesItemId is { } filesItem)

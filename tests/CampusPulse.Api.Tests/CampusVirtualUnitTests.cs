@@ -581,13 +581,33 @@ public sealed class CampusVirtualRulesTests
         Assert.Equal(CampusVirtualInputProblemKind.TypesUnknown, Assert.Single(Assignments.CheckFiles([new PickedFile("a.pdf", 1)], unknown)).Kind);
     }
 
+    /// <summary>An image pasted into the online text, as Moodle's web service gives it (recorded on the lab).</summary>
+    [Fact]
+    public void A_texts_own_files_go_back_as_Moodle_stores_them()
+    {
+        const string given = "<p>My screenshot: <img src=\"http://localhost:8095/webservice/pluginfile.php/105/assignsubmission_onlinetext/"
+            + "submissions_onlinetext/414/ecran%201.png\" alt=\"s\" /></p>";
+
+        Assert.True(MoodleText.HasEmbeddedFiles(given));
+        Assert.Equal("<p>My screenshot: <img src=\"@@PLUGINFILE@@/ecran%201.png\" alt=\"s\" /></p>", MoodleText.Stored(given, 414));
+        Assert.Equal(given, MoodleText.Stored(given, 41)); // another submission's file stays a link to it
+        Assert.Equal(given, MoodleText.Stored(given, null));
+    }
+
+    [Theory]
+    [InlineData("<p>Just <strong>text</strong> and a <a href=\"https://example.com/a.png\">link</a></p>", false)]
+    [InlineData("<p><img src=\"https://example.com/a.png\"></p>", true)]
+    [InlineData("<p><video controls><source src=\"https://example.com/a.mp4\"></video></p>", true)]
+    [InlineData("<p>a &lt;img b</p>", false)]
+    public void Media_in_the_text_cant_be_kept_by_plain_text(string html, bool embedded) =>
+        Assert.Equal(embedded, MoodleText.HasEmbeddedFiles(html));
+
     [Fact]
     public void Text_goes_to_Moodle_as_paragraphs_and_comes_back_as_lines()
     {
         var html = MoodleText.TextToHtml("Line <one> & \"two\"\r\n\n  \nLine two");
         Assert.Equal("<p>Line &lt;one&gt; &amp; &quot;two&quot;</p><p>Line two</p>", html);
         Assert.Equal("Line <one> & \"two\"\nLine two", MoodleText.HtmlToText(html));
-        Assert.True(MoodleText.HasEmbeddedFiles("<p><img src=\"@@PLUGINFILE@@/a.png\"></p>"));
         // Warnings come escaped twice: decoded twice, then their tags dropped.
         Assert.Equal("Could not save it", MoodleText.Plain("Could not save &amp;lt;b&amp;gt;it&amp;lt;/b&amp;gt;"));
     }
