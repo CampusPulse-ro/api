@@ -40,7 +40,7 @@ public sealed record PreviousAttemptSource(int Number, CampusVirtualSubmissionSt
 
 /// <summary>
 /// The teacher's feedback in <c>mod_assign_get_submission_status</c> (CampusPulse-ro/api#103), measured on the lab Moodle
-/// (5.2.3, cv.upt.ro's build) and checked against cv.upt.ro's answers:
+/// (5.2) and checked against cv.upt.ro's answers:
 /// <list type="bullet">
 /// <item><c>feedback</c> is there only when Moodle shows the student a grade or feedback (a grade hidden in the gradebook,
 /// or not yet released through a marking workflow, isn't). Its <c>gradefordisplay</c> is the gradebook's grade as Moodle

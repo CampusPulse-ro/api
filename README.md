@@ -1340,6 +1340,11 @@ even if added to a list. The office-file converter comes in a later PR.
 parameters or Moodle's answer. All calls come from the Pi's one address, through the egress proxy (`cv.upt.ro:443` in
 [`deploy/pi/egress-allow`](deploy/pi/egress-allow)).
 
+**Campus Virtual's release** (#235): `Campus Virtual runs Moodle {Release}`, Information, once after each start, and
+`Campus Virtual runs Moodle {Release} now, {Before} before: …`, a Warning, when it was updated since; category
+`CampusPulse.Api.CampusVirtual.CampusVirtualRelease`. Read when a student connects and once a day by the poller, one call for all
+students together. An update while the API restarts is seen only by comparing `Release` with the line of the start before.
+
 #### Campus Virtual: a write that didn't end well
 
 A write answers with the page read again. What a client may conclude from anything else (#176):

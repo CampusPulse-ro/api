@@ -232,7 +232,7 @@ public static partial class CampusVirtualEndpoints
     /// </summary>
     internal static async Task<Results<Ok<CampusVirtualStatus>, ProblemHttpResult>> Connect(ConnectCampusVirtualRequest request,
         ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections,
-        MoodleClient moodle, ILoggerFactory loggers, CancellationToken cancellationToken)
+        MoodleClient moodle, CampusVirtualRelease release, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (await Caller.IdAsync(db, principal, cancellationToken) is not { } userId)
         {
@@ -266,6 +266,8 @@ public static partial class CampusVirtualEndpoints
             {
                 return CampusVirtualProblems.TokenInvalid();
             }
+
+            release.Seen(info);
 
             // The account's own email, to match the linked UPT account exactly (its username is the fallback).
             moodleEmail = await moodle.ReadOwnEmailAsync(session, siteUserId, cancellationToken);
