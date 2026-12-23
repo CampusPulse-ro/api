@@ -1,5 +1,9 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using AngleSharp;
+using AngleSharp.Css.Dom;
+using AngleSharp.Dom;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Infrastructure;
 using Ganss.Xss;
@@ -50,6 +54,12 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
         var basePath = siteUri.AbsolutePath.TrimEnd('/');
         var path = uri.AbsolutePath;
         if (!path.StartsWith(basePath + "/", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // An address may say where it is in a roundabout way (also encoded, once or twice): that isn't one of Campus Virtual's own.
+        if (Uri.UnescapeDataString(Uri.UnescapeDataString(url)).Split('/', '\\', '?').Any(part => part is "." or ".."))
         {
             return null;
         }
@@ -162,7 +172,18 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
     private static readonly string[] FormTags = ["form", "fieldset", "legend", "button", "keygen"];
     private static readonly string[] ControlTags = ["input", "select", "option", "optgroup", "textarea", "datalist", "output"];
     private static readonly string[] FormAttributes = ["action", "method", "enctype", "accept-charset", "formaction", "form", "contenteditable"];
+    private static readonly string[] MapTags = ["map", "area"];
+    private static readonly string[] NameAttributes = ["name", "usemap"];
     private static readonly string[] PlacingStyles = ["position", "z-index", "top", "right", "bottom", "left", "inset"];
+
+    /// <summary>What moves a box, by itself or with an animation of the client's own.</summary>
+    private static readonly string[] MovingStyles = ["transform", "perspective", "backface-visibility", "animation", "transition"];
+
+    /// <summary>A cell over more columns than this, or an element deeper than this, is no page any more; a client would have to draw it.
+    /// The deepest of 1,924 recorded texts has 18 levels.</summary>
+    public const int MaxSpan = 50;
+
+    public const int MaxDepth = 50;
 
     /// <summary>
     /// Campus Virtual's HTML (a label, a page, a summary) as clients may show it: sanitised (no scripts, event handlers,
@@ -183,12 +204,13 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
         var sanitizer = Allowing(keepGaps, keepControls);
         sanitizer.RemovingTag += (_, e) =>
         {
-            if (e.Tag.LocalName is "form" or "fieldset" or "legend" or "button")
+            if (e.Tag.LocalName is "form" or "fieldset" or "legend" or "button" or "map")
             {
                 e.Tag.Replace([.. e.Tag.ChildNodes]); // a page written inside one is still the page
                 e.Cancel = true;
             }
         };
+        sanitizer.PostProcessDom += (_, e) => Bound(e.Document.Body, sanitizer.StyleFormatter);
         sanitizer.FilterUrl += (_, e) =>
         {
             if (Register(userId, courseId, e.OriginalUrl, null, null, null, null) is { } file)
@@ -199,8 +221,49 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
         return sanitizer.Sanitize(html).Trim();
     }
 
+    /// <summary>Keeps <see cref="MaxSpan"/> and <see cref="MaxDepth"/> (what lies deeper stays, as text), and takes out negative margins.</summary>
+    private static void Bound(IElement? body, IStyleFormatter styles)
+    {
+        var open = new Stack<(IElement Element, int Depth)>();
+        foreach (var element in body?.Children ?? Enumerable.Empty<IElement>())
+        {
+            open.Push((element, 1));
+        }
+
+        while (open.TryPop(out var at))
+        {
+            foreach (var span in (string[])["colspan", "rowspan", "span"])
+            {
+                if (at.Element.GetAttribute(span) is { } written)
+                {
+                    var cells = int.TryParse(written, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? Math.Clamp(n, 1, MaxSpan) : 1;
+                    at.Element.SetAttribute(span, cells.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+
+            if (at.Element.HasAttribute("style") && at.Element.GetStyle() is { } style
+                && style.Where(p => p.Name.StartsWith("margin", StringComparison.Ordinal) && p.Value.Contains('-', StringComparison.Ordinal)).Select(p => p.Name).ToList()
+                    is { Count: > 0 } negative)
+            {
+                negative.ForEach(name => style.RemoveProperty(name));
+                at.Element.SetAttribute("style", style.ToCss(styles));
+            }
+
+            if (at.Depth >= MaxDepth && at.Element.ChildElementCount > 0)
+            {
+                at.Element.TextContent = at.Element.TextContent;
+                continue;
+            }
+
+            foreach (var child in at.Element.Children)
+            {
+                open.Push((child, at.Depth + 1));
+            }
+        }
+    }
+
     /// <summary>What Campus Virtual's HTML may contain: the library's defaults (no scripts, frames, <c>style</c> elements, ids or classes)
-    /// without forms and without styles that place something over the page. From the defaults, so that what an update of the
+    /// without forms, names, image maps and styles that place or move a box. From the defaults, so that what an update of the
     /// library takes out is out here too; what one adds fails a test first (<c>CampusVirtualHtmlTests</c>, api#237).</summary>
     public static HtmlSanitizer Allowing(bool keepGaps = false, bool keepControls = false)
     {
@@ -211,13 +274,16 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
         }
 
         sanitizer.AllowedTags.ExceptWith(FormTags);
+        sanitizer.AllowedTags.ExceptWith(MapTags);
         if (!keepControls)
         {
             sanitizer.AllowedTags.ExceptWith(ControlTags);
         }
 
         sanitizer.AllowedAttributes.ExceptWith(FormAttributes);
+        sanitizer.AllowedAttributes.ExceptWith(NameAttributes);
         sanitizer.AllowedCssProperties.ExceptWith(PlacingStyles);
+        sanitizer.AllowedCssProperties.ExceptWith([.. sanitizer.AllowedCssProperties.Where(p => MovingStyles.Any(m => p == m || p.StartsWith(m + "-", StringComparison.Ordinal)))]);
         sanitizer.AllowedSchemes.Add("mailto");
         return sanitizer;
     }
