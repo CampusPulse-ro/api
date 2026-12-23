@@ -45,7 +45,7 @@
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <!-- Campus Virtual's HTML (labels, pages, section summaries) is sanitised before it reaches a client
          (CampusPulse-ro/api#86). MIT; brings AngleSharp (MIT). -->
-    <PackageReference Include="HtmlSanitizer" Version="11.0.90" />
+    <PackageReference Include="HtmlSanitizer" Version="11.0.103" />
     <!-- The import's overrides file. MIT. -->
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
