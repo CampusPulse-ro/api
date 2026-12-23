@@ -21700,6 +21700,10 @@
                 "$ref": "#/components/schemas/CampusVirtualQuestionnaireAnswer"
               }
             ]
+          },
+          "answerHasFormatting": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -23796,6 +23800,7 @@
           "extensionDueAt",
           "text",
           "textHasEmbeddedFiles",
+          "textHasFormatting",
           "files",
           "group"
         ],
@@ -23840,6 +23845,9 @@
             "type": "string"
           },
           "textHasEmbeddedFiles": {
+            "type": "boolean"
+          },
+          "textHasFormatting": {
             "type": "boolean"
           },
           "files": {

@@ -57,14 +57,19 @@ public sealed record CampusVirtualQuestionnaireAnswer(
 /// <summary>
 /// A question as the student sees it: <see cref="Id"/> (null for a label), its number when the teacher numbers them,
 /// <see cref="Html"/> (sanitised, its images through the file proxy), whether an answer is <see cref="Required"/>, what it
-/// offers by its <see cref="Kind"/>, and the <see cref="Answer"/> saved so far (null: none).
+/// offers by its <see cref="Kind"/>, and the <see cref="Answer"/> saved so far (null: none). <see cref="AnswerHasFormatting"/>:
+/// an essay begun on Campus Virtual with more than paragraphs and line breaks (bold, a list): sent back as it was read it keeps
+/// them, changed it is saved without them.
 /// </summary>
 public sealed record CampusVirtualQuestionnaireQuestion(long? Id, string? Number, CampusVirtualQuestionnaireKind Kind, string Html, bool Required,
     IReadOnlyList<CampusVirtualQuestionnaireOption> Options, IReadOnlyList<CampusVirtualQuestionnaireRow> Rows,
-    IReadOnlyList<CampusVirtualQuestionnaireColumn> Columns, CampusVirtualQuestionnaireSlider? Slider, CampusVirtualQuestionnaireAnswer? Answer);
+    IReadOnlyList<CampusVirtualQuestionnaireColumn> Columns, CampusVirtualQuestionnaireSlider? Slider, CampusVirtualQuestionnaireAnswer? Answer,
+    bool AnswerHasFormatting = false);
 
-/// <summary>A question of a parsed page with what the API needs to answer it: the Moodle question type id and its fields.</summary>
-public sealed record QuestionnaireQuestionForm(CampusVirtualQuestionnaireQuestion Question, int TypeId, IReadOnlySet<string> Fields);
+/// <summary>A question of a parsed page with what the API needs to answer it: the Moodle question type id, its fields, and an
+/// essay's saved answer as Moodle stores it (<see cref="StoredHtml"/>).</summary>
+public sealed record QuestionnaireQuestionForm(CampusVirtualQuestionnaireQuestion Question, int TypeId, IReadOnlySet<string> Fields,
+    string? StoredHtml = null);
 
 /// <summary>What a submit button carries (from the page's own template): the questionnaire and survey ids.</summary>
 public sealed record QuestionnaireSubmitIds(long QuestionnaireId, long SurveyId);
@@ -317,7 +322,14 @@ public static partial class Questionnaires
         }
 
         var question = new CampusVirtualQuestionnaireQuestion(id, number, kind, text, required, options, rows, columns, slider, null);
-        return new QuestionnaireQuestionForm(question with { Answer = AnswerOf(question, typeId, data) }, typeId, fields);
+        var stored = kind == CampusVirtualQuestionnaireKind.Essay && data.TryGetValue(stem, out var essay) && essay.ValueKind == JsonValueKind.String
+            ? essay.GetString()
+            : null;
+        return new QuestionnaireQuestionForm(question with
+        {
+            Answer = AnswerOf(question, typeId, data),
+            AnswerHasFormatting = stored is not null && MoodleText.HasFormatting(stored),
+        }, typeId, fields, stored);
     }
 
     /// <summary>A radio button's value: <c>value="13"</c>, or <c>[value]="0"</c> (yes/no binds a number).</summary>

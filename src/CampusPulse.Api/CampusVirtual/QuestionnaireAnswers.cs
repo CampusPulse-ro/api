@@ -15,7 +15,7 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <item>a number must be numeric to PHP: "6,5" is dropped (and then refused as a missing answer), so the decimal comma
 /// becomes a point;</item>
 /// <item>a date is <c>YYYY-MM-DD</c>; an essay goes as HTML paragraphs (the website's editor writes HTML, and plain text
-/// would lose its lines there); a text as it is;</item>
+/// would lose its lines there), or, sent back as it was read, as Moodle stores it, formatting included; a text as it is;</item>
 /// <item>saving a page replaces that page's answers with exactly the ones sent: a question left out is saved as unanswered.</item>
 /// </list>
 /// What the page doesn't show can't be checked here (a text's maximum length, a number's digits, a checkbox minimum and
@@ -207,7 +207,16 @@ public static partial class QuestionnaireAnswers
 
                     if (text.Length > 0)
                     {
-                        Add(stem, q.Kind == CampusVirtualQuestionnaireKind.Essay ? MoodleText.TextToHtml(text) : text);
+                        var sent = q.Kind != CampusVirtualQuestionnaireKind.Essay ? text
+                            : form.StoredHtml is { } stored && IsUntouched(text, q.Answer?.Value) ? stored
+                            : MoodleText.TextToHtml(text);
+                        if (sent.Length > MobileContent.MaxValueChars)
+                        {
+                            problems.Add(new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TooLong, Name: "value", Max: MaxEssayChars, QuestionId: id));
+                            break;
+                        }
+
+                        Add(stem, sent);
                     }
 
                     break;
@@ -280,6 +289,14 @@ public static partial class QuestionnaireAnswers
 
         return fields;
     }
+
+    /// <summary>Whether an essay is sent back as it was read. The phone app read it as HTML until CampusPulse-ro/api#169, which made
+    /// its lines one: that is the same text too.</summary>
+    private static bool IsUntouched(string text, string? read) => read is not null
+        && (text.ReplaceLineEndings("\n") == read || text == LineBreaks().Replace(read, " "));
+
+    [GeneratedRegex(@"\s*\n\s*")]
+    private static partial Regex LineBreaks();
 
     [GeneratedRegex(@"^-?[0-9]{1,15}([.,][0-9]{1,15})?$")]
     private static partial Regex Decimal();

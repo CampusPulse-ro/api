@@ -338,6 +338,41 @@ public sealed class CampusVirtualQuestionnaireUnitTests
         Assert.Equal(expected3.OrderBy(f => f.Key), fields3.ToDictionary().OrderBy(f => f.Key));
     }
 
+    /// <summary>An essay begun on Campus Virtual, sent back as it was read, stays as Moodle stores it; changed, it is the new
+    /// text; left out or emptied, it goes.</summary>
+    [Fact]
+    public void An_essay_sent_back_as_read_keeps_its_formatting()
+    {
+        var (html, blank) = LabQuestionnaires.Content("full: page 3, blank");
+        var id = LabQuestionnaires.Page("full: page 3, blank").Questions.Single(q => q.Question.Kind == CampusVirtualQuestionnaireKind.Essay).Question.Id!.Value;
+        const string stored = "<p>The <strong>best</strong> labs:</p><ul><li>one</li><li>two</li></ul>";
+        QuestionnairePageForm Page(string essay) => Questionnaires.ParsePage(html,
+            blank.Append(new($"response_3_{id}", JsonSerializer.SerializeToElement(essay))).GroupBy(d => d.Key).ToDictionary(g => g.Key, g => g.Last().Value));
+        string? Sent(QuestionnairePageForm page, string? value)
+        {
+            var (fields, problems) = QuestionnaireAnswers.Fields(page, value is null ? [] : [new(id, Value: value)], requireAll: false);
+            Assert.Empty(problems);
+            return fields.SingleOrDefault().Value;
+        }
+
+        var page = Page(stored);
+        var question = page.Questions.Single(q => q.Question.Id == id).Question;
+        Assert.True(question.AnswerHasFormatting);
+        var read = question.Answer!.Value!;
+        Assert.Equal("The best labs:\none\ntwo", read);
+        Assert.Equal(stored, Sent(page, read));
+        Assert.Equal(stored, Sent(page, read.Replace("\n", "\r\n", StringComparison.Ordinal) + "\n"));
+        Assert.Equal(stored, Sent(page, "The best labs: one two")); // as phone apps before api#169 send it untouched
+        Assert.Equal("<p>The best labs:</p><p>one</p>", Sent(page, "The best labs:\none"));
+        Assert.Null(Sent(page, ""));
+        Assert.Null(Sent(page, null));
+
+        Assert.False(Page("<p>Line one</p><p>Line two</p>").Questions.Single(q => q.Question.Id == id).Question.AnswerHasFormatting);
+        // Escaped, a text of the longest allowed can be longer than what is sent: refused, not an error of ours.
+        Assert.Equal(CampusVirtualInputProblemKind.TooLong, Assert.Single(QuestionnaireAnswers.Fields(page,
+            [new(id, Value: new string('&', QuestionnaireAnswers.MaxEssayChars))], requireAll: false).Problems).Kind);
+    }
+
     [Fact]
     public void Answers_that_dont_fit_their_question_are_refused_each_with_its_question()
     {

@@ -78,6 +78,9 @@ public sealed record SubmissionState(CampusVirtualSubmissionStatus Status, bool 
 
     /// <summary>The text shows something plain text can't, so changing it from here would lose it.</summary>
     public bool TextHasEmbeddedFiles => TextHasFiles || MoodleText.HasEmbeddedFiles(TextHtml);
+
+    /// <summary>The text has formatting, which changing it from here loses.</summary>
+    public bool TextHasFormatting => MoodleText.HasFormatting(TextHtml);
 }
 
 /// <summary>Why the submission can't be edited now.</summary>

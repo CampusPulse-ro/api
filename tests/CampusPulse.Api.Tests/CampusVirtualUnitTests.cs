@@ -662,6 +662,25 @@ public sealed class CampusVirtualRulesTests
     public void Media_in_the_text_cant_be_kept_by_plain_text(string html, bool embedded) =>
         Assert.Equal(embedded, MoodleText.HasEmbeddedFiles(html));
 
+    /// <summary>What an edit in the apps would lose, and what Moodle's editors add to plain text by themselves (which doesn't
+    /// count).</summary>
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("just text", false)]
+    [InlineData("<p>One</p><p>Two &lt;b&gt;<br>three &amp; four</p>", false)]
+    [InlineData("<p dir=\"ltr\" style=\"text-align: left;\">One<br></p><div class=\"text_to_html\"><span lang=\"en\">two</span></div>", false)]
+    [InlineData("<p>One <strong>two</strong></p>", true)]
+    [InlineData("<ul><li>One</li></ul>", true)]
+    [InlineData("<p>See <a href=\"https://example.com\">this</a></p>", true)]
+    [InlineData("<p><span style=\"color: red;\">One</span></p>", true)]
+    [InlineData("<p style=\"text-align: center;\">One</p>", true)]
+    [InlineData("<p style=\"text-align: left; font-size: 20px\">One</p>", true)]
+    [InlineData("<p align=\"right\">One</p>", true)]
+    [InlineData("<p><img src=\"https://example.com/a.png\"></p>", true)]
+    [InlineData("<h3>One</h3>", true)]
+    public void Formatting_is_more_than_paragraphs_and_line_breaks(string html, bool formatted) =>
+        Assert.Equal(formatted, MoodleText.HasFormatting(html));
+
     [Fact]
     public void Text_goes_to_Moodle_as_paragraphs_and_comes_back_as_lines()
     {

@@ -580,6 +580,28 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
         Assert.Equal(["v2.pdf"], app.Moodle.Submissions[6].Files.Select(f => f.Name));
     }
 
+    /// <summary>A text formatted on Campus Virtual: said so, kept by a save that sends it as it was read, and plain once changed.</summary>
+    [PostgresFact]
+    public async Task A_formatted_text_says_so_and_stays_until_it_is_changed()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(6, 60, Course, "Lab", onlineText: true, files: true, maxFiles: 3)]);
+        const string stored = "<p>My <strong>answer</strong></p><ul><li>one</li></ul>";
+        app.Moodle.Submissions[6] = new FakeMoodle.Submission { Status = "draft", TextHtml = stored };
+
+        var read = await app.Read<CampusVirtualAssignmentDetail>(await app.Get(student, $"/me/campus-virtual/courses/{Course}/assignments/6"));
+        Assert.Equal((true, false), (read.Submission.TextHasFormatting, read.Submission.TextHasEmbeddedFiles));
+
+        var kept = await app.Read<CampusVirtualAssignmentDetail>(await app.Save(student, Course, 6, text: read.Submission.Text, files: [("a.pdf", new byte[] { 1 })]));
+        Assert.Equal(stored, app.Moodle.Submissions[6].TextHtml);
+        Assert.True(kept.Submission.TextHasFormatting);
+
+        var changed = await app.Read<CampusVirtualAssignmentDetail>(await app.Save(student, Course, 6, text: "My new answer"));
+        Assert.Equal("<p>My new answer</p>", app.Moodle.Submissions[6].TextHtml);
+        Assert.False(changed.Submission.TextHasFormatting);
+    }
+
     [PostgresFact]
     public async Task Submitting_for_grading_needs_a_draft_and_the_statement()
     {
