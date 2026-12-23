@@ -1743,6 +1743,15 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("display_name");
 
+                    b.Property<string>("EarlierEmail")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("earlier_email");
+
+                    b.Property<DateTimeOffset?>("EarlierEmailUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("earlier_email_until");
+
                     b.Property<string>("Email")
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)")

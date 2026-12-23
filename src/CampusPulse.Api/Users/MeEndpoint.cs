@@ -80,15 +80,7 @@ public static partial class MeEndpoint
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .Produces(StatusCodes.Status401Unauthorized);
 
-        app.MapDelete("/me/identities/upt-microsoft", UnlinkUpt)
-            .RequireAuthorization()
-            .RequireRateLimiting(RateLimitSetup.AccountPolicy)
-            .WithName("UnlinkUpt")
-            .WithTags("Users")
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .Produces(StatusCodes.Status401Unauthorized);
-
+        app.MapUptUnlink();
         app.MapAccountEmail();
         return app;
     }
@@ -253,61 +245,6 @@ public static partial class MeEndpoint
         }
     }
 
-    /// <summary>Unlinks the account's UPT Microsoft account: 204, also when none was linked. 409
-    /// <c>last-sign-in-method</c> when the account has no verified email, since it couldn't sign in again. The Campus
-    /// Virtual connection, made as that UPT account, is forgotten with it. The unlink is
-    /// remembered (<see cref="UnlinkedIdentity"/>): that UPT account is never linked to an account by itself again; signing
-    /// in with it asks the student to reconnect it or to make a new account.</summary>
-    internal static async Task<Results<NoContent, ProblemHttpResult>> UnlinkUpt(ClaimsPrincipal principal, CampusPulseDbContext db,
-        TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
-    {
-        var user = await Caller.Users(db, principal).FirstOrDefaultAsync(cancellationToken);
-        if (user is null)
-        {
-            return NoAccount();
-        }
-
-        var identity = await db.UserIdentities.SingleOrDefaultAsync(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft,
-            cancellationToken);
-        if (identity is null && user.EntraObjectId is null)
-        {
-            return TypedResults.NoContent();
-        }
-
-        if (user.Email is null)
-        {
-            return Problems.Of(StatusCodes.Status409Conflict, "last-sign-in-method", "UPT is the only way to sign in",
-                "This account has no verified email, so it couldn't sign in without UPT. Sign in with an email code first.");
-        }
-
-        if (identity is not null)
-        {
-            db.UserIdentities.Remove(identity);
-        }
-
-        var subject = identity?.Subject ?? user.EntraObjectId!;
-        var now = time.GetUtcNow();
-        if (await db.UnlinkedIdentities.FindAsync([UserIdentity.UptMicrosoft, subject, user.Id], cancellationToken) is { } earlier)
-        {
-            earlier.Again(now);
-        }
-        else
-        {
-            db.UnlinkedIdentities.Add(new UnlinkedIdentity(UserIdentity.UptMicrosoft, subject, user.Id, now));
-        }
-
-        // Campus Virtual was connected as that UPT account (CampusPulse-ro/api#86): its token goes with it.
-        if (await db.CampusVirtualConnections.FindAsync([user.Id], cancellationToken) is { } campusVirtual)
-        {
-            db.CampusVirtualConnections.Remove(campusVirtual);
-        }
-
-        user.UnlinkUpt();
-        await db.SaveChangesAsync(cancellationToken);
-        LogUptUnlinked(loggers.CreateLogger(LogCategory));
-        return TypedResults.NoContent();
-    }
-
     /// <summary>Records a request on a row this context loaded. False when the row was deleted after it was read (a
     /// DELETE /me overlapping this request): the update then matches no row, and the context is cleared so nothing of
     /// it is saved later.</summary>
@@ -363,7 +300,4 @@ public static partial class MeEndpoint
 
     [LoggerMessage(EventId = 21, Level = LogLevel.Information, Message = "UPT account linked")]
     private static partial void LogUptLinked(ILogger logger);
-
-    [LoggerMessage(EventId = 22, Level = LogLevel.Information, Message = "UPT account unlinked")]
-    private static partial void LogUptUnlinked(ILogger logger);
 }

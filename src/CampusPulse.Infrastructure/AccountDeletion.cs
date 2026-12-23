@@ -24,6 +24,7 @@ public static class AccountDeletion
         var emails = await db.Users.Where(u => u.Id == userId && u.Email != null).Select(u => u.Email!)
             .Concat(db.UserIdentities.Where(i => i.UserId == userId && i.Email != null).Select(i => i.Email!))
             .Concat(db.PreviousEmails.Where(p => p.UserId == userId).Select(p => p.Email))
+            .Concat(db.Users.Where(u => u.Id == userId && u.EarlierEmail != null).Select(u => u.EarlierEmail!))
             .ToListAsync(cancellationToken);
         var deleted = await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(cancellationToken);
         if (deleted == 0)

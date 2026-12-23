@@ -9,7 +9,8 @@ public sealed class AccountEmailTests(PostgresAppFactory factory) : IClassFixtur
 {
     private static string NewOid() => "oid-" + Guid.NewGuid().ToString("N");
 
-    /// <summary>A UPT account whose address another account has gets none; it adds one, and can then unlink UPT.</summary>
+    /// <summary>A UPT account that gives no address has none; it adds one, and can unlink UPT two weeks later: there is no earlier
+    /// address to send a code to (api#151).</summary>
     [PostgresFact]
     public async Task An_account_without_an_email_adds_one_and_can_then_unlink_UPT()
     {
@@ -21,8 +22,12 @@ public sealed class AccountEmailTests(PostgresAppFactory factory) : IClassFixtur
         var started = await app.Post("/me/email/start", new { email }, account.AccessToken);
         var verified = await app.Post("/me/email/verify", new { email = email.ToUpperInvariant(), code = app.Email.CodeFor(email) }, account.AccessToken);
         var again = await app.Post("/me/email/verify", new { email, code = "000000" }, account.AccessToken);
+        var tooSoon = await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
+        var problem = await tooSoon.Content.ReadFromJsonAsync<JsonElement>();
+        app.Clock.Advance(problem.GetProperty("availableAt").GetDateTimeOffset() - app.Clock.GetUtcNow());
         var unlinked = await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
 
+        Assert.Equal((HttpStatusCode.Conflict, "unlink-too-soon"), (tooSoon.StatusCode, problem.GetProperty("type").GetString()));
         Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
         Assert.Contains("add this address", app.Email.Sent.Single(m => m.To == email).Text);
         Assert.Equal(HttpStatusCode.OK, verified.StatusCode);

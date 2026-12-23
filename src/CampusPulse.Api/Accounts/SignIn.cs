@@ -148,11 +148,21 @@ public static class SignIn
 
     /// <summary>True when <paramref name="user"/> has a UPT account linked: an identity, or the previous release's
     /// <c>entra_object_id</c> (a UPT sign-in reaches the account either way). The one definition of "UPT linked", as
-    /// <c>uptLinked</c> in <c>Me</c> and in the 409 above, and for whether an email change needs the current address's
-    /// code.</summary>
+    /// <c>uptLinked</c> in <c>Me</c> and in the 409 above.</summary>
     public static async Task<bool> HasUptAsync(CampusPulseDbContext db, User user, CancellationToken cancellationToken) =>
         user.EntraObjectId is not null
         || await db.UserIdentities.AnyAsync(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft, cancellationToken);
+
+    /// <summary>True when changing <paramref name="user"/>'s email needs the code from its current address too: no UPT account is
+    /// linked, or its link doesn't stand for the owner (<see cref="UserIdentity.StandsForOwner"/>). A link of the previous
+    /// release (<c>entra_object_id</c> without an identity) is an old one.</summary>
+    public static async Task<bool> ChangeNeedsCurrentCodeAsync(CampusPulseDbContext db, User user, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var link = await db.UserIdentities.AsNoTracking().FirstOrDefaultAsync(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft,
+            cancellationToken);
+        return link is null ? user.EntraObjectId is null : !link.StandsForOwner(user, now);
+    }
 
     /// <summary>409 <c>upt-previously-linked</c>: the UPT account was unlinked from <paramref name="previous"/>, so it isn't
     /// linked by itself. <c>emailHint</c> is that account's email, masked; the client offers to reconnect it
