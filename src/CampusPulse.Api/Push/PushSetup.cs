@@ -27,6 +27,8 @@ public static class PushSetup
         });
         services.AddScoped<PushDelivery>();
         services.AddSingleton<TestNotificationLimit>();
+        services.AddSingleton<PushRetries>();
+        services.AddHostedService(provider => provider.GetRequiredService<PushRetries>());
         services.AddSingleton<PushReceiptChecker>();
         services.AddHostedService(provider => provider.GetRequiredService<PushReceiptChecker>());
         return services;

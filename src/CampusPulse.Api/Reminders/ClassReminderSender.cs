@@ -22,8 +22,8 @@ public sealed class ReminderOptions
 /// <summary>What one tick of <see cref="ClassReminderSender"/> did, in reminders (one per class, whatever the
 /// student's number of devices): <see cref="Due"/> found due and not yet sent, of which <see cref="Sent"/> reached
 /// the push service for at least one device, <see cref="AlreadySent"/> turned out to be recorded meanwhile (or the
-/// student's account was deleted), and <see cref="Retrying"/> certainly didn't reach it (it was unreachable or
-/// refused the request) and are left for the next tick. The rest were refused for every device (an uninstalled app).</summary>
+/// student's account was deleted), and <see cref="Retrying"/> didn't reach it, or may not have (it was unreachable, refused the
+/// request, or didn't answer in time) and are left for the next tick. The rest were refused for every device (an uninstalled app).</summary>
 public sealed record ClassReminderTick(int Due, int Sent, int AlreadySent, int Retrying)
 {
     public static readonly ClassReminderTick Nothing = new(0, 0, 0, 0);
@@ -50,6 +50,13 @@ public sealed partial class ClassReminderSender(IServiceScopeFactory scopes, Tim
     public static readonly TimeSpan MaxLead = TimeSpan.FromMinutes(ReminderSettings.MaxMinutesBefore);
 
     public static readonly TimeSpan KeepSent = TimeSpan.FromDays(2);
+
+    /// <summary>How often a reminder is sent again when the push service didn't answer in time, and so may have taken it: each copy
+    /// takes the place of the one before on the phone, but may ring again.</summary>
+    public const int MaxUncertain = 2;
+
+    // Per reminder, how often it went out without an answer; the ticks run one at a time.
+    private readonly Dictionary<Key, int> _uncertain = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -185,7 +192,7 @@ public sealed partial class ClassReminderSender(IServiceScopeFactory scopes, Tim
                     HighPriority = true,
                     TimeToLive = left,
                     ChannelId = device.ChannelFor(PushChannels.Default),
-                }));
+                }.ReplacingOn(device, ReplaceKey(reminder.Key))));
                 owners.Add(i);
             }
         }
@@ -193,17 +200,33 @@ public sealed partial class ClassReminderSender(IServiceScopeFactory scopes, Tim
         var tickets = await scope.ServiceProvider.GetRequiredService<PushDelivery>().SendEachAsync(messages, CancellationToken.None);
         var ticketsOf = owners.Zip(tickets).ToLookup(x => x.First, x => x.Second);
         var sent = Enumerable.Range(0, toSend.Count).Count(i => ticketsOf[i].Any(t => t.Ok));
-        // Not taken by the push service, for certain: give them back, so the next tick sends them while their class
-        // hasn't started. A timeout or an unreadable answer may hide an accepted message, so those stay recorded
-        // rather than risk a second notification; so do refusals (an uninstalled app), where sending again changes
-        // nothing.
+        // Not taken by the push service: give them back, so the next tick sends them while their class hasn't started. After a
+        // timeout or an unreadable answer it may have taken them: those are given back a few times only, the second copy taking
+        // the place of the first. Refusals (an uninstalled app) stay recorded: sending again changes nothing.
         var retry = Enumerable.Range(0, toSend.Count)
-            .Where(i => ticketsOf[i].All(t => PushDelivery.CertainlyNotSent(t.Error)))
+            .Where(i => ticketsOf[i].All(t => PushDelivery.IsServiceFailure(t.Error))
+                && (ticketsOf[i].All(t => PushDelivery.CertainlyNotSent(t.Error)) || MayRepeat(toSend[i].Key)))
             .Select(i => toSend[i])
             .ToList();
         await ReleaseAsync(db, retry, CancellationToken.None);
         return new ClassReminderTick(due.Count, sent, due.Count - toSend.Count, retry.Count);
     }
+
+    /// <summary>One more time without an answer for this reminder: whether it may go out again.</summary>
+    private bool MayRepeat(Key key)
+    {
+        var yesterday = key.Date.AddDays(-1);
+        foreach (var past in _uncertain.Keys.Where(k => k.Date < yesterday).ToList())
+        {
+            _uncertain.Remove(past);
+        }
+
+        return (_uncertain[key] = _uncertain.GetValueOrDefault(key) + 1) <= MaxUncertain;
+    }
+
+    /// <summary>What a reminder's copies share, so that one takes the place of the other (within Apple's 64 bytes).</summary>
+    private static string ReplaceKey(Key key) =>
+        string.Create(CultureInfo.InvariantCulture, $"class:{key.Date:yyyyMMdd}:{key.StartsAt:HHmm}:{key.SubjectId:N}");
 
     /// <summary>Records the reminders as sent, in one statement, and returns those this tick recorded: not the ones
     /// recorded meanwhile, nor those of a deleted account. Before the send, so a crash in between loses a reminder

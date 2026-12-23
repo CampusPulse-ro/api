@@ -1,3 +1,5 @@
+using CampusPulse.Domain.Push;
+
 namespace CampusPulse.Api.Push;
 
 /// <summary>
@@ -22,7 +24,9 @@ public interface IPushSender
 /// otherwise Android may hold it back to save battery), and <see cref="TimeToLive"/>, how long it's worth delivering to
 /// a phone that is offline (otherwise the push services keep it up to four weeks). <see cref="ChannelId"/>: the Android
 /// channel it arrives on, only one the device listed (Android shows nothing on a channel it doesn't have); null leaves it to
-/// Android, which has a "Miscellaneous" one for that. <see cref="Thread"/>: what it belongs to (a conversation): on Android it replaces the one shown for the same
+/// Android, which has a "Miscellaneous" one for that. <see cref="Replaces"/>: a key a later one with the same key takes the place of
+/// this one by, on both platforms (at most 64 bytes: Apple's limit); set through <see cref="ReplacingOn"/>.
+/// <see cref="Thread"/>: what it belongs to (a conversation): on Android it replaces the one shown for the same
 /// thing, on iOS they are stacked.</summary>
 public sealed record PushMessage(string To, string Title, string Body)
 {
@@ -35,6 +39,17 @@ public sealed record PushMessage(string To, string Title, string Body)
     public string? ChannelId { get; init; }
 
     public string? Thread { get; init; }
+
+    public string? Replaces { get; private init; }
+
+    public PushPlatform? Platform { get; private init; }
+
+    /// <summary>A copy sent again takes the place of the first on the phone, so sending it twice does no harm.</summary>
+    public bool Repeatable => Replaces is not null || (Thread is not null && Platform == PushPlatform.Android);
+
+    /// <summary>This message, for <paramref name="device"/>'s platform, taking the place of the one shown for <paramref name="key"/>
+    /// there (null: of none).</summary>
+    public PushMessage ReplacingOn(PushDevice device, string? key) => this with { Platform = device.Platform, Replaces = key };
 }
 
 /// <summary>Accepted (<see cref="Id"/> is the ticket to read the receipt of later), or refused with

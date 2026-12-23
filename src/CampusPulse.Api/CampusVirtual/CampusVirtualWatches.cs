@@ -297,7 +297,7 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
                 : $"{activity.Name}: open now" + (places is { } n ? string.Create(CultureInfo.InvariantCulture, $". {n} {(n == 1 ? "place" : "places")}") : "");
             watch.Read(activity.Name, opened, activity.Closes, now);
             watch.Notified(now);
-            return Notice(watch, "open", opened, body);
+            return Notice(watch, "open", opened, body, activity.Closes ?? now.AddDays(1));
         }
 
         watch.Read(activity.Name, opens, activity.Closes, now);
@@ -310,21 +310,22 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
             }
 
             var minutes = Math.Max(1, (int)Math.Ceiling((opens - now).TotalMinutes));
-            return Notice(watch, "soon", opens, string.Create(CultureInfo.InvariantCulture, $"{activity.Name} opens in {minutes} min, at {When(opens, now)}"));
+            return Notice(watch, "soon", opens, string.Create(CultureInfo.InvariantCulture, $"{activity.Name} opens in {minutes} min, at {When(opens, now)}"), opens);
         }
 
         return null;
     }
 
-    /// <summary>A notice for the inbox and the push: the course, the line; it opens the activity's panel.</summary>
-    private static NewNotification Notice(CampusVirtualWatch watch, string what, DateTimeOffset opens, string body)
+    /// <summary>A notice for the inbox and the push: the course, the line; it opens the activity's panel. What it says is true
+    /// until <paramref name="until"/>.</summary>
+    private static NewNotification Notice(CampusVirtualWatch watch, string what, DateTimeOffset opens, string body, DateTimeOffset until)
     {
         var quiz = watch.Kind == CampusVirtualWatchKind.QuizOpens;
         var title = watch.CourseName.Length > 0 ? watch.CourseName : watch.Name;
         return new NewNotification(quiz ? NotificationKind.QuizOpens : NotificationKind.SignupOpens,
             string.Create(CultureInfo.InvariantCulture, $"watch:{(quiz ? "quiz" : "signup")}:{watch.Cmid}:{what}:{opens.ToUnixTimeSeconds()}"),
             watch.CourseId, title, body, string.Create(CultureInfo.InvariantCulture, $"{(quiz ? "quiz" : "choice")}:{watch.Cmid}"), title, body,
-            InboxOnly: !watch.Asked);
+            InboxOnly: !watch.Asked, TrueUntil: until);
     }
 
     /// <summary>Romanian time, as a student reads it: the time today, else the day and time.</summary>
