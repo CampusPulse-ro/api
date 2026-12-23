@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Infrastructure;
@@ -150,6 +151,8 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
 
         var done = PollChecks.None;
         var found = new List<NewNotification>();
+        var graded = new List<CampusVirtualPopup>();
+        var gradeItems = new Dictionary<long, (long CourseId, long ItemId)>();
         try
         {
             if (checks.HasFlag(PollChecks.Announcements))
@@ -169,14 +172,14 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
             if (checks.HasFlag(PollChecks.Popups))
             {
                 state.PopupsAt = time.GetUtcNow();
-                found.AddRange(await PopupsAsync(open, state, found, cancellationToken));
+                found.AddRange(await PopupsAsync(open, state, found, graded, cancellationToken));
                 done |= PollChecks.Popups;
             }
 
             if (checks.HasFlag(PollChecks.Grades) || state.GradesSoon)
             {
                 (state.GradesAt, state.GradesSoon) = (time.GetUtcNow(), false);
-                await GradesAsync(open, state, cancellationToken); // tells each course's as it goes
+                await GradesAsync(open, state, gradeItems, cancellationToken); // tells each course's as it goes
                 done |= PollChecks.Grades;
             }
 
@@ -204,6 +207,8 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
         }
         finally
         {
+            found.AddRange(await FeedbackAsync(userId, graded, gradeItems, CancellationToken.None));
+
             // The inbox items and what the checks took as seen, saved together (the notifier saves this same context).
             await notifier.AddAsync(userId, found, CancellationToken.None);
             await db.SaveChangesAsync(CancellationToken.None);
@@ -260,9 +265,7 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
     {
         var feed = await forums.AnnouncementsAsync(open, null, cancellationToken);
         var seen = state.AnnouncementsSeenUntil ?? open.Row.ConnectedAt;
-        var found = feed.Items.Where(a => a.PostedAt > seen).Select(a => new NewNotification(NotificationKind.Announcement,
-            $"announcement:{a.DiscussionId}", a.CourseId, a.CourseName, a.Subject, $"discussion:{a.DiscussionId}", $"{a.CourseName}: {a.Subject}",
-            a.AuthorName.Length > 0 ? $"{a.AuthorName}: {a.Excerpt}" : a.Excerpt)).ToList();
+        var found = feed.Items.Where(a => a.PostedAt > seen).Select(Announcement).ToList();
         state.AnnouncementsSeenUntil = feed.Items.Select(a => a.PostedAt).OfType<DateTimeOffset>().Append(seen).Max();
         return found;
     }
@@ -272,7 +275,7 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
     /// itself; a receipt for the student's own hand-in and a forum one about a discussion already announced are left
     /// out.</summary>
     private async Task<IReadOnlyList<NewNotification>> PopupsAsync(OpenConnection open, CampusVirtualPollState state, IReadOnlyList<NewNotification> already,
-        CancellationToken cancellationToken)
+        List<CampusVirtualPopup> graded, CancellationToken cancellationToken)
     {
         var body = await moodle.ReadAsync(open.Session, MoodleFunctions.PopupNotifications, new MoodleParams().Add("useridto", open.Row.MoodleUserId)
             .Add("newestfirst", true).Add("limit", 20).Add("offset", 0), cancellationToken);
@@ -284,42 +287,122 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
             return [];
         }
 
-        var announced = already.Where(f => f.Kind == NotificationKind.Announcement).Select(f => f.Target).ToHashSet();
         var found = new List<NewNotification>();
-        foreach (var n in items.Where(n => MoodleJson.Number(n, "id") > seen && MoodleJson.Bool(n, "read") != true))
+        foreach (var popup in items.Where(n => MoodleJson.Number(n, "id") > seen && MoodleJson.Bool(n, "read") != true).Select(CampusVirtualPopup.Of))
         {
-            var id = MoodleJson.Number(n, "id")!.Value;
-            var kind = Popups.KindOf(n);
-            if (kind == PopupKind.Grading)
+            if (popup.Kind == PopupKind.Grading)
             {
                 state.GradesSoon = true;
+                graded.Add(popup);
                 continue;
             }
 
-            if (kind == PopupKind.OwnReceipt)
+            if (popup.Kind == PopupKind.OwnReceipt)
             {
                 continue;
             }
 
-            var url = MoodleJson.String(n, "contexturl") is { Length: > 0 } raw ? System.Net.WebUtility.HtmlDecode(raw) : null;
-            if (MoodleJson.String(n, "component") == "mod_forum" && url is not null && DiscussionOf(url) is { } discussion
-                && (announced.Contains($"discussion:{discussion}")
-                    || await db.Notifications.AnyAsync(x => x.UserId == open.Session.UserId && x.SourceKey == $"announcement:{discussion}", cancellationToken)))
+            var course = popup.Kind is PopupKind.Other or PopupKind.DueInAWeek ? null : await CourseAsync(open, popup, cancellationToken);
+            if (popup is { Kind: PopupKind.ForumPost, DiscussionId: { } discussion } && CampusVirtualNotices.IsFirstPost(popup, course) != false)
             {
-                continue;
+                var key = $"announcement:{discussion}";
+                if (already.Concat(found).Any(f => f.SourceKey == key)
+                    || await db.Notifications.AnyAsync(x => x.UserId == open.Session.UserId && x.SourceKey == key, cancellationToken))
+                {
+                    continue;
+                }
+
+                if (course is not null && await AnnouncementAsync(open, course.Id, discussion, cancellationToken) is { } announcement)
+                {
+                    found.Add(announcement); // read before the announcements check came to it: told as that would, once
+                    continue;
+                }
             }
 
-            var subject = MoodleText.Plain(MoodleJson.String(n, "subject") ?? "");
-            var context = MoodleText.Plain(MoodleJson.String(n, "contexturlname") ?? "");
-            found.Add(new NewNotification(NotificationKind.CampusVirtual, $"cv:{id}", null, subject, context, url, subject, context));
+            if (popup is { Kind: PopupKind.QuizOpens, Cmid: { } quiz, At: { } opens } && await db.Notifications.AnyAsync(x => x.UserId == open.Session.UserId
+                    && (x.SourceKey == CampusVirtualWatches.NoticeKey(quiz, "soon", opens) || x.SourceKey == CampusVirtualWatches.NoticeKey(quiz, "open", opens)), cancellationToken))
+            {
+                continue; // ours is there already
+            }
+
+            if (CampusVirtualNotices.Of(popup, course, time.GetUtcNow()) is { } notice)
+            {
+                found.Add(notice);
+            }
         }
 
         state.PopupsSeenUntil = Math.Max(seen, newest);
         return found;
     }
 
-    private static long? DiscussionOf(string url) =>
-        System.Text.RegularExpressions.Regex.Match(url, @"[?&]d=(\d+)") is { Success: true } m && long.TryParse(m.Groups[1].ValueSpan, out var d) ? d : null;
+    /// <summary>The course a notification is about: from its own data, a watch, or Campus Virtual (one read); null when none says.</summary>
+    private async Task<NoticeCourse?> CourseAsync(OpenConnection open, CampusVirtualPopup popup, CancellationToken cancellationToken)
+    {
+        var id = popup.CourseId;
+        if (id is null && popup.Cmid is { } cmid)
+        {
+            id = await db.CampusVirtualWatches.AsNoTracking().Where(w => w.UserId == open.Session.UserId && w.Cmid == cmid).Select(w => (long?)w.CourseId)
+                .FirstOrDefaultAsync(cancellationToken);
+            try
+            {
+                id ??= MoodleJson.Object(await moodle.ReadAsync(open.Session, MoodleFunctions.CourseModule, new MoodleParams().Add("cmid", cmid),
+                    cancellationToken), "cm") is { } cm ? MoodleJson.Number(cm, "course") : null;
+            }
+            catch (MoodleErrorException)
+            {
+                // Gone or hidden since: told without its course.
+            }
+        }
+
+        return id is { } courseId ? await CourseAsync(open.Session.UserId, courseId, cancellationToken) : null;
+    }
+
+    private async Task<NoticeCourse> CourseAsync(Guid userId, long courseId, CancellationToken cancellationToken) =>
+        await db.CampusVirtualCourses.AsNoTracking().Where(c => c.UserId == userId && c.CourseId == courseId)
+            .Select(c => new NoticeCourse(courseId, c.FullName, c.ShortName)).FirstOrDefaultAsync(cancellationToken) ?? new NoticeCourse(courseId, "", "");
+
+    /// <summary>The discussion as an announcement, when its course's news forum has it.</summary>
+    private async Task<NewNotification?> AnnouncementAsync(OpenConnection open, long courseId, long discussionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var feed = await forums.AnnouncementsAsync(open, courseId, cancellationToken);
+            return feed.Items.FirstOrDefault(a => a.DiscussionId == discussionId) is { } found ? Announcement(found) : null;
+        }
+        catch (Exception e) when (e is MoodleErrorException or CampusVirtualNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static NewNotification Announcement(CampusVirtualAnnouncement a) => new(NotificationKind.Announcement, $"announcement:{a.DiscussionId}", a.CourseId,
+        a.CourseName, a.Subject, $"discussion:{a.DiscussionId}", $"{a.CourseName}: {a.Subject}", a.AuthorName.Length > 0 ? $"{a.AuthorName}: {a.Excerpt}" : a.Excerpt);
+
+    /// <summary>What Campus Virtual said was graded and no grade was told for: comments only, a grade that isn't shown, or the grades
+    /// couldn't be read. <paramref name="gradeItems"/>: the grade items the check read, by activity.</summary>
+    private async Task<IReadOnlyList<NewNotification>> FeedbackAsync(Guid userId, IReadOnlyList<CampusVirtualPopup> graded,
+        IReadOnlyDictionary<long, (long CourseId, long ItemId)> gradeItems, CancellationToken cancellationToken)
+    {
+        var found = new List<NewNotification>();
+        foreach (var popup in graded.Where(p => p.Name.Length > 0 && p.Cmid is not null))
+        {
+            (long CourseId, long ItemId)? item = gradeItems.TryGetValue(popup.Cmid!.Value, out var known) ? known : null;
+            if (item is { } i)
+            {
+                // Told by this check, or by one between the grading and its notification (Moodle sends those from a queue).
+                var (prefix, since) = (string.Create(CultureInfo.InvariantCulture, $"grade:{i.CourseId}:{i.ItemId}:"), (popup.CreatedAt ?? time.GetUtcNow()).AddDays(-1));
+                if (await db.Notifications.AnyAsync(n => n.UserId == userId && n.SourceKey.StartsWith(prefix) && n.CreatedAt >= since, cancellationToken))
+                {
+                    continue;
+                }
+            }
+
+            var course = (popup.CourseId ?? item?.CourseId) is { } courseId ? await CourseAsync(userId, courseId, cancellationToken) : null;
+            found.Add(CampusVirtualNotices.Feedback(popup, course));
+        }
+
+        return found;
+    }
 
     /// <summary>The student's current courses (those that haven't ended) that CampusPulse keeps a row for. The courses list
     /// makes the rows; the poller never does, so it can't race the student's own requests to make one.</summary>
@@ -375,7 +458,8 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
     /// baseline), course by course: reading a course's grades keeps them as seen. A course whose grades Moodle answers with an
     /// error is left for the next time, the others are read; an unreachable Campus Virtual ends the check. The quiz counts on the
     /// way.</summary>
-    private async Task GradesAsync(OpenConnection open, CampusVirtualPollState state, CancellationToken cancellationToken)
+    private async Task GradesAsync(OpenConnection open, CampusVirtualPollState state, Dictionary<long, (long CourseId, long ItemId)> gradeItems,
+        CancellationToken cancellationToken)
     {
         var userId = open.Session.UserId;
         foreach (var (courseId, name) in await CurrentCoursesAsync(open, cancellationToken))
@@ -401,6 +485,14 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
             var found = new List<NewNotification>();
             var items = grades.Categories.SelectMany(c => c.Items).ToList();
             var quizzes = items.Where(i => i.Module == "quiz").ToList();
+            foreach (var item in items)
+            {
+                if (item.Cmid is { } cmid)
+                {
+                    gradeItems.TryAdd(cmid, (courseId, item.Id));
+                }
+            }
+
             var row = await db.CampusVirtualCourses.FirstOrDefaultAsync(c => c.UserId == userId && c.CourseId == courseId, cancellationToken);
             row?.QuizzesCounted(quizzes.Count, quizzes.Count(q => q.SubmittedAt is not null || q.Value.Grade is not null));
             if (previous is null)
@@ -456,47 +548,6 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
 
     [LoggerMessage(EventId = 871, Level = LogLevel.Information, Message = "Campus Virtual poll for {UserId} stopped: {Reason}")]
     private static partial void LogFailed(ILogger logger, Guid userId, string reason);
-}
-
-/// <summary>What one of Campus Virtual's own notifications is about, for the poller.</summary>
-public enum PopupKind
-{
-    Other,
-
-    /// <summary>Something was graded: an assignment's feedback (<c>feedbackavailable</c>), a quiz attempt graded.</summary>
-    Grading,
-
-    /// <summary>The receipt Moodle sends for the student's own hand-in (<c>submissionreceipt</c>).</summary>
-    OwnReceipt,
-}
-
-public static class Popups
-{
-    public static PopupKind KindOf(JsonElement notification)
-    {
-        var eventType = MoodleJson.String(notification, "eventtype") ?? "";
-        string? messageType = null;
-        if (MoodleJson.String(notification, "customdata") is { Length: > 0 } custom)
-        {
-            try
-            {
-                using var data = JsonDocument.Parse(custom);
-                messageType = data.RootElement.ValueKind == JsonValueKind.Object ? MoodleJson.String(data.RootElement, "messagetype") : null;
-            }
-            catch (JsonException)
-            {
-                // Not JSON: judged by the event type alone.
-            }
-        }
-
-        return messageType switch
-        {
-            "submissionreceipt" => PopupKind.OwnReceipt,
-            "feedbackavailable" => PopupKind.Grading,
-            _ when eventType.Contains("grad", StringComparison.OrdinalIgnoreCase) => PopupKind.Grading,
-            _ => PopupKind.Other,
-        };
-    }
 }
 
 /// <summary>

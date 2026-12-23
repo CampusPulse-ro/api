@@ -321,17 +321,22 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         return null;
     }
 
-    /// <summary>A notice for the inbox and the push: the course, the line; it opens the activity's panel. What it says is true
+    /// <summary>A notice for the inbox and the push: the course, the line; it opens the activity's panel. A quiz's takes the
+    /// place of Campus Virtual's own notice about the opening. What it says is true
     /// until <paramref name="until"/>.</summary>
     private static NewNotification Notice(CampusVirtualWatch watch, string what, DateTimeOffset opens, string body, DateTimeOffset until)
     {
         var quiz = watch.Kind == CampusVirtualWatchKind.QuizOpens;
         var title = watch.CourseName.Length > 0 ? watch.CourseName : watch.Name;
         return new NewNotification(quiz ? NotificationKind.QuizOpens : NotificationKind.SignupOpens,
-            string.Create(CultureInfo.InvariantCulture, $"watch:{(quiz ? "quiz" : "signup")}:{watch.Cmid}:{what}:{opens.ToUnixTimeSeconds()}"),
+            quiz ? NoticeKey(watch.Cmid, what, opens) : string.Create(CultureInfo.InvariantCulture, $"watch:signup:{watch.Cmid}:{what}:{opens.ToUnixTimeSeconds()}"),
             watch.CourseId, title, body, string.Create(CultureInfo.InvariantCulture, $"{(quiz ? "quiz" : "choice")}:{watch.Cmid}"), title, body,
-            InboxOnly: !watch.Asked, TrueUntil: until);
+            InboxOnly: !watch.Asked, TrueUntil: until, Replaces: quiz ? CampusVirtualNotices.QuizOpening(watch.Cmid) : null);
     }
+
+    /// <summary>The source key of our notice that a quiz opens "soon" or is "open".</summary>
+    public static string NoticeKey(long cmid, string what, DateTimeOffset opens) =>
+        string.Create(CultureInfo.InvariantCulture, $"watch:quiz:{cmid}:{what}:{opens.ToUnixTimeSeconds()}");
 
     /// <summary>Romanian time, as a student reads it: the time today, else the day and time.</summary>
     private static string When(DateTimeOffset instant, DateTimeOffset now)
