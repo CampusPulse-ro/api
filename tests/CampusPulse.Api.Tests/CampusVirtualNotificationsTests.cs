@@ -208,6 +208,27 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         [.. app.Moodle.Expo.Sends.SelectMany(s => s.Body.EnumerateArray())];
 
     [PostgresFact]
+    public async Task A_grade_that_is_not_a_number_is_told_in_moodles_words()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await Register(app, student, PushTesting.NewToken(), [.. PushChannels.All]);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        await lab.Poll(student.Id);
+
+        lab.Clock.Advance(TimeSpan.FromMinutes(5));
+        var item = lab.Grades["usergrades"]![0]!["gradeitems"]!.AsArray().Single(i => (long)i!["id"]! == 45)!;
+        (item["graderaw"], item["grademin"], item["grademax"]) = (2, 1, 2);
+        (item["gradeformatted"], item["rangeformatted"]) = ("Admis", "Respins&ndash;Admis");
+        await lab.Poll(student.Id, PollChecks.Grades);
+
+        const string told = "Homework 2 (submitted, awaiting grading): Admis";
+        Assert.Equal(told, Assert.Single((await Inbox(app, student)).Items).Body);
+        Assert.Equal(told, Assert.Single(PushedMessages(app)).GetProperty("body").GetString());
+    }
+
+    [PostgresFact]
     public async Task The_poller_tells_what_is_new_once_and_pushes_it_without_keeping_message_text()
     {
         using var lab = new Lab(factory);
