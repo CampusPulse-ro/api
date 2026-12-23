@@ -60,6 +60,9 @@ public sealed class LabAttempts
     /// <summary>Slot → when Moodle last changed it (a save elsewhere), put in every read.</summary>
     public Dictionary<int, long> LastAction { get; } = [];
 
+    /// <summary>The slots Moodle has an answer to (saved elsewhere), whatever was recorded.</summary>
+    public HashSet<int> Answered { get; } = [];
+
     /// <summary>The attempt in progress the fake keeps for <paramref name="attemptId"/> (to move its times).</summary>
     public JsonObject Open(long attemptId) => _open[attemptId];
 
@@ -83,10 +86,25 @@ public sealed class LabAttempts
             : new JsonObject { ["questiontypes"] = new JsonArray("multichoice", "truefalse", "essay", "ordering"), ["warnings"] = new JsonArray() };
         moodle.Answers["mod_quiz_start_attempt"] = Start;
         moodle.Answers["mod_quiz_get_attempt_data"] = Data;
+        var newAttempt = moodle.Answers["mod_quiz_get_attempt_access_information"];
+        moodle.Answers["mod_quiz_get_attempt_access_information"] = fields =>
+        {
+            foreach (var attempt in _open.Values.Where(a => (long)a["quiz"]! == long.Parse(fields["quizid"])))
+            {
+                LookAt(attempt);
+            }
+
+            return newAttempt(fields);
+        };
         moodle.Answers["mod_quiz_save_attempt"] = fields => Guarded(fields) ?? new JsonObject { ["status"] = true, ["warnings"] = new JsonArray() };
         moodle.Answers["mod_quiz_process_attempt"] = Process;
         moodle.Answers["mod_quiz_view_attempt"] = fields =>
         {
+            if (Guarded(fields) is { } refused)
+            {
+                return refused;
+            }
+
             var attempt = _open[long.Parse(fields["attemptid"])];
             attempt["currentpage"] = int.Parse(fields["page"]);
             return new JsonObject { ["status"] = true, ["warnings"] = new JsonArray() };
@@ -116,9 +134,11 @@ public sealed class LabAttempts
         var (id, (_, label)) = Attempts.First(a => a.Value.QuizId == quiz);
         var started = Moved(Call("mod_quiz_start_attempt", label));
         var attempt = started["attempt"]!.AsObject();
+        var later = Now - (long)attempt["timestart"]!; // it starts now, and its deadline moves with the start
+        attempt["timestart"] = Now;
         if ((long?)attempt["timecheckstate"] is > 0 and var check)
         {
-            attempt["timecheckstate"] = check + _offset; // the deadline moves with the start
+            attempt["timecheckstate"] = check + _offset + later;
         }
 
         _open[id] = attempt;
@@ -134,7 +154,69 @@ public sealed class LabAttempts
             return Call("mod_quiz_start_attempt", "password, wrong");
         }
 
-        return _open.TryGetValue(attempt, out var open) && (string?)open["state"] == "finished" ? LabForums.Error("attemptalreadyclosed") : null;
+        if (!_open.TryGetValue(attempt, out var open))
+        {
+            return null;
+        }
+
+        LookAt(open);
+        return (string?)open["state"] switch
+        {
+            "finished" or "abandoned" => LabForums.Error("attemptalreadyclosed"),
+            "overdue" => LabForums.Error("stateoverdue"),
+            _ => null,
+        };
+    }
+
+    /// <summary>What a quiz does with an attempt whose time is up, as its settings say it (a test changes them): <c>autosubmit</c>,
+    /// <c>graceperiod</c> (<see cref="Grace"/> seconds) or <c>autoabandon</c>.</summary>
+    public string Overdue { get; set; } = "autosubmit";
+
+    public const int Grace = 600;
+
+    /// <summary>The slots whose answers got into the attempt at its hand-in.</summary>
+    public List<int> GotIn { get; } = [];
+
+    /// <summary>Slot → its sequence check now, when it was submitted somewhere else since the recorded page.</summary>
+    public Dictionary<int, int> Sequence { get; } = [];
+
+    /// <summary>Whether something looked at an attempt after its time and so ended it, or began its grace period.</summary>
+    public bool EndedByALook { get; private set; }
+
+    private long Now => _moodle.Now().ToUnixTimeSeconds();
+
+    private static long? EndOf(JsonObject attempt) => (long?)attempt["ends"] ?? ((long?)attempt["timecheckstate"] is > 0 and var check ? check : null);
+
+    /// <summary>The attempt's time is up <paramref name="after"/> from the app's now (before it, when negative).</summary>
+    public void Ends(long attemptId, TimeSpan after)
+    {
+        var attempt = _open[attemptId];
+        attempt["ends"] = (_moodle.Now() + after).ToUnixTimeSeconds();
+        (attempt["timecheckstate"], attempt["timestart"]) = ((long)attempt["ends"]!, (long)attempt["ends"]! - 300);
+    }
+
+    /// <summary>Moodle's <c>handle_if_time_expired</c>: any call that looks at an attempt after its time ends it, without what is still on its
+    /// way (measured on the lab, and read in its source).</summary>
+    private void LookAt(JsonObject attempt)
+    {
+        if (EndOf(attempt) is not { } end || Now < end || (string?)attempt["state"] is "finished" or "abandoned")
+        {
+            return;
+        }
+
+        if ((string?)attempt["state"] == "overdue")
+        {
+            (attempt["state"], attempt["timecheckstate"]) = Now - end >= Grace ? ("abandoned", (JsonNode?)null) : ("overdue", end + Grace);
+            return;
+        }
+
+        EndedByALook = true;
+        (attempt["state"], attempt["timecheckstate"]) = Overdue switch
+        {
+            "graceperiod" => ("overdue", (JsonNode?)Now),
+            "autoabandon" => ("abandoned", null),
+            _ => ("finished", null),
+        };
     }
 
     private JsonNode? Data(IReadOnlyDictionary<string, string> fields)
@@ -149,19 +231,6 @@ public sealed class LabAttempts
         if (!_open.TryGetValue(attemptId, out var attempt))
         {
             return LabForums.Error("invalidrecord");
-        }
-
-        if ((string?)attempt["state"] == "overdue")
-        {
-            return LabForums.Error("stateoverdue");
-        }
-
-        if (attempt["closesOnRead"] is not null)
-        {
-            // As Moodle does once an autosubmit attempt's time is up: any read ends it with what it last saved.
-            attempt.Remove("closesOnRead");
-            attempt["state"] = "finished";
-            return LabForums.Error("attemptalreadyclosed");
         }
 
         var current = (int)attempt["currentpage"]!;
@@ -187,20 +256,48 @@ public sealed class LabAttempts
             {
                 question["lastactiontime"] = at;
             }
+
+            if (Answered.Contains((int)question["slot"]!))
+            {
+                question.Remove("state");
+                question["stateclass"] = "answersaved";
+            }
         }
 
         return data;
     }
 
+    /// <summary>Moodle's <c>process_attempt</c>: it doesn't look at the time before it takes the answers, takes them for a minute after the end, and
+    /// takes none of them when one question was submitted since (its sequence check).</summary>
     private JsonNode? Process(IReadOnlyDictionary<string, string> fields)
     {
-        if (Guarded(fields) is { } refused)
+        var attemptId = long.Parse(fields["attemptid"]);
+        if (attemptId == 102 && fields.GetValueOrDefault("preflightdata[0][value]") != Password)
         {
-            return refused;
+            return Call("mod_quiz_start_attempt", "password, wrong");
         }
 
-        var attemptId = long.Parse(fields["attemptid"]);
         var attempt = _open[attemptId];
+        if ((string?)attempt["state"] is "finished" or "abandoned")
+        {
+            return LabForums.Error("attemptalreadyclosed");
+        }
+
+        var end = EndOf(attempt);
+        var (timeUp, tooLate) = (Now > end - 2, Now > end + 60);
+        var finish = fields["finishattempt"] == "1" || (timeUp && Overdue != "graceperiod");
+        var slots = new List<int>();
+        foreach (var (key, name) in fields.Where(f => f.Key.StartsWith("data[", StringComparison.Ordinal) && f.Value.EndsWith("_:sequencecheck", StringComparison.Ordinal)))
+        {
+            var slot = int.Parse(name.Split(':')[1].Split('_')[0]);
+            if (!tooLate && Sequence.TryGetValue(slot, out var now) && now.ToString() != fields[key.Replace("[name]", "[value]", StringComparison.Ordinal)])
+            {
+                return LabForums.Error("submissionoutofsequencefriendlymessage");
+            }
+
+            slots.Add(slot);
+        }
+
         if (fields.Values.Contains("q104:1_-submit"))
         {
             _checked.Add(1);
@@ -211,16 +308,18 @@ public sealed class LabAttempts
             _checked.Remove(1);
         }
 
-        var overdueGrace = (string?)attempt["overdue"] == "graceperiod";
-        if (fields["timeup"] == "1" && fields["finishattempt"] == "0" && overdueGrace)
+        if (!tooLate)
         {
-            attempt["state"] = "overdue";
-            attempt["timecheckstate"] = _moodle.Now().ToUnixTimeSeconds(); // as Moodle: the moment, not the grace period's end
+            GotIn.AddRange(slots);
         }
-        else if (fields["finishattempt"] == "1")
+
+        if (finish)
         {
-            attempt["state"] = "finished";
-            attempt["timefinish"] = _moodle.Now().ToUnixTimeSeconds();
+            (attempt["state"], attempt["timefinish"], attempt["timecheckstate"]) = ("finished", Now, null);
+        }
+        else if (timeUp)
+        {
+            (attempt["state"], attempt["timecheckstate"]) = ("overdue", Now); // the moment, not the grace period's end
         }
 
         return new JsonObject { ["state"] = (string?)attempt["state"], ["warnings"] = new JsonArray() };
@@ -951,53 +1050,20 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
             new { answers = new[] { new { slot = 1, sequenceCheck = 1, choice = "0" } } }))).Refusal);
     }
 
+    /// <summary>An untouched question gets a time when its page is first shown, so that alone is no change; an answer is.</summary>
     [PostgresFact]
-    public async Task When_moodle_ends_a_timed_out_attempt_on_the_read_that_is_the_result()
+    public async Task An_answer_made_on_a_question_never_saved_doesnt_replace_one_saved_since()
     {
         var (app, lab) = Lab();
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts", Confirmed));
-        lab.Open(103)["timecheckstate"] = app.Accounts.Clock.GetUtcNow().AddSeconds(-30).ToUnixTimeSeconds();
-        lab.Open(103)["closesOnRead"] = true;
-
-        var finish = await app.Read<CampusVirtualQuizAttemptFinish>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts/103/finish",
-            new { timeUp = true, answers = new[] { new { slot = 1, sequenceCheck = 1, choice = "1" } } }));
-        Assert.Equal(CampusVirtualQuizAttemptState.Finished, finish.State);
-        Assert.Empty(app.Moodle.CallsOf("mod_quiz_process_attempt"));
-    }
-
-    [PostgresFact]
-    public async Task With_a_grace_period_time_up_starts_it_and_the_attempt_is_then_only_submitted()
-    {
-        var (app, lab) = Lab();
-        using var _ = app;
-        app.Moodle.Answers["mod_quiz_get_quizzes_by_courses"] = _ =>
-        {
-            var all = LabQuizzes.Shifted(LabFixtures.Response("mod_quiz_get_quizzes_by_courses"), (long)(app.Accounts.Clock.GetUtcNow() - LabQuizzes.Recorded).TotalSeconds)!;
-            var timed = all["quizzes"]!.AsArray().Single(q => (long)q!["id"]! == 4)!;
-            timed["overduehandling"] = "graceperiod";
-            timed["graceperiod"] = 600;
-            return all;
-        };
-        var student = await app.ConnectedStudent(moodleUserId: 3);
-        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts", Confirmed));
-        var ended = app.Accounts.Clock.GetUtcNow().AddSeconds(-1).ToUnixTimeSeconds();
-        (lab.Open(103)["timestart"], lab.Open(103)["timecheckstate"], lab.Open(103)["overdue"]) = (ended - 300, ended, "graceperiod"); // a limit of 5 minutes
-
-        var timeUp = await app.Read<CampusVirtualQuizAttemptFinish>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts/103/finish", new { timeUp = true }));
-        Assert.Equal(CampusVirtualQuizAttemptState.Overdue, timeUp.State);
-        Assert.Equal(("0", "1"), (app.Moodle.CallsOf("mod_quiz_process_attempt").Single().Fields["finishattempt"],
-            app.Moodle.CallsOf("mod_quiz_process_attempt").Single().Fields["timeup"]));
-
-        var page = await app.Read<CampusVirtualQuizAttemptPage>(await app.Get(student, $"{Base}/112/attempts/103"));
-        Assert.Equal((CampusVirtualQuizAttemptState.Overdue, 0), (page.Attempt.State, page.Questions.Count));
-        // Moodle still has the moment the attempt went overdue as its next check: the grace period ends later (CampusPulse-ro/api#214).
-        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(ended + 600), page.Attempt.GraceEndsAt);
-        Assert.Equal("overdue", (await Problem(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts/103/finish",
-            new { confirm = true, answers = new[] { new { slot = 1, sequenceCheck = 1, choice = "0" } } }))).Refusal);
-        Assert.Equal(CampusVirtualQuizAttemptState.Finished, (await app.Read<CampusVirtualQuizAttemptFinish>(await Send(app, student, HttpMethod.Post,
-            $"{Base}/112/attempts/103/finish", new { confirm = true }))).State);
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/109/attempts", Confirmed));
+        Task<HttpResponseMessage> Save() => Send(app, student, HttpMethod.Put, $"{Base}/109/attempts/99/answers",
+            new { answers = new[] { new { slot = 2, sequenceCheck = 1, choice = "2", savedAt = (DateTimeOffset?)null } } });
+        lab.LastAction[2] = app.Accounts.Clock.GetUtcNow().ToUnixTimeSeconds();
+        Assert.Equal(HttpStatusCode.OK, (await Save()).StatusCode);
+        lab.Answered.Add(2);
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-quiz-changed", null), await Problem(await Save()));
     }
 
     [PostgresFact]

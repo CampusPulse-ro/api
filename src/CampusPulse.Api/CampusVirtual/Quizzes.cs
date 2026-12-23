@@ -92,9 +92,11 @@ public enum CampusVirtualQuizAttemptState
 
 /// <summary>One of the student's attempts. <see cref="Grade"/>: out of the quiz's grade, when Moodle shows it.
 /// <see cref="ReviewAvailable"/>: the review can be read now (null: unknown, Moodle hides the quiz's review settings while
-/// it is closed: try it); <see cref="ReviewOpensAt"/>: when it will be, if later.</summary>
+/// it is closed: try it); <see cref="ReviewOpensAt"/>: when it will be, if later. <see cref="EndsAt"/>, of an open attempt: when its time
+/// is up, or its grace period ends once it is overdue (null: nothing ends it). <see cref="HandIn"/>: its end is seconds away, or has passed and
+/// nobody handed it in. It can't be continued then, only handed in: any other call about it is 409 <c>campus-virtual-quiz-hand-in</c>.</summary>
 public sealed record CampusVirtualQuizAttempt(long Id, int Number, CampusVirtualQuizAttemptState State, DateTimeOffset? StartedAt,
-    DateTimeOffset? FinishedAt, double? Grade, bool? ReviewAvailable, DateTimeOffset? ReviewOpensAt);
+    DateTimeOffset? FinishedAt, double? Grade, bool? ReviewAvailable, DateTimeOffset? ReviewOpensAt, DateTimeOffset? EndsAt = null, bool HandIn = false);
 
 /// <summary>
 /// A quiz for its panel (UX spec 06): window, rules, where an attempt is taken (<see cref="AttemptMode"/>, with
@@ -103,13 +105,15 @@ public sealed record CampusVirtualQuizAttempt(long Id, int Number, CampusVirtual
 /// <see cref="AccessRules"/>: Moodle's own sentences for the rules ("Time limit: 10 min"). <see cref="CvUrl"/>: the quiz's
 /// page on Campus Virtual (where an attempt not taken in the app is). <see cref="Restrictions"/>: what the client enforces
 /// during an in-app attempt (the secure window's rules). <see cref="Watched"/>: the student asked to be told when it opens (a
-/// <c>quizOpens</c> watch, api#101).
+/// <c>quizOpens</c> watch, api#101). <see cref="AttemptEnds"/>: always true. It says that this API keeps an attempt's last answers at its end:
+/// only the hand-in goes out then (409 <c>campus-virtual-quiz-hand-in</c>), and a finish always says what was left out. An API without the
+/// field ends attempts by looking at them, so clients take an attempt themselves only when it is there (else on Campus Virtual).
 /// </summary>
 public sealed record CampusVirtualQuiz(long Cmid, long Id, long CourseId, string Name, string IntroHtml, DateTimeOffset? OpensAt,
     DateTimeOffset? ClosesAt, CampusVirtualQuizState State, double? MaxGrade, CampusVirtualQuizRules Rules, CampusVirtualQuizAttemptMode AttemptMode,
     CampusVirtualQuizAttemptReason? Reason, IReadOnlyList<string> UnsupportedTypes, bool CanStart, IReadOnlyList<string> PreventReasons,
     IReadOnlyList<string> AccessRules, IReadOnlyList<CampusVirtualQuizAttempt> Attempts, double? BestGrade, string? OverallFeedbackHtml, string CvUrl,
-    CampusVirtualQuizRestrictions Restrictions, bool Watched = false);
+    CampusVirtualQuizRestrictions Restrictions, bool Watched = false, bool AttemptEnds = true);
 
 /// <summary>A question's state after the attempt, from Moodle's own (<c>gradedright</c>, <c>needsgrading</c>…);
 /// <see cref="Info"/> for a description, which has none.</summary>
@@ -234,6 +238,41 @@ public static class QuizRules
     /// overdue there, and the grace period's end only at a later read (CampusPulse-ro/api#214).</summary>
     public static DateTimeOffset? GraceEndOf(JsonElement quiz, DateTimeOffset? started, DateTimeOffset? check) =>
         EndOf(quiz, started)?.AddSeconds(MoodleJson.Number(quiz, "graceperiod") ?? 0) is { } end && !(check > end) ? end : check;
+
+    /// <summary>
+    /// How long before an attempt's end nothing may look at it any more. Moodle ends an attempt at the first call that looks at it after its
+    /// time (a page, a save, the summary, even the quiz's own card), without the answers still on their way, and in a quiz that doesn't count
+    /// late attempts not at all. A call sent before that moment has this long to reach Moodle.
+    /// </summary>
+    public static readonly TimeSpan EndingMargin = TimeSpan.FromSeconds(8);
+
+    /// <summary>The same for reading back what was just saved: Moodle has just shown how fast it answers.</summary>
+    public static readonly TimeSpan ReadBackMargin = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long after its end Moodle still takes an attempt's last answers (its <c>graceperiodmin</c>, a minute unless
+    /// the site changed it), and an overdue one's submission.</summary>
+    public static readonly TimeSpan LastAnswersTime = TimeSpan.FromMinutes(1);
+
+    /// <summary>How long after its end an attempt still waits for its hand-in, when nothing else ended it: a hand-in is better than Moodle
+    /// ending it by itself (its own task does within a minute or two of <see cref="LastAnswersTime"/>).</summary>
+    public static readonly TimeSpan HandInTime = TimeSpan.FromMinutes(5);
+
+    /// <summary>When Moodle ends the open attempt <paramref name="attempt"/> as it stands: its time, or its grace period's end once it is
+    /// overdue. Null: nothing ends it, or it has ended.</summary>
+    public static DateTimeOffset? DeadlineOf(JsonElement quiz, JsonElement attempt)
+    {
+        var (started, check) = (MoodleJson.Time(attempt, "timestart"), MoodleJson.Time(attempt, "timecheckstate"));
+        return AttemptStateOf(MoodleJson.String(attempt, "state")) switch
+        {
+            CampusVirtualQuizAttemptState.InProgress => check ?? EndOf(quiz, started),
+            CampusVirtualQuizAttemptState.Overdue => GraceEndOf(quiz, started, check),
+            _ => null,
+        };
+    }
+
+    /// <summary>Whether an attempt that ends at <paramref name="deadline"/> (<see cref="DeadlineOf"/>) may only be handed in now.</summary>
+    public static bool IsEnding(DateTimeOffset deadline, bool overdue, DateTimeOffset now, TimeSpan margin) =>
+        now >= deadline - margin && now < deadline + (overdue ? LastAnswersTime : HandInTime);
 
     // Moodle's review option bits (mod/quiz display_options): when each review setting applies.
     public const int During = 0x10000;

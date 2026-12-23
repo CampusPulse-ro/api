@@ -19,13 +19,17 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <item><c>gaps</c>: <see cref="Parts"/>, each gap's id → its values: the text, the option's value, the drag choice's
 /// value, the ticked checkboxes' values; an empty list leaves it empty.</item>
 /// </list>
-/// An answer replaces the question's whole response. <see cref="SavedAt"/> (optional): the question's <c>savedAt</c> on that
-/// read; when the question was saved since (another device, Campus Virtual in a browser), nothing is sent and the write
-/// answers 409 <c>campus-virtual-quiz-changed</c>.
+/// An answer replaces the question's whole response. <see cref="SavedAt"/>: the question's <c>savedAt</c> on that read, null
+/// when it had none; when the question was saved since (another device, Campus Virtual in a browser), nothing is sent and the
+/// write answers 409 <c>campus-virtual-quiz-changed</c>. <see cref="TypedAt"/>: when the student gave this answer (the last key, tap or
+/// drop), on the attempt's <c>serverTime</c> clock. With it the last answer given counts, however late it arrives: the question was
+/// "saved since" only if it was answered elsewhere after that moment, and neither <see cref="SavedAt"/> nor the sequence check decides. An answer
+/// that was sent before and got no reply is no "elsewhere" then. Send the time it was typed, never the time it is sent: one still to come counts as
+/// now, one from before the attempt as none.
 /// </summary>
 public sealed record CampusVirtualQuizAnswer(int Slot, int SequenceCheck, string? Choice = null, IReadOnlyList<string>? Choices = null,
     string? Text = null, string? Unit = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? Parts = null, IReadOnlyList<string>? Order = null,
-    DateTimeOffset? SavedAt = null);
+    DateTimeOffset? SavedAt = null, DateTimeOffset? TypedAt = null);
 
 /// <summary>
 /// A question of an attempt in progress. <see cref="Html"/>: its text, sanitised, with each gap's place
@@ -77,8 +81,12 @@ public sealed record CampusVirtualQuizAttemptSummary(CampusVirtualQuizAttemptInf
     int NotAnswered, int Flagged);
 
 /// <summary>A finished attempt: its state (<c>finished</c>, or <c>abandoned</c> past its grace period), and the quiz read
-/// again (its attempts with the grade and review as the quiz shows them now).</summary>
-public sealed record CampusVirtualQuizAttemptFinish(long AttemptId, CampusVirtualQuizAttemptState State, CampusVirtualQuiz Quiz);
+/// again (its attempts with the grade and review as the quiz shows them now). <see cref="LeftOut"/>: the slots of the
+/// request's answers, and of files that waited for the hand-in, that didn't get in (answered elsewhere later, closed, or too late), for
+/// the client to tell the student; always there, empty when everything got in. Never <c>inProgress</c>: an attempt that goes on is 409
+/// <c>timeNotUp</c>.</summary>
+public sealed record CampusVirtualQuizAttemptFinish(long AttemptId, CampusVirtualQuizAttemptState State, CampusVirtualQuiz Quiz,
+    IReadOnlyList<int> LeftOut);
 
 /// <summary>Body of <c>POST …/quizzes/{cmid}/attempts</c>: the quiz password, for a quiz that has one (Moodle checks it on
 /// every call of the attempt, so the API keeps it, encrypted, until the attempt ends). Starting an attempt starts its timer
@@ -102,9 +110,14 @@ public sealed record QuizFlagRequest(bool Flagged);
 /// Body of <c>POST …/attempts/{attemptId}/finish</c>. Finishing can't be undone: <see cref="Confirm"/> must be true, set by
 /// the client after its second confirmation step. <see cref="TimeUp"/>: the timer ran out (no confirmation): accepted only
 /// once Moodle's end of the attempt has passed, and it does what the quiz's overdue rule says (submit, start the grace
-/// period, or not count it). <see cref="Answers"/>: the last answers, saved in the same call.
+/// period, or not count it). <see cref="Answers"/>: the last answers, saved in the same call. With <see cref="TimeUp"/>, Campus
+/// Virtual takes them for about a minute after the end, as long as nothing has read the attempt since: send this before any
+/// other request about the attempt. Both together: submitted by the student in the last seconds. An answer it can't take any more (saved elsewhere since, or closed) is left out, and the
+/// attempt ends all the same. <see cref="FilesKept"/>: the slots whose files were answered <c>filesKept: true</c>; they go in
+/// without it, and with it <c>leftOut</c> names them also when the API restarted meanwhile and has them no more.
 /// </summary>
-public sealed record FinishQuizAttemptRequest(bool Confirm = false, bool TimeUp = false, IReadOnlyList<CampusVirtualQuizAnswer>? Answers = null);
+public sealed record FinishQuizAttemptRequest(bool Confirm = false, bool TimeUp = false, IReadOnlyList<CampusVirtualQuizAnswer>? Answers = null,
+    IReadOnlyList<int>? FilesKept = null);
 
 /// <summary>Why a quiz attempt's write (or start) isn't done now, from a fresh read: nothing was sent.</summary>
 public enum CampusVirtualQuizRefusal
@@ -133,7 +146,7 @@ public enum CampusVirtualQuizRefusal
     /// <summary>The question takes no answer now (checked, or blocked until the previous one is answered).</summary>
     QuestionClosed,
 
-    /// <summary>A finish with <c>timeUp</c> before Moodle's end of the attempt.</summary>
+    /// <summary>A finish with <c>timeUp</c> before Moodle's end of the attempt (<c>endsAt</c>): it goes on, and wasn't handed in.</summary>
     TimeNotUp,
 }
 

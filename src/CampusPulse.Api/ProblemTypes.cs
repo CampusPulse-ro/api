@@ -121,6 +121,9 @@ public static class ProblemTypes
             + "another plugin's item): answer it on Campus Virtual."),
         new("campus-virtual-submission-changed", [409], "The submission isn't the version the client showed (modifiedAt), or changed while its "
             + "files were uploaded: read it again. Nothing was sent."),
+        new("campus-virtual-quiz-hand-in", [409], "The attempt ends at endsAt, seconds away or already past, and any other request would end it without its last answers. "
+            + "Nothing was saved. Keep the answers, wait for endsAt, then finish with timeUp: true and the answers not known to be saved (in a grace period: "
+            + "with confirm). filesKept: these files go in with it."),
         new("campus-virtual-quiz-changed", [409], "These questions (slots) changed since the read the answers were given on (another device "
             + "or Campus Virtual in a browser saved them): read them again; nothing was sent."),
 

@@ -259,7 +259,7 @@ public static class OpenApiProblems
             ["historyAvailable"]);
         schemas[CampusVirtualQuizProblem] = Extended(document,
             "The 409 of a quiz attempt's calls: campus-virtual-quiz-not-in-app (attemptReason, unsupportedTypes), campus-virtual-quiz-not-allowed "
-            + "(refusal; preventReasons when an attempt can't start), campus-virtual-quiz-changed (slots); campus-virtual-quiz-password-needed, "
+            + "(refusal; preventReasons when an attempt can't start; endsAt with timeNotUp), campus-virtual-quiz-hand-in (endsAt, filesKept), campus-virtual-quiz-changed (slots); campus-virtual-quiz-password-needed, "
             + "campus-virtual-not-connected and campus-virtual-reconnect have none.",
             new Dictionary<string, IOpenApiSchema>
             {
@@ -271,6 +271,18 @@ public static class OpenApiProblems
                     Description = "The quiz's question types the app doesn't draw.",
                 },
                 ["refusal"] = EnumOf<CampusVirtual.CampusVirtualQuizRefusal>("Why the attempt doesn't take this now."),
+                ["endsAt"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.String,
+                    Format = "date-time",
+                    Description = "When the attempt ends. campus-virtual-quiz-hand-in: hand it in then, finish with timeUp: true and the answers not saved yet. "
+                        + "timeNotUp: it goes on until then.",
+                },
+                ["filesKept"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Boolean,
+                    Description = "campus-virtual-quiz-hand-in, for an essay's files: they have arrived and go in with that finish.",
+                },
                 ["preventReasons"] = new OpenApiSchema
                 {
                     Type = JsonSchemaType.Array,
