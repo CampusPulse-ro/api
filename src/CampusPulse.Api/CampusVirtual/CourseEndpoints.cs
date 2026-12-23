@@ -447,15 +447,19 @@ public static partial class CourseEndpoints
                     return;
                 }
 
-                var moodleType = content.ContentType?.MediaType;
-                response.ContentType = moodleType is null or "document/unknown" or "application/octet-stream" ? file.MimeType ?? "application/octet-stream"
-                    : moodleType;
+                var (type, inline) = FileAnswers.For(content.ContentType?.MediaType, file.MimeType, download);
+                response.ContentType = type;
+                if (type == FileAnswers.Pdf)
+                {
+                    response.Headers.ContentSecurityPolicy = SecurityHeaders.PdfContentSecurityPolicy;
+                }
+
                 if (content.ContentLength is { } length)
                 {
                     response.ContentLength = length;
                 }
 
-                var disposition = new ContentDispositionHeaderValue(download ? "attachment" : "inline");
+                var disposition = new ContentDispositionHeaderValue(inline ? "inline" : "attachment");
                 disposition.SetHttpFileName(System.IO.Path.GetFileName(file.FileName));
                 response.Headers.ContentDisposition = disposition.ToString();
                 await using var body = await answer.Content.ReadAsStreamAsync(http.RequestAborted);

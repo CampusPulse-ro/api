@@ -198,6 +198,7 @@ public static class ConversionEndpoints
         var disposition = new ContentDispositionHeaderValue("inline");
         disposition.SetHttpFileName(result.PdfName ?? "document.pdf");
         http.Response.Headers.ContentDisposition = disposition.ToString();
+        http.Response.Headers.ContentSecurityPolicy = SecurityHeaders.PdfContentSecurityPolicy;
         return TypedResults.PhysicalFile(result.PdfPath!, "application/pdf", lastModified: result.ConvertedAt,
             entityTag: result.ETag is null ? null : new EntityTagHeaderValue(result.ETag), enableRangeProcessing: true);
     }
