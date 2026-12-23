@@ -152,6 +152,18 @@ public static partial class Questionnaires
             actions.Any(a => a.GetValueOrDefault("action") == "resume"), intro, submissions);
     }
 
+    /// <summary>The response a page goes on with, from its buttons (0: none begun).</summary>
+    public static long ResponseId(string html) => Parse(html).QuerySelectorAll("[\\[args\\]]").Select(e => Args(e.GetAttribute("[args]") ?? ""))
+        .Where(a => a.GetValueOrDefault("action") is "nextpage" or "previouspage" or "submit")
+        .Select(a => long.TryParse(a.GetValueOrDefault("rid"), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0).FirstOrDefault();
+
+    /// <summary>Whether a start page's notice says that the student has answered already (Moodle gives the reason as text only: the
+    /// plugin's own words, in English and Romanian). It is a proof: Moodle says so only when a sent response keeps them from another.</summary>
+    public static bool SaysAnswered(string? notice) => notice is not null && Answered().IsMatch(notice);
+
+    [GeneratedRegex(@"\balready filled\b|\bcompletat deja\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Answered();
+
     /// <summary>A page of questions (<c>view_activity_page</c>): a page to answer, the answer to a save, or a submitted
     /// response's review (<see cref="QuestionnairePageForm.Completed"/>).</summary>
     public static QuestionnairePageForm ParsePage(string html, IReadOnlyDictionary<string, JsonElement> data)

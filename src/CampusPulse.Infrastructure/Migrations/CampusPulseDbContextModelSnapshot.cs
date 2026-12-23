@@ -377,6 +377,39 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.ToTable("campus_virtual_poll_states", (string)null);
                 });
 
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualQuestionnaireResponse", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("Cmid")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cmid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<long>("ResponseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("response_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.HasKey("UserId", "Cmid")
+                        .HasName("pk_campus_virtual_questionnaire_responses");
+
+                    b.HasIndex("At")
+                        .HasDatabaseName("ix_campus_virtual_questionnaire_responses_at");
+
+                    b.ToTable("campus_virtual_questionnaire_responses", (string)null);
+                });
+
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualQuizPassword", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1910,6 +1943,16 @@ namespace CampusPulse.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_campus_virtual_poll_states_users_user_id");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualQuestionnaireResponse", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.CampusVirtual.CampusVirtualConnection", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campus_virtual_questionnaire_responses_campus_virtual_conne");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.CampusVirtualQuizPassword", b =>

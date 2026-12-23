@@ -449,6 +449,9 @@ When you write a problem:
 - `campus_virtual_assignment_extensions`: an assignment's extension as the student's own read of it last said (the date,
   with the assignment's due and cut-off dates then), for the lists' `extensionDue` (#122), under their Campus Virtual
   connection.
+- `campus_virtual_questionnaire_responses`: whether a student's latest response to a questionnaire was begun, being sent or sent, and
+  when (never an answer), since Campus Virtual doesn't say once it has closed. Under their Campus Virtual connection; a year after its
+  last change it goes.
 - `document_conversions`: the converter's queue: a student's preview requests and own files to PDF (name, type, size,
   state; never content), under `users`. `document_previews` and `campus_virtual_file_contents`: the
   converted PDFs' index by content hash and which content each Campus Virtual file URL had (see
@@ -940,7 +943,7 @@ against the plugin's own templates, which are the same in UPT's 5.0.3 and in 5.3
 
 | Method + path | Answer |
 |---|---|
-| `GET /me/campus-virtual/questionnaires/{cmid}` | name, intro, `canAnswer` and Moodle's `notice` when not (closed, not open yet, answered already, not for this student), `inProgress` (a response saved but not submitted: answering continues it), `submissions` (`id`, Moodle's `submitted` text and `submittedAt`; listed only when the questionnaire lets students read their own back), `cvUrl` |
+| `GET /me/campus-virtual/questionnaires/{cmid}` | name, intro, `canAnswer` and Moodle's `notice` when not (closed, not open yet, answered already, not for this student), `latest` (the student's most recent response, or null: `id` (can be null), `status` `begun`, `sent` or `unknown`, `at`; see below), `inProgress` (true exactly when `latest` is `begun`: answering continues it while `canAnswer`), `submissions` (the responses known to be sent: `id`, Moodle's `submitted` text and `submittedAt`; listed only when the questionnaire lets students read their own back), `cvUrl` |
 | `GET …/questionnaires/{cmid}/pages/{page}` | page `page` (from 1): `hasPrevious`, `hasNext` (on the last page the response is submitted), `notice`, `questions`. A question: `id` (null for a label), `number`, `kind` (`label`, `yesNo`, `oneChoice`, `severalChoices`, `dropdown`, `rate`, `text`, `essay`, `number`, `date`, `slider`), `html` (sanitised, images through the file proxy), `required`, `options` (`value`, `html`, `other`: the "other" option, which takes a text), `rows` and `columns` of a rating (a column's `value` is a number, `-1` for `notApplicable`, or a named degree's own label; an Osgood scale's rows have `leftLabel`/`rightLabel`), `slider` (`min`, `max`, `step`, labels), `answer` saved so far, `answerHasFormatting` (an essay begun on Campus Virtual with more than paragraphs and line breaks: changing it saves it without them, so say so). **404** for a page it doesn't have, **409** `campus-virtual-not-allowed` with Moodle's notice when it can't be answered now |
 | `POST …/questionnaires/{cmid}/pages/{page}` | `{ answers, move: "next" \| "previous" }`: saves the page (its answers become exactly these: Moodle drops the saved answer of a question left out) and moves; answers the page Moodle moved to. An answer: `{ questionId, value }` (yes/no `"1"`/`"0"`, an option's `value`, a text, an essay as plain text (`answer.value` is plain text already: show and send it as it is; sent back as it was read, it stays as Campus Virtual has it, formatting included), a number, a date `YYYY-MM-DD`, a slider), `{ questionId, values }` (several options), `{ questionId, rows: { rowId: columnValue } }` (a rating), and `other` (the "other" option's text). Moving on needs every `required` question answered (**400** `required` per question); going back doesn't. **409** past the first or last page |
 | `POST …/questionnaires/{cmid}/submit` | `{ page, answers, confirm: true }` from the last page: saves it and submits; can't be undone (clients confirm twice; without `confirm` **400**). Answers the questionnaire read again (the new submission listed). **502** `campus-virtual-written` with `differs` (question ids): it was sent, and Campus Virtual shows other answers than those for these questions |
@@ -966,8 +969,16 @@ What is checked before a write and how it goes:
   was sent. Saves and submissions of one questionnaire wait for each other.
   **For the clients:** between the clearing and the submission the last page is empty on Campus Virtual. It goes on when the client goes
   away, but the API can be stopped or Campus Virtual fail in between. So keep what the student typed until the questionnaire is known to
-  be sent. After `mayBeWritten` or a dropped connection, load the questionnaire: `inProgress` true means it **wasn't sent**, and the
-  answers in the app are the only copy of that page: offer to send them again. `inProgress` false means it was sent.
+  be sent. After `mayBeWritten` or a dropped connection, load the questionnaire and compare `latest` with the one from before:
+  `sent` and different, it was sent; `begun`, or the same as before, it **wasn't**, and the answers in the app are the only copy of that
+  page (offer to send them again, or, with `canAnswer` false, say that they weren't sent before it closed); `unknown`, say that Campus
+  Virtual doesn't tell and link to it.
+- **"Sent" is said only when it's known** (#201). Campus Virtual lists a begun response among the sent ones, and the button that tells
+  them apart isn't there once the questionnaire has closed, or when students can't read their own responses. While it can be
+  answered, its first page says which response it goes on with. When it can't, `latest` is what the API last saw or did
+  (`campus_virtual_questionnaire_responses`): `begun` if it wasn't saved again since, `sent` if we saw or sent it so (or when Moodle's
+  notice says that it was answered already), and else `unknown`. **`inProgress` false is no proof that something was sent**, nor is a
+  feedback's: there, `submitted` is.
 - **What the page doesn't show, Moodle checks** (a text's maximum length, a number's digits, a checkbox maximum, a
   rating's "each column once"): it answers the same page with its notice and saves nothing, and the API answers **422**
   `campus-virtual-write-refused` with that notice in `reasons`.

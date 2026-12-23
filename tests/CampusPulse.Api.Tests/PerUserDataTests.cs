@@ -77,6 +77,7 @@ public sealed class PerUserDataTests
         Assert.Contains("document_conversions", walk.Reached);
         Assert.Contains("campus_virtual_watches", walk.Reached);
         Assert.Contains("campus_virtual_assignment_extensions", walk.Reached);
+        Assert.Contains("campus_virtual_questionnaire_responses", walk.Reached);
         Assert.True(walk.Offenders.Count == 0,
             "Every foreign key under users must be .OnDelete(DeleteBehavior.Cascade), or DELETE /me leaves "
             + "rows behind: " + string.Join("; ", walk.Offenders));

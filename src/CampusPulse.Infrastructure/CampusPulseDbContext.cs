@@ -78,6 +78,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<CampusVirtualAssignmentExtension> CampusVirtualAssignmentExtensions => Set<CampusVirtualAssignmentExtension>();
 
+    public DbSet<CampusVirtualQuestionnaireResponse> CampusVirtualQuestionnaireResponses => Set<CampusVirtualQuestionnaireResponse>();
+
     public DbSet<DocumentPreview> DocumentPreviews => Set<DocumentPreview>();
 
     public DbSet<CampusVirtualFileContent> CampusVirtualFileContents => Set<CampusVirtualFileContent>();
@@ -189,6 +191,17 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             extension.Property(e => e.AssignmentId).ValueGeneratedNever();
             extension.HasOne<CampusVirtualConnection>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
             extension.HasIndex(e => new { e.UserId, e.Cmid });
+        });
+
+        // Whether a student's latest response to a questionnaire was sent (api#201): under the Campus Virtual connection too.
+        modelBuilder.Entity<CampusVirtualQuestionnaireResponse>(response =>
+        {
+            response.ToTable("campus_virtual_questionnaire_responses");
+            response.HasKey(r => new { r.UserId, r.Cmid });
+            response.Property(r => r.Cmid).ValueGeneratedNever();
+            response.Property(r => r.State).HasConversion<string>().HasMaxLength(16);
+            response.HasOne<CampusVirtualConnection>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
+            response.HasIndex(r => r.At); // the yearly cleaning
         });
 
         // A student's "Remind me" for an opening (api#99): under the Campus Virtual connection, so disconnecting drops it.
