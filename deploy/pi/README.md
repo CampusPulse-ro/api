@@ -5,7 +5,7 @@ Two environments run on the Pi, each a systemd service behind nginx with its own
 | | stage | prod |
 |---|---|---|
 | URL | https://campuspulse-api-stage.thorsp.net | https://campuspulse-api.thorsp.net |
-| Deployed by | a green `ci.yml` run of a push to `main`, if it's still main's tip | a green `release.yml` run for a `vX.Y.Z` release on `main`, newer than the live one |
+| Deployed by | a green `ci.yml` run of a push to `main`, if it's newer than the live one | a green `release.yml` run for a `vX.Y.Z` release on `main`, newer than the live one |
 | Service / user | `campuspulse-api-stage` as `campuspulse-stage` (127.0.0.1:5093) | `campuspulse-api` as `campuspulse-prod` (127.0.0.1:5092) |
 | Database | `campuspulse_stage` | `campuspulse_prod` |
 
@@ -20,7 +20,7 @@ would let a fork PR run code on the Pi. Instead the Pi pulls:
    `campuspulse-deploy`.
 3. [`campuspulse-deploy`](campuspulse-deploy) trusts nothing it was given. It re-reads the run from
    GitHub (repo, workflow file, event, ref, conclusion, commit), deploys stage only when the commit is
-   still main's tip, and prod only for a release that isn't a pre-release or draft, whose commit is on
+   newer than the live one, and prod only for a release that isn't a pre-release or draft, whose commit is on
    `main`, and that is newer (in version order) than the live one. For prod it also verifies both
    files' **build attestation**: signed by GitHub for exactly `release.yml` at that tag and commit, so a
    file swapped into the release afterwards is refused.
@@ -42,7 +42,7 @@ sudo install -m 755 deploy/pi/campuspulse-deploy /usr/local/bin/campuspulse-depl
 
 ```bash
 campuspulse-deploy rollback stage                    # back to the healthy release before the live one
-campuspulse-deploy stage <ci-run-id> <sha> --force   # deploy a green main run that isn't the tip
+campuspulse-deploy stage <ci-run-id> <sha> --force   # deploy a green main run that isn't newer than the live one
 campuspulse-deploy prod <release-run-id> vX.Y.Z --force  # redeploy an older release
 journalctl -u campuspulse-api-stage -f               # the service's own output
 campuspulse-import-timetable stage --overrides overrides.yaml --dry-run Timetable*.xlsx  # the timetable import

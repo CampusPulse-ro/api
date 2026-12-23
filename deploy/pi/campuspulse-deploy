@@ -200,9 +200,13 @@ if [ ${#problems[@]} -gt 0 ]; then
 fi
 
 if [ "$env" = stage ]; then
-  tip=$(gh api "repos/$REPO/commits/main" --jq .sha)
-  if [ "$tip" != "$ref" ] && [ "$force" = 0 ]; then
-    log "deploy stage $version: superseded by main at ${tip:0:7}, skipping (use --force to deploy it anyway)"; exit 0
+  # Newer than what is live, not "still main's tip": while merges come faster than CI runs, no run would ever be the tip.
+  on=$(live_dir); on=${on:+$(basename "$on")}
+  if [ -n "$on" ] && [ "$on" != "$version" ] && [ "$force" = 0 ]; then
+    order=$(gh api "repos/$REPO/compare/$on...$ref" --jq .status)
+    if [ "$order" != ahead ]; then
+      log "deploy stage $version: not newer than the live $on ($order), skipping (use --force to deploy it anyway)"; exit 0
+    fi
   fi
 else
   IFS=$'\t' read -r rel_pre rel_draft < <(gh api "repos/$REPO/releases/tags/$ref" --jq '[.prerelease, .draft] | @tsv')
