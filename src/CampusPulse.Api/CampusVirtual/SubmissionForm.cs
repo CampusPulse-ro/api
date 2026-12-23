@@ -88,7 +88,8 @@ public sealed class SaveSubmissionForm
                         + "Virtual in a browser), nothing is sent: 409 campus-virtual-submission-changed, read it again. Absent: not checked."),
                     ["keep"] = Field(JsonSchemaType.String, "JSON, [\"<fileId>\", …]: submitted files to keep (their fileId in the "
                         + "submission's files), copied into the new set before the new files."),
-                    ["files"] = Field(JsonSchemaType.String, "JSON, [{ \"name\": \"report.pdf\", \"bytes\": 12345 }]: the new files. With keep "
+                    ["files"] = Field(JsonSchemaType.String, "JSON, [{ \"name\": \"report.pdf\", \"bytes\": 12345 }]: the new files, kept "
+                        + "under the names Moodle allows (without control characters and & < > \" ` | ' :). With keep "
                         + "or files, the submitted files become exactly the kept and the new ones; with neither, they stay. A save may not "
                         + "leave the submission empty (no file, no text): 400 empty."),
                     ["file"] = new OpenApiSchema
@@ -301,8 +302,12 @@ public static partial class SubmissionForm
             return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Statement)]);
         }
 
+        // Files without a new text: the stored text goes back unchanged (formatting, images and all), or Moodle refuses the
+        // save on an assignment with an online text (measured). Its words are counted all the same, as Moodle does at every save.
+        var textHtml = rules.OnlineText is null ? null
+            : changesText ? MoodleText.TextToHtml(text!) : MoodleText.Stored(before.TextHtml, before.SubmissionId);
         var problems = new List<CampusVirtualInputProblem>();
-        if (text is not null && Assignments.CheckText(text, rules) is { } textProblem)
+        if (textHtml is not null && Assignments.CheckText(textHtml, rules) is { } textProblem)
         {
             problems.Add(textProblem);
         }
@@ -351,10 +356,6 @@ public static partial class SubmissionForm
             return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Empty)]);
         }
 
-        // Files without a new text: the stored text goes back unchanged (formatting, images and all), or Moodle refuses the
-        // save on an assignment with an online text (measured).
-        var textHtml = rules.OnlineText is null ? null
-            : changesText ? MoodleText.TextToHtml(text!) : MoodleText.Stored(before.TextHtml, before.SubmissionId);
         long? filesItemId = null;
         if (sendsFiles)
         {
@@ -429,9 +430,33 @@ public static partial class SubmissionForm
             }
         }
 
-        await moodle.WriteAsync(open.Session, MoodleFunctions.SaveSubmission,
-            Assignments.SaveParams(rules, textHtml, filesItemId), token);
+        try
+        {
+            await moodle.WriteAsync(open.Session, MoodleFunctions.SaveSubmission, Assignments.SaveParams(rules, textHtml, filesItemId), token);
+        }
+        catch (MoodleWriteRefusedException e)
+        {
+            // Moodle saves each part on its own: what it refused one for (a limit the teacher just lowered) may have come after
+            // it replaced another. Its modification time says nothing then (measured), so the parts are compared.
+            throw new MoodleWriteRefusedException(e.Reasons, await MayHaveChangedAsync(moodle, open, before, assignmentId, token));
+        }
+
         return TypedResults.Ok(await CampusVirtualEndpoints.ReadDetailAsync(moodle, open, rules, campusFiles, extensions, time.GetUtcNow(), token));
+    }
+
+    private static async Task<bool> MayHaveChangedAsync(MoodleClient moodle, OpenConnection open, SubmissionState before, long assignmentId,
+        CancellationToken token)
+    {
+        static IEnumerable<object?> Parts(SubmissionState s) =>
+            [s.Status, s.ModifiedAt, s.TextHtml, .. s.Files.Select(f => (f.Name, f.Bytes)), .. s.Sources ?? []];
+        try
+        {
+            return !Parts(before).SequenceEqual(Parts(await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignmentId, token)));
+        }
+        catch (Exception e) when (e is MoodleErrorException or MoodleUnavailableException)
+        {
+            return true; // not known
+        }
     }
 
     /// <summary>The <c>keep</c> field: a JSON array of the submission's file ids, at most <see cref="MaxKept"/>; null when
@@ -491,7 +516,8 @@ public static partial class SubmissionForm
     }
 
     /// <summary>The <c>files</c> field: each entry a name of 1-255 characters without a path, and a size of at least
-    /// 0; null when it isn't that.</summary>
+    /// 0; null when it isn't that. The names as Moodle will keep them (<see cref="MoodleText.FileName"/>), so they are checked
+    /// and compared as such.</summary>
     internal static List<DeclaredFile>? Declared(string value)
     {
         List<DeclaredFile>? files;
@@ -505,8 +531,8 @@ public static partial class SubmissionForm
         }
 
         return files is not null && files.All(f => f is { Name.Length: > 0 and <= MaxNameChars, Bytes: >= 0 }
-            && f.Name.Trim() == f.Name && f.Name.IndexOfAny(['/', '\\', '\0']) < 0)
-            ? files
+            && f.Name.Trim() == f.Name && f.Name.IndexOfAny(['/', '\\', '\0']) < 0 && MoodleText.FileName(f.Name).Length > 0)
+            ? [.. files.Select(f => f with { Name = MoodleText.FileName(f.Name) })]
             : null;
     }
 }

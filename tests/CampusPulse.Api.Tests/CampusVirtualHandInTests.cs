@@ -16,7 +16,8 @@ public sealed class MoodleUploadNameTests
     [Theory]
     [InlineData("notițe laborator.pdf", "notițe laborator.pdf")]
     [InlineData("Proiect șăîâț ȘĂÎÂȚ v2.docx", "Proiect șăîâț ȘĂÎÂȚ v2.docx")]
-    [InlineData("report \"final\".pdf", "report %22final%22.pdf")]
+    [InlineData("report \"final\".pdf", "report final.pdf")]
+    [InlineData("Lab 3 & 4's.pdf", "Lab 3  4s.pdf")]
     [InlineData("plain.c", "plain.c")]
     public async Task A_file_name_goes_to_Moodle_as_raw_utf8(string name, string stored)
     {
@@ -100,6 +101,75 @@ public sealed class CampusVirtualHandInTests(PostgresAppFactory factory) : IClas
         // A save that would leave the submission empty (no file, no text) isn't sent: Moodle refuses one.
         Assert.Equal(["empty"], await KindsOf(await app.Save(student, Course, 5, keep: [])));
         Assert.Equal(saves, app.Moodle.CallsOf("mod_assign_save_submission").Count());
+    }
+
+    /// <summary>Names with characters Moodle drops (CampusPulse-ro/api#159): checked, sent and answered as Moodle keeps them, so a
+    /// corrected file beside the kept one is said to be a duplicate instead of being left out.</summary>
+    [PostgresFact]
+    public async Task Names_are_checked_as_Moodle_keeps_them()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(5, 50, Course, "Report", files: true, maxFiles: 3)]);
+
+        var first = await app.Read<CampusVirtualAssignmentDetail>(await app.Save(student, Course, 5, files: [("Lab 3 & 4's.pdf", [1])]));
+        var stored = Assert.Single(first.Submission.Files);
+        Assert.Equal("Lab 3  4s.pdf", stored.Name);
+
+        var (status, type, body) = await CampusVirtualApp.ProblemOf(
+            await app.Save(student, Course, 5, files: [("Lab 3 & 4's.pdf", [1, 2])], keep: [stored.FileId!.Value]));
+        Assert.Equal((HttpStatusCode.BadRequest, "campus-virtual-invalid-input", "duplicate", "Lab 3  4s.pdf"), (status, type,
+            body.GetProperty("inputProblems")[0].GetProperty("kind").GetString(), body.GetProperty("inputProblems")[0].GetProperty("name").GetString()));
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid-request"), await AccountsApp.Problem(await app.Save(student, Course, 5, files: [("&", [1])])));
+    }
+
+    /// <summary>A file Moodle leaves out in a 200 answer stops the save: nothing is handed in without it.</summary>
+    [PostgresFact]
+    public async Task A_file_Moodle_leaves_out_stops_the_save()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(5, 50, Course, "Report", files: true, maxFiles: 3)]);
+        app.Moodle.Override = call => call.Function == "upload" && call.Files.Single().FileName == "big.pdf"
+            ? FakeMoodle.Json(new[] { new { filename = "big.pdf", errortype = "fileoversized", error = "The file is too large." } })
+            : null;
+
+        var (status, type, body) = await CampusVirtualApp.ProblemOf(await app.Save(student, Course, 5, files: [("a.pdf", [1]), ("big.pdf", [2])]));
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "campus-virtual-write-refused", "The file is too large."),
+            (status, type, body.GetProperty("reasons")[0].GetString()));
+        Assert.False(body.TryGetProperty("changed", out _));
+        Assert.Empty(app.Moodle.CallsOf(MoodleFunctions.SaveSubmission));
+    }
+
+    /// <summary>The words of the text that goes out are counted before anything is sent, a stored one's too; and when Moodle
+    /// refuses all the same, having replaced the files, the answer says to read again.</summary>
+    [PostgresFact]
+    public async Task A_refused_text_doesnt_replace_the_files_unnoticed()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(5, 50, Course, "Report", onlineText: true, wordLimit: 3, files: true, maxFiles: 3)]);
+        app.Moodle.Submissions[5] = new FakeMoodle.Submission { Status = "draft", TextHtml = "<p>one two three four</p>", Files = [("old.pdf", 3)] };
+
+        var (status, _, body) = await CampusVirtualApp.ProblemOf(await app.Save(student, Course, 5, files: [("new.pdf", [1])]));
+        Assert.Equal((HttpStatusCode.BadRequest, "tooManyWords", 4), (status, body.GetProperty("inputProblems")[0].GetProperty("kind").GetString(),
+            body.GetProperty("inputProblems")[0].GetProperty("words").GetInt32()));
+        Assert.Empty(app.Moodle.CallsOf("upload"));
+
+        // The teacher lowers the limit between our read and the save.
+        app.Moodle.Override = call =>
+        {
+            if (call.Function == MoodleFunctions.SaveSubmission)
+            {
+                app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(5, 50, Course, "Report", onlineText: true, wordLimit: 1, files: true, maxFiles: 3)]);
+            }
+
+            return null;
+        };
+        (status, var type, body) = await CampusVirtualApp.ProblemOf(await app.Save(student, Course, 5, text: "one two", files: [("new.pdf", [1])]));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "campus-virtual-write-refused", true), (status, type, body.GetProperty("changed").GetBoolean()));
+        Assert.Equal(["new.pdf"], app.Moodle.Submissions[5].Files.Select(f => f.Name));
     }
 
     [PostgresFact]

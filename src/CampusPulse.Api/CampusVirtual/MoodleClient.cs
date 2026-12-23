@@ -40,9 +40,12 @@ public sealed class MoodleErrorException(string errorCode, string? moodleMessage
 
 /// <summary>Moodle answered a write but didn't make the change: <c>status: false</c>, or warnings (their texts, as
 /// plain text).</summary>
-public sealed class MoodleWriteRefusedException(IReadOnlyList<string> reasons) : Exception("Campus Virtual didn't make the change.")
+public sealed class MoodleWriteRefusedException(IReadOnlyList<string> reasons, bool changed = false) : Exception("Campus Virtual didn't make the change.")
 {
     public IReadOnlyList<string> Reasons { get; } = reasons;
+
+    /// <summary>Moodle refused, yet what was there may have changed (it saves a submission part by part): it must be read again.</summary>
+    public bool Changed { get; } = changed;
 }
 
 /// <summary>A file sent for upload ended before the size it was declared with.</summary>
@@ -334,12 +337,15 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
     /// <paramref name="itemId"/> (<c>/webservice/upload.php</c>), with its Content-Length known so Moodle gets a plain
     /// upload. Nothing is submitted: a draft area becomes part of a submission only through
     /// <see cref="MoodleFunctions.SaveSubmission"/>. The caller has checked the file against the assignment's type and
-    /// size limits. A <paramref name="content"/> shorter than <paramref name="length"/> throws
+    /// size limits. It is stored under <see cref="MoodleText.FileName"/>; a file Moodle leaves out (one with that name is there
+    /// already, it is over the site's limit) throws <see cref="MoodleWriteRefusedException"/> with its reason, so nothing is saved
+    /// without it. A <paramref name="content"/> shorter than <paramref name="length"/> throws
     /// <see cref="UploadTooShortException"/>; one that is longer is left with the rest unread (the caller checks).
     /// </summary>
     public async Task UploadDraftFileAsync(MoodleSession session, long itemId, string fileName, string? contentType, Stream content,
         long length, CancellationToken cancellationToken)
     {
+        fileName = MoodleText.FileName(fileName);
         Allow(MoodleFunctions.DraftUpload, MoodleFunctions.Write, "write");
         CheckBackground(session, MoodleFunctions.DraftUpload, write: true);
         // The file's name goes as raw UTF-8 in filename="…", as browsers send it: Moodle (PHP) reads only that parameter,
@@ -377,6 +383,14 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             {
                 outcome = "refused";
                 throw new MoodleWriteRefusedException([]);
+            }
+
+            // A file it didn't store comes in that same list, with an error instead (upload.php; measured).
+            var errors = body.EnumerateArray().Where(f => Text(f, "error") is not null || Text(f, "errortype") is not null).ToList();
+            if (errors.Count > 0)
+            {
+                outcome = "refused " + (Text(errors[0], "errortype") is { } reason && ErrorCodeShape().IsMatch(reason) ? reason : "unknown");
+                throw new MoodleWriteRefusedException([.. errors.Select(e => MoodleText.Plain(Text(e, "error") ?? ""))]);
             }
         }
         catch (Exception e) when (TooShort(e) is { } tooShort)

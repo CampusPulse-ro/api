@@ -112,7 +112,7 @@ public static class CampusVirtualProblems
     public static ProblemHttpResult WriteRefused(MoodleWriteRefusedException e) => Problems.Of(StatusCodes.Status422UnprocessableEntity,
         "campus-virtual-write-refused", "Campus Virtual didn't make the change",
         string.Join(" ", e.Reasons.Where(r => r.Length > 0)) is { Length: > 0 } detail ? detail : null,
-        new Dictionary<string, object?> { ["reasons"] = e.Reasons });
+        e.Changed ? new Dictionary<string, object?> { ["reasons"] = e.Reasons, ["changed"] = true } : new Dictionary<string, object?> { ["reasons"] = e.Reasons });
 }
 
 /// <summary>A problem found deep inside a Campus Virtual request (a quiz attempt's fresh read refusing it):

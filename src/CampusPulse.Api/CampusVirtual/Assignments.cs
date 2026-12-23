@@ -187,7 +187,7 @@ public sealed record PickedFile(string Name, long Bytes);
 /// parsing Moodle's answers, deciding what the student may do, checking what they want to send, and building the write
 /// calls' parameters. Measured on Moodle 5.2 (cv.upt.ro's version), and the reason for each check here:
 /// <list type="bullet">
-/// <item>the word limit is enforced by Moodle, but file type, count and size are NOT through the web service (a .txt was
+/// <item>the word limit is enforced by Moodle (after the files were already replaced), but file type, count and size are NOT through the web service (a .txt was
 /// stored in a PDF-only assignment): the API checks them before uploading;</item>
 /// <item>saving files replaces the whole set; saving without <c>files_filemanager</c> keeps the files;</item>
 /// <item>but saving without the online text fails (<c>dmlwriteexception</c>) when the assignment has one: Moodle saves
@@ -390,6 +390,8 @@ public static class Assignments
         return new CampusVirtualActions(reason is null, submitForGrading, reason);
     }
 
+    /// <summary>The text to send (HTML or plain) against the word limit. Moodle checks it too, but too late: it refuses the text
+    /// and still replaces the files (measured, CampusPulse-ro/api#159).</summary>
     public static CampusVirtualInputProblem? CheckText(string text, CampusVirtualAssignment rules)
     {
         if (rules.OnlineText?.WordLimit is not { } limit)

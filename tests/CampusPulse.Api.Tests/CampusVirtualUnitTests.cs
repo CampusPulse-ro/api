@@ -591,12 +591,36 @@ public sealed class CampusVirtualRulesTests
         Assert.Equal(CampusVirtualNotEditable.Closed, Assignments.Allowed(closed, State(), Now).Reason);
     }
 
+    /// <summary>The numbers are Moodle's own: what its word limit's refusal said for each text on the lab (2026-12-23).</summary>
     [Theory]
-    [InlineData("don't stop: e-mail the lab's report in 1.5 days, ok", 10)]
-    [InlineData("Ștergerea fișierelor, snake_case și numere 2,5 merg bine", 9)]
-    [InlineData("one two three four five six seven eight nine ten", 10)]
+    [InlineData("<p>See https://example.org/a/b/c?x=1&amp;y=2 e.g. i.e. U.S.A. for more-details</p>", 7)]
+    [InlineData("<ul><li>• one</li><li>• two - three</li><li>– four</li></ul>", 7)]
+    [InlineData("<p>one—two – three-four 5–6</p>", 5)]
+    [InlineData("<p>a — b – c - d</p>", 5)]
+    [InlineData("<p>f<strong>oo</strong>bar baz<br>qux<br />quux</p><p>next</p>", 5)]
+    [InlineData("<table><tr><td>a</td><td>b</td></tr></table>", 2)]
+    [InlineData("<p>one&nbsp;two three&#160;four</p>", 4)]
+    [InlineData("<p>a &lt; b &amp;&amp; c &gt; d &lt;tag&gt;</p>", 8)]
+    [InlineData("<p>if (a &lt;b) x_y = 1.5;</p>", 6)]
+    [InlineData("<p>Ștergerea fișierelor, snake_case și numere 2,5 merg bine</p>", 8)]
+    [InlineData("<p>da 😀 nu 👍🏽 ok</p>", 5)]
+    [InlineData("<p>a\tb\n c</p>", 3)]
+    [InlineData("<p>one\r\ntwo</p>\r\n<p>three</p>", 3)]
+    [InlineData("<p>don't “stop” l'eau &#039;x&#039; &quot;y&quot;</p>", 5)]
+    [InlineData("<p>a\u200bb c\u3000d\u2003e</p>", 4)]
+    [InlineData("one two three\nfour", 4)]
     [InlineData("", 0)]
     public void Words_are_counted_as_Moodle_counts_them(string text, int words) => Assert.Equal(words, MoodleText.CountWords(text));
+
+    [Theory]
+    [InlineData("Lab 3 & 4's.txt", "Lab 3  4s.txt")] // measured on the lab
+    [InlineData("Schiță & notă.png", "Schiță  notă.png")]
+    [InlineData("a<b>\"c\"`|:d.pdf", "abcd.pdf")]
+    [InlineData("notes\u0007.md", "notes.md")]
+    [InlineData("raport (final) v2_ok-1.pdf", "raport (final) v2_ok-1.pdf")]
+    [InlineData("..", "")]
+    [InlineData("&", "")]
+    public void File_names_are_kept_as_Moodle_keeps_them(string name, string kept) => Assert.Equal(kept, MoodleText.FileName(name));
 
     [Fact]
     public void Text_and_files_are_checked_against_the_rules()

@@ -343,6 +343,8 @@ public static class ForumPosting
             problems.Add(new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TooMany, Max: maxAttachments));
         }
 
+        problems.AddRange(files.GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)
+            .Select(g => new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Duplicate, Name: g.Key)));
         var limit = Math.Min(maxBytes ?? apiLimit, apiLimit);
         problems.AddRange(files.Where(f => f.Bytes > limit)
             .Select(f => new CampusVirtualInputProblem(CampusVirtualInputProblemKind.TooBig, Name: f.Name, MaxBytes: limit)));

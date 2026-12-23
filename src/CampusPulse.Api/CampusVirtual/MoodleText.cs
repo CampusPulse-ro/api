@@ -75,14 +75,19 @@ public static partial class MoodleText
         return html.ToString();
     }
 
-    /// <summary>Words as Moodle counts them (<c>count_words</c>): apostrophes and dashes join, <c>_</c> splits, 1.5 is
-    /// one (mobile's <c>countWords</c>, checked against Moodle 5.2).</summary>
-    public static int CountWords(string text)
+    /// <summary>Words as Moodle 5.2 counts them in an HTML text (<c>count_words</c>, ported; its own counts are the test's): what is
+    /// between spaces, control characters and long dashes (– —). A link, <c>1.5</c>, <c>x_y</c> or a bullet is one word; the end
+    /// of a block separates words, that of an inline tag doesn't. Plain text is counted the same way.</summary>
+    public static int CountWords(string html)
     {
-        var plain = WordJoiners().Replace(text.Replace('_', ' '), "");
-        plain = DecimalPoint().Replace(plain, "$1$2");
-        return Word().Count(plain);
+        var text = LooseLessThan().Replace(html, "$1");
+        text = Tag().Replace(SeparatingTag().Replace(text, "$1 "), "");
+        return Word().Count(System.Net.WebUtility.HtmlDecode(text));
     }
+
+    /// <summary>A file's name as Moodle keeps it (<c>PARAM_FILE</c>): without control characters and <c>&amp; &lt; &gt; " ` | ' : \ /</c>,
+    /// nothing in their place (<c>Lab 3 &amp; 4.pdf</c> is <c>Lab 3  4.pdf</c>). Empty when nothing is left.</summary>
+    public static string FileName(string name) => NotInFileNames().Replace(name, "") is var clean && clean is "." or ".." ? "" : clean;
 
     /// <summary>Whether an online text shows files or media plain text can't: images pasted on the website (Moodle keeps them
     /// with the text and gives their address as <c>…/webservice/pluginfile.php/…/assignsubmission_onlinetext/…</c>; measured,
@@ -144,14 +149,19 @@ public static partial class MoodleText
     [GeneratedRegex(@"\r?\n")]
     private static partial Regex LineBreak();
 
-    [GeneratedRegex("['\"’-]")]
-    private static partial Regex WordJoiners();
+    /// <summary>A <c>&lt;</c> on a word that opens no tag (<c>a &lt;b</c> typed as it is).</summary>
+    [GeneratedRegex(@"(\w|^|\s)<(?![^<>]*>)(?=\w)")]
+    private static partial Regex LooseLessThan();
 
-    [GeneratedRegex(@"([0-9])[.,]([0-9])")]
-    private static partial Regex DecimalPoint();
+    /// <summary>A closing tag that ends a word (any but the inline ones), or a line break.</summary>
+    [GeneratedRegex(@"(</(?!a>|b>|del>|em>|i>|ins>|s>|small>|span>|strong>|sub>|sup>|u>)\w+>|<br>|<br\s*/>)")]
+    private static partial Regex SeparatingTag();
 
-    [GeneratedRegex(@"[\p{L}\p{N}]+")]
+    [GeneratedRegex(@"[^\p{Z}\p{Cc}—–]+")]
     private static partial Regex Word();
+
+    [GeneratedRegex("[\\p{Cc}&<>\"`|':\\\\/]")]
+    private static partial Regex NotInFileNames();
 }
 
 /// <summary>Reading Moodle's answers defensively: Moodle omits fields depending on the activity and the site's version,

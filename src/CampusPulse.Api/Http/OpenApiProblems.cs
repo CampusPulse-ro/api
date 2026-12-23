@@ -311,7 +311,16 @@ public static class OpenApiProblems
             []);
         schemas[CampusVirtualWriteRefusedProblem] = Extended(document,
             "The 422 of Campus Virtual's writes: campus-virtual-write-refused, Moodle's reasons as plain text (often one).",
-            new Dictionary<string, IOpenApiSchema> { ["reasons"] = new OpenApiSchema { Type = JsonSchemaType.Array, Items = Text("A reason.") } },
+            new Dictionary<string, IOpenApiSchema>
+            {
+                ["reasons"] = new OpenApiSchema { Type = JsonSchemaType.Array, Items = Text("A reason.") },
+                ["changed"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Boolean,
+                    Description = "true: refused, yet what was there may have changed (Moodle saves a submission part by part): read it again. "
+                        + "Absent: nothing changed.",
+                },
+            },
             []);
     }
 
