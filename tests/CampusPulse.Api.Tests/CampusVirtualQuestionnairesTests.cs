@@ -62,6 +62,16 @@ public sealed class QuestionnaireLab
     /// <summary>Makes the next save of a page answer Moodle's refusal (its notice on the same page) whatever was sent.</summary>
     public bool RefuseNextSave { get; set; }
 
+    /// <summary>What the last page (3) holds, saved by a move from it: a list, since the plugin's submit only adds to it, as on the lab
+    /// (#198). Moving from the page replaces it.</summary>
+    public List<KeyValuePair<string, string>> LastPage { get; } = [];
+
+    /// <summary>A plugin whose move back wouldn't replace the page's answers.</summary>
+    public bool KeepsAnswers { get; set; }
+
+    /// <summary>Changes what the submitted response reads back.</summary>
+    public Action<Dictionary<string, string>>? Review { get; set; }
+
     /// <summary>Replaces a recorded template's markup (a template the parser doesn't know).</summary>
     public Func<string, string>? Rewrite { get; set; }
 
@@ -107,12 +117,46 @@ public sealed class QuestionnaireLab
             _ => FullLabel(action, page, args),
         };
         var answer = LabQuestionnaires.Recorded(label);
+        if (cmid == LabQuestionnaires.Full && (action == "review" || (action == "resume" && page == "3")))
+        {
+            // The answers as the plugin gives them: of two rows for a question, the first.
+            var stored = LastPage.GroupBy(f => f.Key).ToDictionary(g => g.Key, g => g.First().Value);
+            Review?.Invoke(stored);
+            var data = answer["otherdata"]!.AsArray();
+            foreach (var old in data.Where(d => LastPageFields.Contains((string)d!["name"]!)).ToList())
+            {
+                data.Remove(old);
+            }
+
+            if (action == "resume")
+            {
+                stored.TryAdd(LastPageFields.Single(f => f.StartsWith("response_11_", StringComparison.Ordinal)), "5"); // a slider's starting value
+            }
+
+            foreach (var (name, value) in stored)
+            {
+                data.Add(new JsonObject { ["name"] = name, ["value"] = value });
+            }
+        }
+
         if (Rewrite is not null)
         {
             answer["templates"]![0]!["html"] = Rewrite((string)answer["templates"]![0]!["html"]!);
         }
 
         return answer;
+    }
+
+    private static readonly HashSet<string> LastPageFields = [.. LabQuestionnaires.Page("full: page 3, blank").Questions.SelectMany(q => q.Fields)];
+
+    private void Save(IReadOnlyDictionary<string, string> args, bool replace)
+    {
+        if (replace && !KeepsAnswers)
+        {
+            LastPage.Clear();
+        }
+
+        LastPage.AddRange(args.Where(a => a.Key.StartsWith("response_", StringComparison.Ordinal)));
     }
 
     private string OnceLabel(string? action)
@@ -155,6 +199,9 @@ public sealed class QuestionnaireLab
                 };
             case "review":
                 return "full: review";
+            case "previouspage" when page == "3":
+                Save(args, replace: true);
+                return "full: next from page 1"; // page 2
             case "previouspage":
                 return "full: back from page 2";
             case "nextpage" when RefuseNextSave:
@@ -169,6 +216,7 @@ public sealed class QuestionnaireLab
                 RefuseNextSave = false;
                 return "full: submit, decimal comma";
             default:
+                Save(args, replace: false);
                 Full = State.Submitted;
                 return "full: submit";
         }
@@ -637,6 +685,162 @@ public sealed class CampusVirtualQuestionnairesTests(PostgresAppFactory factory)
         Assert.Equal(15, review.Questions.Count);
         Assert.Equal("Line one\nLine two", review.Questions.Single(q => q.Kind == CampusVirtualQuestionnaireKind.Essay).Answer!.Value);
         Assert.Equal(HttpStatusCode.NotFound, (await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/submissions/999999")).StatusCode);
+    }
+
+    /// <summary>The last page saved going back, then changed (one answer taken out) and submitted: only what was sent is there, as on
+    /// Moodle's website. The plugin's own submit would add it to the old answers (#198).</summary>
+    [PostgresFact]
+    public async Task A_last_page_saved_before_is_sent_with_its_new_answers_only()
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+        lab.Full = QuestionnaireLab.State.InProgress;
+        var page3 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/3"));
+        var ids = page3.Questions.Select(q => q.Id!.Value).ToList();
+        object[] Answers(string slider, string number, string date, string? text, string essay) =>
+        [
+            new { questionId = ids[0], value = slider }, new { questionId = ids[1], value = number }, new { questionId = ids[2], value = date },
+            new { questionId = ids[3], value = text }, new { questionId = ids[4], value = essay },
+        ];
+        await app.Read<CampusVirtualQuestionnairePage>(await Post(app, student, $"{Base}/{LabQuestionnaires.Full}/pages/3",
+            new { answers = Answers("2", "1.5", "2026-11-01", "old", "Old essay"), move = "previous" }));
+        page3 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/3"));
+        Assert.Equal(["2", "1.5", "2026-11-01", "old", "Old essay"], page3.Questions.Select(q => q.Answer!.Value));
+
+        var last = Answers("8", "6,50", "2026-12-20", null, "New essay\nwith 1 < 2 & \"more\"");
+        lab.RefuseNextSave = true; // refused by a rule the page doesn't show: the new answers are on the page, nothing is sent
+        var (status, type, body) = await Problem(await Post(app, student, $"{Base}/{LabQuestionnaires.Full}/submit", new { page = 3, answers = last, confirm = true }));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "campus-virtual-write-refused", false), (status, type, body.TryGetProperty("mayBeWritten", out var _)));
+        page3 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/3"));
+        Assert.Equal(["8", "6.50", "2026-12-20", null, "New essay\nwith 1 < 2 & \"more\""], page3.Questions.Select(q => q.Answer?.Value));
+
+        await app.Read<CampusVirtualQuestionnaire>(await Post(app, student, $"{Base}/{LabQuestionnaires.Full}/submit", new { page = 3, answers = last, confirm = true }));
+        Assert.Equal(4, lab.LastPage.Count);
+        Assert.Equal(4, lab.LastPage.Select(f => f.Key).Distinct().Count());
+        Assert.DoesNotContain(lab.LastPage, f => f.Value.Contains("old", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>A line of text and an "other" text are cleaned as HTML by Moodle: what the student typed goes escaped, and comes back as typed.</summary>
+    [Theory]
+    [InlineData("R&D", "R&amp;D")]
+    [InlineData("I like <this> one", "I like &lt;this&gt; one")]
+    [InlineData("1 &lt; 2, typed so", "1 &amp;lt; 2, typed so")]
+    [InlineData("ăîșțâ \"q\" 'x' 5€", "ăîșțâ \"q\" 'x' 5€")]
+    public void A_typed_text_survives_moodles_cleaning(string typed, string sent)
+    {
+        var (html, data) = LabQuestionnaires.Content("full: page 3, blank");
+        var page = Questionnaires.ParsePage(html, data);
+        var text = page.Questions.Single(q => q.Question.Kind == CampusVirtualQuestionnaireKind.Text);
+        var (fields, problems) = QuestionnaireAnswers.Fields(page, [new CampusVirtualQuestionnaireAnswer(text.Question.Id!.Value, Value: typed)], requireAll: false);
+        Assert.Empty(problems);
+        var field = Assert.Single(fields);
+        Assert.Equal(sent, field.Value);
+        var stored = new Dictionary<string, JsonElement>(data) { [field.Key] = JsonSerializer.SerializeToElement(field.Value) };
+        Assert.Equal(typed, Questionnaires.ParsePage(html, stored).Questions.Single(q => q.Question.Id == text.Question.Id).Question.Answer!.Value);
+
+        (html, data) = LabQuestionnaires.Content("full: page 1, blank");
+        page = Questionnaires.ParsePage(html, data);
+        var slot = page.Questions.First(q => q.Question.Options.Any(o => o.Other));
+        var other = slot.Question.Options.Single(o => o.Other).Value;
+        (fields, problems) = QuestionnaireAnswers.Fields(page, [new CampusVirtualQuestionnaireAnswer(slot.Question.Id!.Value, Value: other, Other: typed)], requireAll: false);
+        Assert.Empty(problems);
+        Assert.Equal(sent, fields.Single(f => f.Key.EndsWith($"_o{other}", StringComparison.Ordinal)).Value);
+        stored = new Dictionary<string, JsonElement>(data);
+        foreach (var (key, value) in fields)
+        {
+            stored[key] = JsonSerializer.SerializeToElement(value);
+        }
+
+        Assert.Equal(typed, Questionnaires.ParsePage(html, stored).Questions.Single(q => q.Question.Id == slot.Question.Id).Question.Answer!.Other);
+    }
+
+    /// <summary>What Campus Virtual shows after a submission is compared with what was sent, and said when it differs; answers that can't be
+    /// taken out first are never sent.</summary>
+    [PostgresFact]
+    public async Task A_response_that_reads_back_differently_is_said_and_one_that_cant_be_cleared_isnt_sent()
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+        lab.Full = QuestionnaireLab.State.InProgress;
+        var page3 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/3"));
+        var ids = page3.Questions.Select(q => q.Id!.Value).ToList();
+        object[] last = [new { questionId = ids[1], value = "6.5" }, new { questionId = ids[3], value = "Useful" }];
+        var submit = () => Post(app, student, $"{Base}/{LabQuestionnaires.Full}/submit", new { page = 3, answers = last, confirm = true });
+
+        await app.Read<CampusVirtualQuestionnairePage>(await Post(app, student, $"{Base}/{LabQuestionnaires.Full}/pages/3", new { answers = last, move = "previous" }));
+        lab.KeepsAnswers = true;
+        var (status, type, body) = await Problem(await submit());
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-not-allowed", true), (status, type, body.GetProperty("mayBeWritten").GetBoolean()));
+        Assert.Equal((0, QuestionnaireLab.State.InProgress), (lab.Sent.Count(a => a.GetValueOrDefault("action") == "submit"), lab.Full));
+
+        lab.KeepsAnswers = false;
+        lab.Review = stored =>
+        {
+            if (lab.Full == QuestionnaireLab.State.Submitted)
+            {
+                stored[$"response_2_{ids[3]}"] = "Something else";
+            }
+        };
+        (status, type, body) = await Problem(await submit());
+        Assert.Equal((HttpStatusCode.BadGateway, "campus-virtual-written"), (status, type));
+        Assert.Equal([ids[3]], body.GetProperty("differs").EnumerateArray().Select(d => d.GetInt64()));
+        Assert.Equal(QuestionnaireLab.State.Submitted, lab.Full);
+    }
+
+    /// <summary>The client going away between the clearing and the submission doesn't stop it there, with the page empty.</summary>
+    [PostgresFact]
+    public async Task A_submission_goes_on_when_the_client_goes_away_after_the_clearing()
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+        lab.Full = QuestionnaireLab.State.InProgress;
+        var page3 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/3"));
+        using var gone = new CancellationTokenSource();
+        var done = new TaskCompletionSource();
+        app.Moodle.Override = call =>
+        {
+            if (call.Function == "tool_mobile_get_content" && call.Fields.Values.Contains("previouspage"))
+            {
+                gone.Cancel();
+            }
+            else if (lab.Full == QuestionnaireLab.State.Submitted)
+            {
+                done.TrySetResult(); // the first read after the submission
+            }
+
+            return null;
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Base}/{LabQuestionnaires.Full}/submit")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new { page = 3, answers = new[] { new { questionId = page3.Questions[1].Id, value = "6.5" } }, confirm = true }),
+        };
+        request.Headers.Authorization = new("Bearer", student.AccessToken);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => app.Accounts.Client.SendAsync(request, gone.Token));
+
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal((QuestionnaireLab.State.Submitted, 1), (lab.Full, lab.LastPage.Count));
+    }
+
+    /// <summary>Campus Virtual going away between the clearing and the submission: not answered as sent.</summary>
+    [PostgresFact]
+    public async Task A_failure_before_the_submission_isnt_answered_as_sent()
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+        lab.Full = QuestionnaireLab.State.InProgress;
+        var page3 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/3"));
+        app.Moodle.Override = call => call.Function == "tool_mobile_get_content" && lab.Sent.Any(a => a.GetValueOrDefault("action") == "previouspage")
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : null;
+
+        var (status, type, body) = await Problem(await Post(app, student, $"{Base}/{LabQuestionnaires.Full}/submit",
+            new { page = 3, answers = new[] { new { questionId = page3.Questions[1].Id, value = "6.5" } }, confirm = true }));
+        Assert.Equal((HttpStatusCode.BadGateway, "campus-virtual-unavailable", true), (status, type, body.GetProperty("mayBeWritten").GetBoolean()));
+        Assert.Equal(QuestionnaireLab.State.InProgress, lab.Full);
     }
 
     private static (HttpStatusCode, string?) Pick((HttpStatusCode Status, string? Type, JsonElement Body) problem) => (problem.Status, problem.Type);

@@ -943,7 +943,7 @@ against the plugin's own templates, which are the same in UPT's 5.0.3 and in 5.3
 | `GET /me/campus-virtual/questionnaires/{cmid}` | name, intro, `canAnswer` and Moodle's `notice` when not (closed, not open yet, answered already, not for this student), `inProgress` (a response saved but not submitted: answering continues it), `submissions` (`id`, Moodle's `submitted` text and `submittedAt`; listed only when the questionnaire lets students read their own back), `cvUrl` |
 | `GET …/questionnaires/{cmid}/pages/{page}` | page `page` (from 1): `hasPrevious`, `hasNext` (on the last page the response is submitted), `notice`, `questions`. A question: `id` (null for a label), `number`, `kind` (`label`, `yesNo`, `oneChoice`, `severalChoices`, `dropdown`, `rate`, `text`, `essay`, `number`, `date`, `slider`), `html` (sanitised, images through the file proxy), `required`, `options` (`value`, `html`, `other`: the "other" option, which takes a text), `rows` and `columns` of a rating (a column's `value` is a number, `-1` for `notApplicable`, or a named degree's own label; an Osgood scale's rows have `leftLabel`/`rightLabel`), `slider` (`min`, `max`, `step`, labels), `answer` saved so far, `answerHasFormatting` (an essay begun on Campus Virtual with more than paragraphs and line breaks: changing it saves it without them, so say so). **404** for a page it doesn't have, **409** `campus-virtual-not-allowed` with Moodle's notice when it can't be answered now |
 | `POST …/questionnaires/{cmid}/pages/{page}` | `{ answers, move: "next" \| "previous" }`: saves the page (its answers become exactly these: Moodle drops the saved answer of a question left out) and moves; answers the page Moodle moved to. An answer: `{ questionId, value }` (yes/no `"1"`/`"0"`, an option's `value`, a text, an essay as plain text (`answer.value` is plain text already: show and send it as it is; sent back as it was read, it stays as Campus Virtual has it, formatting included), a number, a date `YYYY-MM-DD`, a slider), `{ questionId, values }` (several options), `{ questionId, rows: { rowId: columnValue } }` (a rating), and `other` (the "other" option's text). Moving on needs every `required` question answered (**400** `required` per question); going back doesn't. **409** past the first or last page |
-| `POST …/questionnaires/{cmid}/submit` | `{ page, answers, confirm: true }` from the last page: saves it and submits; can't be undone (clients confirm twice; without `confirm` **400**). Answers the questionnaire read again (the new submission listed) |
+| `POST …/questionnaires/{cmid}/submit` | `{ page, answers, confirm: true }` from the last page: saves it and submits; can't be undone (clients confirm twice; without `confirm` **400**). Answers the questionnaire read again (the new submission listed). **502** `campus-virtual-written` with `differs` (question ids): it was sent, and Campus Virtual shows other answers than those for these questions |
 | `GET …/questionnaires/{cmid}/submissions/{id}` | a submitted response read back: every question with its answer. **404** for an id the student's start page doesn't list |
 
 What is checked before a write and how it goes:
@@ -956,11 +956,22 @@ What is checked before a write and how it goes:
   doesn't check that a response id or a submitted response's id is the student's own; `MobileContent` pins every call.
 - **Values as Moodle reads them** (measured on the lab with UPT's version): a decimal comma becomes a point ("6,5" isn't
   numeric to PHP, so the answer would be dropped and the page refused as missing it); an essay goes as HTML paragraphs (the
-  website's editor writes HTML), or as Moodle stores it when it comes back as it was read (#169); a named degree as its label (Moodle maps it back).
+  website's editor writes HTML), or as Moodle stores it when it comes back as it was read (#169); a line of text (an "other" option's too) goes escaped and is read as plain text, since
+  Moodle cleans and stores it as HTML (`I like <this>` lost its last word, `R&D` read back as `R&amp;D`, #198); a named degree as its label (Moodle maps it back).
+- **What is sent is all there is** (#198). The plugin's app function, the only one we can call, adds the last page's answers to
+  those the page had saved (after going back a page, or a "Save" on the website); its website replaces them. Moodle's own app has
+  this fault. So the page's saved answers are taken out first (a move back with no answers, the one call that replaces), the page is
+  read again to be sure they are gone, and only then is it submitted. If Campus Virtual refuses the submission, the answers are saved
+  on the page again. After it, the response is read back where the questionnaire lets students read theirs, and compared with what
+  was sent. Saves and submissions of one questionnaire wait for each other.
+  **For the clients:** between the clearing and the submission the last page is empty on Campus Virtual. It goes on when the client goes
+  away, but the API can be stopped or Campus Virtual fail in between. So keep what the student typed until the questionnaire is known to
+  be sent. After `mayBeWritten` or a dropped connection, load the questionnaire: `inProgress` true means it **wasn't sent**, and the
+  answers in the app are the only copy of that page: offer to send them again. `inProgress` false means it was sent.
 - **What the page doesn't show, Moodle checks** (a text's maximum length, a number's digits, a checkbox maximum, a
   rating's "each column once"): it answers the same page with its notice and saves nothing, and the API answers **422**
   `campus-virtual-write-refused` with that notice in `reasons`.
-- **Calls**: a page is one call, a save or submit two (the fresh read, the write) plus `core_course_get_course_module`
+- **Calls**: a page is one call, a save two (the fresh read, the write), a submission up to six (also the clearing and its check, the start page and the read-back), plus `core_course_get_course_module`
   each time; the questionnaire one more while a response is in progress (its first page names the response's id, which
   Moodle also lists among the submitted ones). The reads log nothing on Campus Virtual but the web service call itself (no
   view, no completion); submitting logs `attempt_submitted` and completes the activity, as on the website.
@@ -1274,6 +1285,7 @@ A write answers with the page read again. What a client may conclude from anythi
 | Answer | The write | The client |
 |---|---|---|
 | 502 `campus-virtual-written` | was made; only reading the page again failed | shows it as done, never sends it again, loads the page again |
+| 502 `campus-virtual-written` with `differs` (a questionnaire) | was made, and Campus Virtual shows other answers than were sent for these question ids | says so with the `detail`, never sends it again, offers the questionnaire on Campus Virtual |
 | 502 `campus-virtual-unavailable` with `mayBeWritten: true`, a dropped connection, nginx's own 502 or 504 | not known | looks first (loads the page), sends again only when it isn't there |
 | 502 `campus-virtual-unavailable` without it, `campus-virtual-error`; 504 from the API; any 4xx | wasn't made (a hand-in's 422 with `changed: true` aside) | may send it again |
 

@@ -15,7 +15,8 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <item>a number must be numeric to PHP: "6,5" is dropped (and then refused as a missing answer), so the decimal comma
 /// becomes a point;</item>
 /// <item>a date is <c>YYYY-MM-DD</c>; an essay goes as HTML paragraphs (the website's editor writes HTML, and plain text
-/// would lose its lines there), or, sent back as it was read, as Moodle stores it, formatting included; a text as it is;</item>
+/// would lose its lines there), or, sent back as it was read, as Moodle stores it, formatting included; a text (an "other" option's too)
+/// escaped, since Moodle cleans it as HTML: "I like &lt;this&gt;" would lose its last word;</item>
 /// <item>saving a page replaces that page's answers with exactly the ones sent: a question left out is saved as unanswered.</item>
 /// </list>
 /// What the page doesn't show can't be checked here (a text's maximum length, a number's digits, a checkbox minimum and
@@ -69,6 +70,36 @@ public static partial class QuestionnaireAnswers
         return (fields, problems);
     }
 
+    /// <summary>The questions of <paramref name="page"/> whose answer in <paramref name="stored"/> (the submitted response read back) isn't the one
+    /// <paramref name="sent"/>, compared as the fields each would send. Moodle's own cleaning isn't a difference: 6.50 for 6.5, a
+    /// text's spaces.</summary>
+    public static IReadOnlyList<CampusVirtualQuestionnaireQuestion> Differences(QuestionnairePageForm page, IReadOnlyList<KeyValuePair<string, string>> sent,
+        QuestionnairePageForm stored)
+    {
+        var readBack = stored.Questions.Where(q => q.Question.Id is not null).ToDictionary(q => q.Question.Id!.Value, q => q.Question.Answer);
+        var differs = new List<CampusVirtualQuestionnaireQuestion>();
+        foreach (var form in page.Questions.Where(q => q.Question.Id is not null))
+        {
+            var stem = $"response_{form.TypeId}_{form.Question.Id}";
+            var asked = sent.Where(f => f.Key == stem || f.Key.StartsWith(stem + "_", StringComparison.Ordinal)).ToDictionary(StringComparer.Ordinal);
+            var problems = new List<CampusVirtualInputProblem>();
+            var got = readBack.GetValueOrDefault(form.Question.Id!.Value) is { } answer ? Of(form, answer, problems).ToDictionary(StringComparer.Ordinal) : [];
+            if (problems.Count > 0 || asked.Count != got.Count || asked.Any(f => !got.TryGetValue(f.Key, out var value) || !Same(f.Value, value)))
+            {
+                differs.Add(form.Question);
+            }
+        }
+
+        return differs;
+    }
+
+    private static bool Same(string sent, string stored) => sent == stored
+        || (decimal.TryParse(sent, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && decimal.TryParse(stored, NumberStyles.Float, CultureInfo.InvariantCulture, out var b)
+            ? a == b
+            : Words(sent) == Words(stored));
+
+    private static string Words(string value) => string.Join(' ', MoodleText.HtmlToText(value).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
     private static List<KeyValuePair<string, string>> Of(QuestionnaireQuestionForm form, CampusVirtualQuestionnaireAnswer answer,
         List<CampusVirtualInputProblem> problems)
     {
@@ -100,7 +131,7 @@ public static partial class QuestionnaireAnswers
                 return;
             }
 
-            Add($"{stem}_o{option.Value}", text);
+            Add($"{stem}_o{option.Value}", MoodleText.Escape(text));
         }
 
         switch (q.Kind)
@@ -207,7 +238,7 @@ public static partial class QuestionnaireAnswers
 
                     if (text.Length > 0)
                     {
-                        var sent = q.Kind != CampusVirtualQuestionnaireKind.Essay ? text
+                        var sent = q.Kind != CampusVirtualQuestionnaireKind.Essay ? MoodleText.Escape(text)
                             : form.StoredHtml is { } stored && IsUntouched(text, q.Answer?.Value) ? stored
                             : MoodleText.TextToHtml(text);
                         if (sent.Length > MobileContent.MaxValueChars)

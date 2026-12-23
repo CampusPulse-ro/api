@@ -59,6 +59,10 @@ public static partial class MoodleText
         return BlankLines().Replace(text, "\n\n").Trim();
     }
 
+    /// <summary>One line the student typed, for a field Moodle cleans as HTML: "I like &lt;this&gt;" would lose its last word.</summary>
+    public static string Escape(string text) => text.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
+        .Replace(">", "&gt;", StringComparison.Ordinal);
+
     /// <summary>Plain text the student typed, as the HTML Moodle stores: escaped, one paragraph per line (mobile's
     /// <c>textToHtml</c>).</summary>
     public static string TextToHtml(string text)
@@ -68,8 +72,7 @@ public static partial class MoodleText
         {
             if (line.Trim().Length > 0)
             {
-                html.Append("<p>").Append(line.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
-                    .Replace(">", "&gt;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal)).Append("</p>");
+                html.Append("<p>").Append(Escape(line).Replace("\"", "&quot;", StringComparison.Ordinal)).Append("</p>");
             }
         }
 

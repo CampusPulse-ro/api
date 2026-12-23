@@ -433,6 +433,7 @@ public static partial class Questionnaires
             _ => null,
         } : null;
 
+        string? Text(string key) => Get(key) is { } html ? MoodleText.HtmlToText(html) : null; // Moodle stores a typed text as HTML ("R&amp;D")
         var id = q.Id!.Value;
         switch (q.Kind)
         {
@@ -440,7 +441,7 @@ public static partial class Questionnaires
                 var values = q.Options.Where(o => Get($"{stem}_{o.Value}") is { } v && v != "0" && v.Length > 0).Select(o => o.Value).ToList();
                 var otherOf = q.Options.FirstOrDefault(o => o.Other && values.Contains(o.Value));
                 return values.Count == 0 ? null : new CampusVirtualQuestionnaireAnswer(id, Values: values,
-                    Other: otherOf is null ? null : Get($"{stem}_o{otherOf.Value}"));
+                    Other: otherOf is null ? null : Text($"{stem}_o{otherOf.Value}"));
             case CampusVirtualQuestionnaireKind.Rate:
                 var rows = q.Rows.Select(r => (r.Id, Value: Get($"{stem}_{r.Id}"))).Where(r => !string.IsNullOrEmpty(r.Value))
                     .ToDictionary(r => r.Id, r => r.Value!, StringComparer.Ordinal);
@@ -452,13 +453,13 @@ public static partial class Questionnaires
                     return null;
                 }
 
-                if (q.Kind == CampusVirtualQuestionnaireKind.Essay)
+                if (q.Kind is CampusVirtualQuestionnaireKind.Essay or CampusVirtualQuestionnaireKind.Text)
                 {
                     value = MoodleText.HtmlToText(value);
                 }
 
                 var chosen = q.Options.FirstOrDefault(o => o.Other && o.Value == value);
-                return new CampusVirtualQuestionnaireAnswer(id, Value: value, Other: chosen is null ? null : Get($"{stem}_o{chosen.Value}"));
+                return new CampusVirtualQuestionnaireAnswer(id, Value: value, Other: chosen is null ? null : Text($"{stem}_o{chosen.Value}"));
         }
     }
 

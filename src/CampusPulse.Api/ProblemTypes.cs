@@ -76,7 +76,8 @@ public static class ProblemTypes
             + "didn't answer a write, which it may have made: look before sending it again. Without it, nothing was written. "
             + "Any problem has mayBeWritten when an earlier write of the same request was made (a quiz page's answers, then the move)."),
         new("campus-virtual-written", [502], "The write was made; only reading the page again after it failed. Never send it again: show it as "
-            + "done, and load the page again."),
+            + "done, and load the page again. With differs (question ids), a questionnaire was submitted and Campus Virtual shows other answers "
+            + "than were sent for those questions: say so, with detail, instead of \"sent\"."),
         new("campus-virtual-error", [502], "Campus Virtual answered with an error: its code in moodleError, its message in detail."),
         new("campus-virtual-not-allowed", [409], "A fresh read says Campus Virtual wouldn't accept this write, so nothing was sent; reason says "
             + "why when it is known (not open, closed, submitted or answered, locked, or needsCampusVirtual: a part only Campus Virtual can "
