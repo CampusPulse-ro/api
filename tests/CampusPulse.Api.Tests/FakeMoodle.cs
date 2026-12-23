@@ -344,6 +344,14 @@ public sealed class FakeMoodle : HttpMessageHandler
                 Drafts[itemId] = area = [];
             }
 
+            // As upload.php: the name cleaned, and a second file with it left out, said in the same 200.
+            file = file with { FileName = MoodleText.FileName(file.FileName) };
+            if (area.Any(f => f.FileName == file.FileName))
+            {
+                return Json(new[] { new { avscantime = 0, filename = file.FileName, filepath = "/tmp/php", size = file.Bytes.Length,
+                    errortype = "filenameexist", error = $"File name already exists: {file.FileName}" } });
+            }
+
             area.Add(file);
         }
 
@@ -569,8 +577,9 @@ public sealed class FakeMoodle : HttpMessageHandler
             }
 
             if (Config("onlinetext", "wordlimitenabled") == "1" && int.Parse(Config("onlinetext", "wordlimit")!) is var limit
-                && MoodleText.CountWords(MoodleText.HtmlToText(text)) > limit)
+                && MoodleText.CountWords(text) > limit)
             {
+                ReplaceFiles(); // refused, yet the files are saved: the parts are saved one by one (measured)
                 return Json(new[] { new { item = $"The word limit for this assignment is {limit} words.", itemid = id, warningcode = "couldnotsavesubmission", message = "Could not save submission." } });
             }
 
@@ -582,19 +591,23 @@ public sealed class FakeMoodle : HttpMessageHandler
             }
         }
 
-        if (fields.TryGetValue("plugindata[files_filemanager]", out var item))
-        {
-            var saved = Drafts.GetValueOrDefault(long.Parse(item), []);
-            s.Files = [.. saved.Select(f => (f.FileName, (long)f.Bytes.Length))];
-            foreach (var file in saved)
-            {
-                FileBytes[SubmittedFilePath(id, file.FileName)] = (file.Bytes, file.ContentType ?? "application/octet-stream");
-            }
-        }
-
+        ReplaceFiles();
         s.Status = (string?)rules["submissiondrafts"]?.ToString() == "1" ? "draft" : "submitted";
         s.ModifiedAt += 60;
         return Json(Array.Empty<object>());
+
+        void ReplaceFiles()
+        {
+            if (fields.TryGetValue("plugindata[files_filemanager]", out var item))
+            {
+                var saved = Drafts.GetValueOrDefault(long.Parse(item), []);
+                s.Files = [.. saved.Select(f => (f.FileName, (long)f.Bytes.Length))];
+                foreach (var file in saved)
+                {
+                    FileBytes[SubmittedFilePath(id, file.FileName)] = (file.Bytes, file.ContentType ?? "application/octet-stream");
+                }
+            }
+        }
     }
 
     private static string TextFileBase(long assignmentId) =>

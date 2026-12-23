@@ -23958,6 +23958,10 @@
                   "type": "string",
                   "description": "A reason."
                 }
+              },
+              "changed": {
+                "type": "boolean",
+                "description": "true: refused, yet what was there may have changed (Moodle saves a submission part by part): read it again. Absent: nothing changed."
               }
             }
           }
@@ -25753,7 +25757,7 @@
           },
           "files": {
             "type": "string",
-            "description": "JSON, [{ \"name\": \"report.pdf\", \"bytes\": 12345 }]: the new files. With keep or files, the submitted files become exactly the kept and the new ones; with neither, they stay. A save may not leave the submission empty (no file, no text): 400 empty."
+            "description": "JSON, [{ \"name\": \"report.pdf\", \"bytes\": 12345 }]: the new files, kept under the names Moodle allows (without control characters and & < > \" ` | ' :). With keep or files, the submitted files become exactly the kept and the new ones; with neither, they stay. A save may not leave the submission empty (no file, no text): 400 empty."
           },
           "file": {
             "type": "array",
