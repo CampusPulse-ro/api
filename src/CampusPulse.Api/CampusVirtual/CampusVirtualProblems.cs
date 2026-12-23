@@ -41,6 +41,11 @@ public static class CampusVirtualProblems
     public static ProblemHttpResult Written() => Problems.Of(StatusCodes.Status502BadGateway, "campus-virtual-written",
         "Saved, but not read again", "Campus Virtual took it, but couldn't be read again just now. Don't send it again: load it again.");
 
+    /// <summary>The write was made, and reading it back shows other answers than were sent, for these questions.</summary>
+    public static ProblemHttpResult WrittenDiffers(IReadOnlyList<long> questionIds) => Problems.Of(StatusCodes.Status502BadGateway, "campus-virtual-written",
+        "Sent, but not as you answered", $"Campus Virtual took it, but shows something else for {(questionIds.Count == 1 ? "one of your answers" : $"{questionIds.Count} of your answers")}. "
+        + "It can't be sent again: check it on Campus Virtual, and tell your teacher if it matters.", new Dictionary<string, object?> { ["differs"] = questionIds });
+
     public static ProblemHttpResult Error(MoodleErrorException e) => Problems.Of(StatusCodes.Status502BadGateway, "campus-virtual-error",
         "Campus Virtual refused the request", e.MoodleMessage, new Dictionary<string, object?> { ["moodleError"] = e.ErrorCode });
 

@@ -39,12 +39,16 @@ public sealed record QuestionnaireRef(long Cmid, long CourseId, string Name);
 /// <item>moving on and submitting need every required question answered, as Moodle's own check does; Moodle's answer is the
 /// next page, or the same page with its notice (a refusal: nothing saved);</item>
 /// <item>submitting is only from the last page, with the ids its submit button carries (never the user id it also shows),
-/// and can't be undone: the client confirms twice (<c>confirm</c>). The start page is read again after it.</item>
+/// and can't be undone: the client confirms twice (<c>confirm</c>). What the page had saved is taken out first
+/// (<see cref="ClearAsync"/>), and the response is read back after it (<see cref="DifferencesAsync"/>). The start page is read again
+/// after it;</item>
+/// <item>one write at a time per student and questionnaire: two at once would store both their answers.</item>
 /// </list>
 /// A page whose template the parser doesn't know is 409 <c>campus-virtual-questionnaire-unsupported</c>: the student answers
 /// on Campus Virtual.
 /// </summary>
-public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, CampusVirtualFiles files, IOptions<CampusVirtualOptions> options)
+public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, CampusVirtualFiles files, SubmissionLocks locks,
+    IOptions<CampusVirtualOptions> options, ILogger<CampusVirtualQuestionnaires> logger)
 {
     private static readonly HashSet<string> NotFoundCodes = new(StringComparer.Ordinal)
     {
@@ -101,6 +105,7 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
     public async Task<CampusVirtualQuestionnairePage> SaveAsync(OpenConnection open, QuestionnaireRef q, int page,
         IReadOnlyList<CampusVirtualQuestionnaireAnswer> answers, bool next, CancellationToken cancellationToken)
     {
+        using var turn = await TurnAsync(open, q, cancellationToken);
         var before = await ReadPageAsync(open, q, page, cancellationToken);
         if (next ? !before.HasNext : !before.HasPrevious)
         {
@@ -128,10 +133,12 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
         return Page(open, q, after);
     }
 
-    /// <summary>Saves the last page and submits the response; answers the questionnaire read again.</summary>
+    /// <summary>Saves the last page and submits the response; answers the questionnaire read again, or 502 <c>campus-virtual-written</c>
+    /// with <c>differs</c> when Campus Virtual then shows other answers than the ones sent.</summary>
     public async Task<CampusVirtualQuestionnaire> SubmitAsync(OpenConnection open, QuestionnaireRef q, int page,
         IReadOnlyList<CampusVirtualQuestionnaireAnswer> answers, CancellationToken cancellationToken)
     {
+        using var turn = await TurnAsync(open, q, cancellationToken);
         var before = await ReadPageAsync(open, q, page, cancellationToken);
         if (before.HasNext || before.Submit is not { QuestionnaireId: > 0, SurveyId: > 0 } ids)
         {
@@ -145,6 +152,15 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
             throw new CampusVirtualProblemException(CampusVirtualProblems.InvalidInput(problems));
         }
 
+        var cleared = before.ResponseId > 0;
+        if (cleared)
+        {
+            // From here to the submission the page is empty on Campus Virtual: it runs to its end, also when the client goes away
+            // (each call has its own time limit).
+            cancellationToken = CancellationToken.None;
+            await ClearAsync(open, q, before, cancellationToken);
+        }
+
         var answer = await moodle.WriteAsync(open.Session, MoodleFunctions.MobileContent,
             MobileContent.QuestionnaireSubmit(q.Cmid, q.CourseId, ids.QuestionnaireId, ids.SurveyId, before.ResponseId, before.Page, fields),
             cancellationToken);
@@ -153,11 +169,88 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
         if (!Questionnaires.IsIndex(html))
         {
             var refused = Parsed(() => Questionnaires.ParsePage(html, data));
+            if (cleared)
+            {
+                await PutBackAsync(open, q, before, fields, cancellationToken);
+            }
+
             throw new MoodleWriteRefusedException(refused.Notice is { } notice ? [notice] : []);
         }
 
-        return await QuestionnaireAsync(open, q, cancellationToken);
+        var questionnaire = await QuestionnaireAsync(open, q, cancellationToken);
+        var differs = await DifferencesAsync(open, q, before, fields, questionnaire, cancellationToken);
+        if (differs.Count > 0)
+        {
+            LogDiffers(logger, q.Cmid, string.Join(", ", differs.Select(d => d.Kind)));
+            throw new CampusVirtualProblemException(CampusVirtualProblems.WrittenDiffers([.. differs.Select(d => d.Id!.Value)]));
+        }
+
+        return questionnaire;
     }
+
+    /// <summary>The student's turn for a write to this questionnaire. The locks are the assignments' too, by their own ids: a
+    /// questionnaire's is negative.</summary>
+    private Task<IDisposable> TurnAsync(OpenConnection open, QuestionnaireRef q, CancellationToken cancellationToken) =>
+        locks.EnterAsync(open.Session.UserId, -q.Cmid, cancellationToken);
+
+    /// <summary>
+    /// Takes out what is saved on the last page, before it is submitted (CampusPulse-ro/api#198). Moodle's website replaces the page's
+    /// answers when it submits (<c>questionnaire::view</c>: delete, insert, commit); its app function, the only one we can call, just
+    /// inserts (<c>save_mobile_data</c>), so the old answers would be sent beside the new ones, and most of them shown instead. Only
+    /// moving between pages replaces: a move back with no answers leaves the page empty. It is read again to be sure, since
+    /// submitting can't be undone; a slider aside, which reads back its starting value when it has no answer.
+    /// </summary>
+    private async Task ClearAsync(OpenConnection open, QuestionnaireRef q, QuestionnairePageForm before, CancellationToken cancellationToken)
+    {
+        await moodle.WriteAsync(open.Session, MoodleFunctions.MobileContent,
+            MobileContent.QuestionnaireSave(q.Cmid, q.CourseId, before.ResponseId, before.Page, next: false, []), cancellationToken);
+        open.Session.Writing.Begin(); // this wasn't the write the student asked for: a failure from here on isn't "sent"
+        var page = await ReadPageAsync(open, q, before.Page, cancellationToken);
+        if (page.ResponseId != before.ResponseId || page.Questions.Any(f => f.Question.Answer is not null && f.Question.Kind != CampusVirtualQuestionnaireKind.Slider))
+        {
+            LogNotCleared(logger, q.Cmid);
+            throw new CampusVirtualProblemException(CampusVirtualProblems.NotAllowedBecause(
+                "Campus Virtual kept earlier answers on this page, so nothing was sent. Load the questionnaire again, or send it on Campus Virtual."));
+        }
+    }
+
+    /// <summary>After a refused submission: the answers just sent are saved on the page, so that nothing is lost by the refusal.</summary>
+    private async Task PutBackAsync(OpenConnection open, QuestionnaireRef q, QuestionnairePageForm before,
+        IReadOnlyList<KeyValuePair<string, string>> fields, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await moodle.WriteAsync(open.Session, MoodleFunctions.MobileContent,
+                MobileContent.QuestionnaireSave(q.Cmid, q.CourseId, before.ResponseId, before.Page, next: false, fields), cancellationToken);
+            open.Session.Writing.Clear(); // as before for the student: the page with their answers, not sent
+        }
+        catch (Exception e) when (e is MoodleUnavailableException or MoodleErrorException)
+        {
+            // The refusal is still what the student hears, with mayBeWritten: the page is looked at before sending again.
+        }
+    }
+
+    /// <summary>The last page's questions whose answer reads back other than it was sent; none when the questionnaire doesn't let
+    /// students read their answers.</summary>
+    private async Task<IReadOnlyList<CampusVirtualQuestionnaireQuestion>> DifferencesAsync(OpenConnection open, QuestionnaireRef q,
+        QuestionnairePageForm before, IReadOnlyList<KeyValuePair<string, string>> fields, CampusVirtualQuestionnaire after, CancellationToken cancellationToken)
+    {
+        var sent = before.ResponseId > 0 ? after.Submissions.FirstOrDefault(s => s.Id == before.ResponseId) : after.Submissions.MaxBy(s => s.Id);
+        if (sent is null)
+        {
+            return [];
+        }
+
+        var (html, data) = Questionnaires.Content(await moodle.ReadAsync(open.Session, MoodleFunctions.MobileContent,
+            MobileContent.QuestionnaireReview(q.Cmid, q.CourseId, sent.Id), cancellationToken));
+        return Questionnaires.IsIndex(html) ? [] : QuestionnaireAnswers.Differences(before, fields, Parsed(() => Questionnaires.ParsePage(html, data)));
+    }
+
+    [LoggerMessage(EventId = 886, Level = LogLevel.Warning, Message = "Questionnaire {Cmid} was submitted, and reads back other answers than were sent: {Kinds}")]
+    private static partial void LogDiffers(ILogger logger, long cmid, string kinds);
+
+    [LoggerMessage(EventId = 887, Level = LogLevel.Warning, Message = "Questionnaire {Cmid} kept the last page's earlier answers, so it wasn't submitted")]
+    private static partial void LogNotCleared(ILogger logger, long cmid);
 
     /// <summary>One of the student's submitted responses, by an id their own start page lists (never one in progress).</summary>
     public async Task<CampusVirtualQuestionnaireReview> ReviewAsync(OpenConnection open, QuestionnaireRef q, long submissionId,
