@@ -539,6 +539,22 @@ public sealed class CampusVirtualRulesTests
         Assert.Equal(CampusVirtualNotEditable.NothingToSubmit, Assignments.Allowed(nothing, State(), Now).Reason);
     }
 
+    [Fact]
+    public void A_group_assignment_is_changed_on_Campus_Virtual_only()
+    {
+        // Moodle allows it, but the student's own record says nothing about the group's work a save would replace (api#147).
+        var rules = Parse(FakeMoodle.Assignment(4, 40, 7, "A", onlineText: true, files: true, drafts: true, group: true));
+        Assert.True(rules.GroupWork);
+        Assert.False(Parse(FakeMoodle.Assignment(4, 40, 7, "A", onlineText: true)).GroupWork);
+        Assert.Equal(new CampusVirtualActions(false, false, CampusVirtualNotEditable.NeedsCampusVirtual), Assignments.Allowed(rules, State("draft"), Now));
+
+        // What stops everyone is said first.
+        Assert.Equal(CampusVirtualNotEditable.Locked, Assignments.Allowed(rules, State(locked: true), Now).Reason);
+        Assert.Equal(CampusVirtualNotEditable.Submitted, Assignments.Allowed(rules, State("submitted", canEdit: false, canSubmit: false), Now).Reason);
+        var closed = Parse(FakeMoodle.Assignment(6, 60, 7, "C", onlineText: true, cutoff: Now.AddDays(-1).ToUnixTimeSeconds(), group: true));
+        Assert.Equal(CampusVirtualNotEditable.Closed, Assignments.Allowed(closed, State(), Now).Reason);
+    }
+
     [Theory]
     [InlineData("don't stop: e-mail the lab's report in 1.5 days, ok", 10)]
     [InlineData("Ștergerea fișierelor, snake_case și numere 2,5 merg bine", 9)]

@@ -17659,7 +17659,8 @@
           "files",
           "grading",
           "maxGrade",
-          "extensionDue"
+          "extensionDue",
+          "groupWork"
         ],
         "type": "object",
         "properties": {
@@ -17747,6 +17748,9 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "groupWork": {
+            "type": "boolean"
           }
         }
       },
