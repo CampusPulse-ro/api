@@ -688,6 +688,125 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         Assert.Equal(["pptx", "docx", "pptx"], converter.Converted);
     }
 
+    /// <summary>A file the student was given, registered as its place on Campus Virtual registers it (no modified time: linked in a
+    /// text).</summary>
+    private async Task<Guid> Given(CampusVirtualApp app, CampusVirtualApp.Student student, string url, DateTimeOffset? modifiedAt)
+    {
+        await using var db = factory.CreateDbContext();
+        var id = CampusVirtualFiles.IdOf(student.Id, url);
+        db.CampusVirtualFiles.Add(new CampusVirtualFile(id, student.Id, 3, url, Uri.UnescapeDataString(url[(url.LastIndexOf('/') + 1)..]), null, null, modifiedAt,
+            app.Accounts.Clock.GetUtcNow()));
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    /// <summary>Asks for a file's preview and gives its PDF's text (or the problem's type).</summary>
+    private static async Task<string> PreviewOf(CampusVirtualApp app, CampusVirtualApp.Student student, Guid file)
+    {
+        var asked = await Send(app, student, HttpMethod.Post, $"/me/campus-virtual/files/{file}/preview");
+        return asked.IsSuccessStatusCode ? await ReadPreview(app, student, file) : (await CampusVirtualApp.ProblemOf(asked)).Type!;
+    }
+
+    private static async Task<string> ReadPreview(CampusVirtualApp app, CampusVirtualApp.Student student, Guid file)
+    {
+        var pdf = await UntilDoneAsync(() => app.Get(student, $"/me/campus-virtual/files/{file}/preview"));
+        return pdf.IsSuccessStatusCode ? (await pdf.Content.ReadAsStringAsync()).Split('\n')[1] : (await CampusVirtualApp.ProblemOf(pdf)).Type!;
+    }
+
+    /// <summary>A file linked in a text has no modified time (api#171): each student's preview comes from their own fetch, and a
+    /// file the teacher replaced shows once the last fetch is minutes old.</summary>
+    [PostgresFact]
+    public async Task A_linked_files_preview_is_the_students_own_fetch_and_stays_current()
+    {
+        const string linked = "/webservice/pluginfile.php/90/mod_assign/intro/Cerinte.docx";
+        var (app, converter) = Lab();
+        using var _ = app;
+        app.Moodle.FileBytes[linked] = ("PK one"u8.ToArray(), "application/octet-stream");
+        var (ana, bogdan) = (await app.ConnectedStudent(moodleUserId: 3), await app.ConnectedStudent(moodleUserId: 3));
+        var (anas, bogdans) = (await Given(app, ana, linked, null), await Given(app, bogdan, linked, null));
+        Assert.Equal("% from a docx of 6 bytes", await PreviewOf(app, ana, anas));
+
+        // Bogdan can't open the file: Ana's preview isn't his. Once he can, his own fetch finds the same content: not converted again.
+        app.Moodle.FileBytes.Remove(linked);
+        Assert.Equal("conversion-unavailable", await PreviewOf(app, bogdan, bogdans));
+        app.Moodle.FileBytes[linked] = ("PK one"u8.ToArray(), "application/octet-stream");
+        app.Accounts.Clock.Advance(DocumentConversions.PassingFailure);
+        Assert.Equal("% from a docx of 6 bytes", await PreviewOf(app, bogdan, bogdans));
+        Assert.Equal(["docx"], converter.Converted);
+
+        // The teacher replaces it. A preview being read goes on; the next time it is asked for, it is the new one.
+        app.Moodle.FileBytes[linked] = ("PK two, longer"u8.ToArray(), "application/octet-stream");
+        app.Accounts.Clock.Advance(DocumentConversions.LinkedFileTrust);
+        Assert.Equal("% from a docx of 6 bytes", await ReadPreview(app, ana, anas));
+        Assert.Equal("% from a docx of 14 bytes", await PreviewOf(app, ana, anas));
+        Assert.Equal(["docx", "docx"], converter.Converted);
+
+        // It can't be fetched any more: said so, not the old one.
+        app.Moodle.FileBytes.Remove(linked);
+        app.Accounts.Clock.Advance(DocumentConversions.LinkedFileTrust);
+        Assert.Equal("conversion-unavailable", await PreviewOf(app, ana, anas));
+        Assert.Equal("conversion-unavailable", await ReadPreview(app, ana, anas));
+    }
+
+    /// <summary>A busy server's timeout doesn't cost everyone the preview until LibreOffice is upgraded (api#171).</summary>
+    [PostgresFact]
+    public async Task A_timeout_is_tried_again_after_a_day_and_a_file_that_doesnt_open_isnt()
+    {
+        var (app, converter) = Lab();
+        using var _ = app;
+        var ana = await app.ConnectedStudent(moodleUserId: 3);
+        var files = await FilesAsync(app, ana);
+        converter.Next.Enqueue(new ConverterAnswer(ConverterOutcome.Failed, "timeout"));
+        converter.Next.Enqueue(new ConverterAnswer(ConverterOutcome.Failed, "load"));
+        Assert.Equal("conversion-failed", await PreviewOf(app, ana, files["Lecture 3 - Slides.pptx"]));
+        Assert.Equal("conversion-failed", await PreviewOf(app, ana, files["report template.docx"]));
+
+        app.Accounts.Clock.Advance(TimeSpan.FromHours(23));
+        Assert.Equal("conversion-failed", await PreviewOf(app, ana, files["Lecture 3 - Slides.pptx"]));
+        app.Accounts.Clock.Advance(TimeSpan.FromHours(1));
+        Assert.Equal("% from a pptx of 25 bytes", await PreviewOf(app, ana, files["Lecture 3 - Slides.pptx"]));
+        Assert.Equal("conversion-failed", await PreviewOf(app, ana, files["report template.docx"]));
+        Assert.Equal(["pptx", "docx", "pptx"], converter.Converted);
+    }
+
+    /// <summary>The preview of a student's own hand-in goes after a day and with their account; one a course has too stays
+    /// (api#171).</summary>
+    [PostgresFact]
+    public async Task The_preview_of_a_students_own_file_goes_after_a_day_and_with_the_account()
+    {
+        const string own = "/webservice/pluginfile.php/228/assignsubmission_file/submission_files/345/raport.docx";
+        const string same = "/webservice/pluginfile.php/228/assignsubmission_file/submission_files/345/template.docx";
+        var (app, _) = Lab();
+        using var __ = app;
+        var ana = await app.ConnectedStudent(moodleUserId: 3);
+        app.Moodle.FileBytes[own] = ("PK my report"u8.ToArray(), "application/octet-stream");
+        app.Moodle.FileBytes[same] = app.Moodle.FileBytes[Docx]; // the course's template, handed in as it was
+        var (raport, template) = (await Given(app, ana, own, app.Accounts.Clock.GetUtcNow()), await Given(app, ana, same, app.Accounts.Clock.GetUtcNow()));
+        Assert.Equal("% from a docx of 12 bytes", await PreviewOf(app, ana, raport));
+        var ofTemplate = await PreviewOf(app, ana, template);
+        var worker = app.Accounts.App.Services.GetRequiredService<DocumentConversionWorker>();
+        async Task<(int Rows, int Files, int Contents)> Kept()
+        {
+            await using var db = factory.CreateDbContext();
+            return (await db.DocumentPreviews.CountAsync(), Directory.GetFiles(Path.Combine(_cache, "previews")).Length, await db.CampusVirtualFileContents.CountAsync());
+        }
+
+        Assert.Equal((2, 2, 2), await Kept());
+        Assert.Equal(ofTemplate, await PreviewOf(app, ana, (await FilesAsync(app, ana))["report template.docx"])); // the course has it: the course's now
+
+        app.Accounts.Clock.Advance(TimeSpan.FromHours(25));
+        await worker.CleanAsync(CancellationToken.None);
+        Assert.Equal((1, 1, 2), await Kept()); // the template's, under both files
+        Assert.Equal(ofTemplate, await ReadPreview(app, ana, template));
+
+        Assert.Equal("% from a docx of 12 bytes", await PreviewOf(app, ana, raport));
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Accounts.Send(HttpMethod.Delete, "/me", bearer: ana.AccessToken)).StatusCode);
+        Assert.Equal((1, 2, 3), await Kept());
+        app.Accounts.Clock.Advance(TimeSpan.FromHours(2));
+        await worker.CleanAsync(CancellationToken.None);
+        Assert.Equal((1, 1, 2), await Kept());
+    }
+
     private static async Task<HttpResponseMessage> UploadAsync(CampusVirtualApp app, CampusVirtualApp.Student student, string name, byte[] bytes)
     {
         var form = new MultipartFormDataContent { { new StringContent("pdf"), "target" } };

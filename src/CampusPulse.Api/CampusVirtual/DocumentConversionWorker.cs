@@ -9,9 +9,9 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <summary>
 /// The converter's queue (CampusPulse-ro/api#86, UX spec 04 §4.3, the interactive lane): one conversion at a time, in the
 /// order students asked. A preview's file is fetched from Campus Virtual with the asking student's connection, hashed
-/// (SHA-256) and remembered by its source (URL, modified time, size); a content already converted, failed with the same
-/// LibreOffice, or password-protected isn't sent again. The PDF goes into the cache (least recently opened out past
-/// <see cref="DocumentConverterOptions.CacheMaxBytes"/>). A student's own file is converted from where the upload put it.
+/// (SHA-256) and remembered by its source (URL, modified time, size); a content already converted, failed not to be tried again yet
+/// (<see cref="DocumentPreview.MayRetry"/>), or password-protected isn't sent again. The PDF goes into the cache (least recently
+/// opened out past <see cref="DocumentConverterOptions.CacheMaxBytes"/>; a student's own file's after a day). A student's own file is converted from where the upload put it.
 /// The converter busy with another environment's file: the job waits its turn again (up to a few minutes). Expired uploads,
 /// finished jobs and leftovers are cleared every few minutes. Logs counts and outcomes only, never a name or content.
 /// </summary>
@@ -167,6 +167,9 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
         var fetched = Path.Combine(cache, "work", $"{job.Id:N}.kept"); // whole, from a turn the converter was busy for
         var pdf = Path.Combine(cache, "work", $"{job.Id:N}.pdf");
         var keep = false;
+        // Whose the preview is: a course's, kept for everyone, or the student's own (also when their file is gone by now).
+        var file = await services.GetRequiredService<CampusVirtualFiles>().FindAsync(job.UserId, job.FileId!.Value, cancellationToken);
+        Guid? owner = file is not null && CampusVirtualFiles.IsCourseContent(file.Url) ? null : job.UserId;
         try
         {
             byte[]? sha256;
@@ -193,15 +196,22 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
                 """, [job.SourceKey!, sha256, size, time.GetUtcNow()], cancellationToken);
             if (await db.DocumentPreviews.AsNoTracking().FirstOrDefaultAsync(p => p.Sha256 == sha256, cancellationToken) is { } known
                 && (known.Outcome != PreviewOutcome.Ready || File.Exists(DocumentConversions.PreviewPath(cache, sha256)))
-                && (known.Outcome != PreviewOutcome.Failed || known.ConverterVersion == Version))
+                && !known.MayRetry(Version, time.GetUtcNow()))
             {
-                // The same content under another file (or an earlier version of this one): converted once only.
+                // The same content under another file (or an earlier version of this one): converted once only. A student's own
+                // file that a course has too (a template handed in as it was) is the course's from now on.
+                if (owner is null && known.UserId is not null)
+                {
+                    await db.DocumentPreviews.Where(p => p.Sha256 == sha256)
+                        .ExecuteUpdateAsync(u => u.SetProperty(p => p.UserId, (Guid?)null), cancellationToken);
+                }
+
                 return await FinishAsync(db, job, null, "known", null, cancellationToken);
             }
 
             if (OfficeFiles.IsPasswordProtected(source, job.Extension))
             {
-                await KeepAsync(db, sha256, PreviewOutcome.Unsupported, "passwordProtected", null, cancellationToken);
+                await KeepAsync(db, sha256, PreviewOutcome.Unsupported, "passwordProtected", null, owner, cancellationToken);
                 return await FinishAsync(db, job, null, "passwordProtected", null, cancellationToken);
             }
 
@@ -211,14 +221,14 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
             {
                 case ConverterOutcome.Ok:
                     File.Move(pdf, DocumentConversions.PreviewPath(cache, sha256), overwrite: true);
-                    await KeepAsync(db, sha256, PreviewOutcome.Ready, null, answer.PdfBytes, cancellationToken);
+                    await KeepAsync(db, sha256, PreviewOutcome.Ready, null, answer.PdfBytes, owner, cancellationToken);
                     await EvictAsync(db, cancellationToken);
                     return await FinishAsync(db, job, null, "ready", null, cancellationToken);
                 case ConverterOutcome.Failed:
-                    await KeepAsync(db, sha256, PreviewOutcome.Failed, answer.Reason, null, cancellationToken);
+                    await KeepAsync(db, sha256, PreviewOutcome.Failed, answer.Reason, null, owner, cancellationToken);
                     return await FinishAsync(db, job, null, "failed " + answer.Reason, null, cancellationToken);
                 case ConverterOutcome.Refused:
-                    await KeepAsync(db, sha256, PreviewOutcome.Unsupported, answer.Reason == "size" ? "tooBig" : "type", null, cancellationToken);
+                    await KeepAsync(db, sha256, PreviewOutcome.Unsupported, answer.Reason == "size" ? "tooBig" : "type", null, owner, cancellationToken);
                     return await FinishAsync(db, job, null, "refused " + answer.Reason, null, cancellationToken);
                 default:
                     var outcome = await BusyOrOffAsync(db, job, answer.Outcome, cancellationToken);
@@ -402,10 +412,11 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
     }
 
     /// <summary>Keeps a content's outcome (replacing an older one).</summary>
-    private async Task KeepAsync(CampusPulseDbContext db, byte[] sha256, PreviewOutcome outcome, string? reason, long? pdfBytes, CancellationToken cancellationToken)
+    private async Task KeepAsync(CampusPulseDbContext db, byte[] sha256, PreviewOutcome outcome, string? reason, long? pdfBytes, Guid? owner,
+        CancellationToken cancellationToken)
     {
         await db.DocumentPreviews.Where(p => p.Sha256 == sha256).ExecuteDeleteAsync(cancellationToken);
-        db.DocumentPreviews.Add(new DocumentPreview(sha256, outcome, reason, pdfBytes, Version, time.GetUtcNow()));
+        db.DocumentPreviews.Add(new DocumentPreview(sha256, outcome, reason, pdfBytes, Version, time.GetUtcNow(), owner));
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -435,8 +446,8 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
         LogEvicted(logger, total);
     }
 
-    /// <summary>Expired uploads (their files too), finished preview jobs, jobs a failed run left converting, and files
-    /// nothing will read again: an upload whose job is gone, a PDF in <c>previews/</c> without its row, old work.</summary>
+    /// <summary>Expired uploads (their files too), previews of students' own files after a day, finished preview jobs, jobs a failed
+    /// run left converting, and files nothing will read again: an upload whose job is gone, a PDF in <c>previews/</c> without its row, old work.</summary>
     public async Task CleanAsync(CancellationToken cancellationToken)
     {
         CreateFolders();
@@ -463,6 +474,16 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
         var ids = expired.Select(j => j.Id).ToList();
         await db.DocumentConversions.Where(c => ids.Contains(c.Id)).ExecuteDeleteAsync(cancellationToken);
 
+        // Students' own files' previews: a day, as uploads. What a source held is of use only with its content's preview.
+        var dayAgo = now.AddHours(-Settings.UploadHours);
+        foreach (var sha256 in await db.DocumentPreviews.Where(p => p.UserId != null && p.ConvertedAt <= dayAgo).Select(p => p.Sha256).ToListAsync(cancellationToken))
+        {
+            File.Delete(DocumentConversions.PreviewPath(cache, sha256));
+            await db.DocumentPreviews.Where(p => p.Sha256 == sha256).ExecuteDeleteAsync(cancellationToken);
+        }
+
+        await db.CampusVirtualFileContents.Where(c => !db.DocumentPreviews.Any(p => p.Sha256 == c.Sha256)).ExecuteDeleteAsync(cancellationToken);
+
         // An upload whose job is gone (the account was deleted), and work left by a process that stopped. A file being
         // received (.part) has no job yet: it goes an hour after its last write; a whole one gets its job's row within a
         // moment of being named, so it is left a minute.
@@ -477,7 +498,8 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
             }
         }
 
-        // A PDF whose row didn't get kept (the process stopped between the two) would be outside the cap's count.
+        // A PDF whose row is gone (its student deleted their account) or didn't get kept (the process stopped between the two)
+        // would be outside the cap's count.
         var ready = (await db.DocumentPreviews.Where(p => p.Outcome == PreviewOutcome.Ready).Select(p => p.Sha256).ToListAsync(cancellationToken))
             .Select(Convert.ToHexStringLower).ToHashSet(StringComparer.Ordinal);
         foreach (var file in Directory.EnumerateFiles(Path.Combine(cache, "previews"))

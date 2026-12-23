@@ -641,6 +641,18 @@ public sealed class CampusVirtualRulesTests
         Assert.Equal(CampusVirtualInputProblemKind.TypesUnknown, Assert.Single(Assignments.CheckFiles([new PickedFile("a.pdf", 1)], unknown)).Kind);
     }
 
+    [Theory]
+    [InlineData("/webservice/pluginfile.php/74/mod_resource/content/0/slides.pptx?forcedownload=1", true)]
+    [InlineData("/webservice/pluginfile.php/90/mod_assign/intro/Cerinte.docx", true)]
+    [InlineData("/moodle/webservice/pluginfile.php/12/course/section/4/plan.docx", true)]
+    [InlineData("/webservice/pluginfile.php/228/assignsubmission_file/submission_files/345/raport.docx", false)]
+    [InlineData("/webservice/pluginfile.php/228/assignfeedback_file/feedback_files/9/nota.docx", false)]
+    [InlineData("/webservice/pluginfile.php/143/question/response_attachments/7/1/99/eseu.docx", false)]
+    [InlineData("/webservice/pluginfile.php/5/user/private/mod_resource/x.docx", false)]
+    [InlineData("/webservice/pluginfile.php/5", false)]
+    public void A_file_is_a_courses_or_a_students_by_its_part_of_Moodle(string path, bool course) =>
+        Assert.Equal(course, CampusVirtualFiles.IsCourseContent(path));
+
     /// <summary>An image pasted into the online text, as Moodle's web service gives it (recorded on the lab).</summary>
     [Fact]
     public void A_texts_own_files_go_back_as_Moodle_stores_them()

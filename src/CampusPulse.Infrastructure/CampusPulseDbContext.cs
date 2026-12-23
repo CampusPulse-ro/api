@@ -270,8 +270,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             state.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        // The office-file converter (UX spec 04 §4.3): converted PDFs by content hash and the URL → hash map, shared and with no
-        // student's data (the PDFs are on disk in the converter's cache, in no backup); and the queue of conversions students
+        // The office-file converter (UX spec 04 §4.3): converted PDFs by content hash and the URL → hash map, shared (a student's
+        // own file's: under their account, a day; the PDFs are on disk in the converter's cache, in no backup); and the queue of conversions students
         // asked for, under their accounts.
         modelBuilder.Entity<DocumentPreview>(preview =>
         {
@@ -281,6 +281,7 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             preview.Property(p => p.Reason).HasMaxLength(DocumentPreview.ReasonMaxLength);
             preview.Property(p => p.ConverterVersion).HasMaxLength(DocumentPreview.VersionMaxLength);
             preview.HasIndex(p => p.LastUsedAt);
+            preview.HasOne<User>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<CampusVirtualFileContent>(content =>
