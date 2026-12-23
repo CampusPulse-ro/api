@@ -482,8 +482,9 @@ When you write a problem:
 - The timetable (see [Timetable](#timetable)): `semesters` (with `teaching_weeks` and
   `non_teaching_days`), `programmes`, `study_groups`, `rooms`, `subjects`, `timetable_slots` (with
   `timetable_slot_groups`), `offered_slots`, `timetable_notes` and `timetable_import_runs`. Written by
-  the import only. A student's own rows are `student_settings` (their study group) and
-  `student_subjects` (optional subjects and picked offers), both in the cascade tree under `users`.
+  the import only. A student's own rows are `student_settings` (their study group), `student_semesters` (per semester: a group
+  picked ahead, and when they answered its subjects step) and `student_subjects` (optional subjects and picked offers), all in the
+  cascade tree under `users`.
   - The import never deletes a study group or a subject. One a newer workbook no longer has is
     *retired* (`retired_at`), so the student's row keeps pointing at it, shown as "no longer offered".
   - It does delete offered slots that changed or went: `student_subjects.offered_slot_id` is `SET NULL`,
@@ -1156,7 +1157,7 @@ through the Expo setup above (the devices of `POST /me/devices`):
 
 | Endpoint | Answers |
 |---|---|
-| `GET /me/notifications?before=` | `{ items, unread, more }`: 50 a page, newest first (`before` = the last item's `id` for the next page). An item: `id`, `kind` (`message`, `grade`, `announcement`, `campusVirtual`, `quizOpens`, `signupOpens`), `courseId`, `title`, `body`, `target` (what it opens: `conversation:<id>`, `grades:<courseId>`, `discussion:<id>`, `quiz:<cmid>` and `choice:<cmid>` (the activity's panel), `connect` (the screen to connect Campus Virtual), or a Campus Virtual address for `campusVirtual`), `createdAt`, `read` |
+| `GET /me/notifications?before=` | `{ items, unread, more }`: 50 a page, newest first (`before` = the last item's `id` for the next page). An item: `id`, `kind` (`message`, `grade`, `announcement`, `campusVirtual`, `quizOpens`, `signupOpens`), `courseId`, `title`, `body`, `target` (what it opens: `conversation:<id>`, `grades:<courseId>`, `discussion:<id>`, `quiz:<cmid>` and `choice:<cmid>` (the activity's panel), `connect` (the screen to connect Campus Virtual), `group` (the one to pick the study group), `subjects` (the current or coming semester's subjects step), or a Campus Virtual address for `campusVirtual`), `createdAt`, `read` |
 | `POST /me/notifications/read` | `{ "ids": [ … ] }` (1 to 500 of the student's own; others' are ignored) or `{ "all": true }` → **204**; **400** for neither |
 | `GET`/`PUT /me/notification-settings` | `{ messages, grades, announcements, campusVirtual, reminders }`, all `true` until changed: which kinds are **pushed**; the inbox keeps every kind. `reminders`: the watched openings (`quizOpens`, `signupOpens`); a `PUT` without it leaves it as it was |
 | `GET /me/campus-virtual/unread` | `{ messages, notifications, polledAt }`: Campus Virtual's own count of unread conversations (`core_message_get_unread_conversation_counts`: the conversation list's `unread` counts, private + group + self) at the last poll, and at once after `POST …/conversations/{id}/read`; unread inbox items. No call to Campus Virtual |
@@ -1409,7 +1410,7 @@ week parity. What is the same for everyone comes from memory and is reloaded aft
 - `GET /semesters/current`: the teaching weeks with their dates, non-teaching days (`reason`), the breaks
   (`from`, `to`, `name`, null when unnamed), today and its teaching week. Calendar names come as `{ ro, en }`:
   show the one of the UI language (`en` repeats `ro` when the timetable gives no English name).
-- `GET /timetable/programmes`: programmes → years → study groups, to pick a group from.
+- `GET /timetable/programmes?semesterId=`: programmes → years → study groups, to pick a group from: the current semester's, or another's.
 - `GET /me/settings` / `PUT /me/settings` `{ studyGroupId }` (null clears it): the student's group.
   400 for a group that doesn't exist, 404 without an account.
 - `GET /timetable/groups/{id}/choices`: the group's subjects, by name, each with the slots it's offered
@@ -1431,8 +1432,36 @@ week parity. What is the same for everyone comes from memory and is reloaded aft
   building and floor, see [Room locations](#room-locations).
 
 Clients: read the student's group from `GET /me/settings` after `POST /me`. With no group, send them to
-the picker. With `noLongerOffered` (a newer timetable doesn't have it) or `fromAnotherSemester` (a new
-semester was imported), ask them to pick again. A chosen subject with `noLongerOffered` is shown as such.
+the picker. With `noLongerOffered` (a newer timetable doesn't have it) or `fromAnotherSemester` (the current
+semester doesn't have it), ask them to pick again; on any screen of a week, `pickGroupAgain` in the timetable's body
+says the same of the days it shows. A chosen subject with `noLongerOffered` is shown as such, and one with
+`fromAnotherSemester` isn't this semester's.
+
+**From one semester to the next** (#187), dates decide, not the moment of the import:
+- A student's group is a place: programme, year, series, group and subgroup. **Each date has the classes of the group in that
+  place in the date's own semester**, within one academic year (`TimetableSnapshot.GroupIn`). Importing semester 2 early takes
+  nothing from semester 1, and nothing is written for the students. `GET /me/settings` gives the group of the current semester
+  (the one that contains today, else the next; `semesterId`), so the choices an app shows are that semester's.
+- **A student whose place the new semester doesn't have is asked, never moved to a guess:** `fromAnotherSemester` in the settings,
+  `pickGroupAgain` on the semester's days. In a new academic year that is everyone. `suggestedGroup` is the group to offer
+  first, never to choose for them: the same programme, series, group and subgroup, a year of study up in a new academic year; else the only
+  one with that number in another series, unless it was there beside theirs in the same academic year (those are other people).
+- **Optional subjects and lab times are each semester's own.** Until a student chooses, those classes aren't in their timetable, so
+  `chooseSubjects` says it, in the settings and on the semester's days, when their group has any (facultative ones count only for a student
+  who took one in the semester before). It ends when they choose one (`PUT /me/subjects/{id}`) or say that they are done, also with none:
+  `PUT /me/semesters/{semesterId}/subjects-answered` → **204**. Clients send that when the subjects step is saved.
+- **The next semester can be settled before it begins**, without changing this one: `nextSemester` in the settings, once it is imported
+  (`semesterId`, `number`, `startsOn`, `studyGroup`, `pickGroupAgain`, `suggestedGroup`, `chooseSubjects`). Its groups are
+  `GET /timetable/programmes?semesterId=`; `PUT /me/settings` with one of them keeps it for that semester alone; its subjects are
+  `GET /timetable/groups/{id}/choices` with its group, chosen as ever. Picking a group of the current semester replaces the one picked ahead for it, and
+  `null` clears all.
+- **Told once** (`StudyGroupNotices`), an inbox item and a push each, from two weeks before the semester (or when it is imported) to four weeks into it, between
+  8:00 and 22:00: `target` `group` when it doesn't have their group, else `subjects` when there is something to choose. Not told: who has finished
+  (the last year of a programme of several), whose programme isn't in the new timetable yet, and who picked their group less
+  than a day ago (they are on their way through the subjects).
+- The import (and its `--dry-run`, which writes nothing) prints how many students have their group in the new semester, and
+  which groups' don't, also when it is nobody. What a later import would
+  take from the students of either semester counts as theirs.
 Every class, subject and room entry carries `campusVirtualUrl`: the subject's course page on Campus Virtual
 (cv.upt.ro), or null when it has none we know of. Link to it as given; don't build the URL.
 

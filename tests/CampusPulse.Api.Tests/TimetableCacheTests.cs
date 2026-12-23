@@ -374,7 +374,8 @@ public sealed class TimetableCacheTests(ImportedTimetable timetable) : IClassFix
         var response = await client.SendAsync(Request(HttpMethod.Put, "/me/settings", oid, new { studyGroupId = newGroup }));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(newGroup, (await response.Content.ReadFromJsonAsync<StudentSettingsResponse>(Json))!.StudyGroup?.Id);
+        // Of a semester still to come: theirs on its dates.
+        Assert.Equal(newGroup, (await Get<TimetableResponse>(client, "/me/timetable?from=2046-09-24&to=2046-09-30", oid)).StudyGroup?.Id);
     }
 
     /// <summary>With nothing in memory yet and the database down, a failed load fails the requests of the next second

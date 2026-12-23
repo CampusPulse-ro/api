@@ -12,7 +12,7 @@ namespace CampusPulse.Api.CampusVirtual;
 
 /// <summary>An inbox item. <see cref="Target"/>: what it opens (<c>conversation:7</c>, <c>grades:3</c> (a course),
 /// <c>discussion:13</c>, <c>quiz:119</c> and <c>choice:104</c> (an activity's panel, by cmid), <c>connect</c> (the screen to connect
-/// Campus Virtual), or a Campus Virtual address).</summary>
+/// Campus Virtual), <c>group</c> (the one to pick the study group), or a Campus Virtual address).</summary>
 public sealed record NotificationItem(Guid Id, NotificationKind Kind, long? CourseId, string Title, string Body, string? Target,
     DateTimeOffset CreatedAt, bool Read);
 

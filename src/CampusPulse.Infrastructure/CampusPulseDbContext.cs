@@ -52,6 +52,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
 
     public DbSet<StudentSettings> StudentSettings => Set<StudentSettings>();
 
+    public DbSet<StudentSemester> StudentSemesters => Set<StudentSemester>();
+
     public DbSet<StudentSubject> StudentSubjects => Set<StudentSubject>();
 
     public DbSet<ReminderSettings> ReminderSettings => Set<ReminderSettings>();
@@ -615,6 +617,17 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             // deleted, the student's choice is cleared, not their settings.
             settings.HasOne<StudyGroup>().WithMany().HasForeignKey(s => s.StudyGroupId).OnDelete(DeleteBehavior.SetNull);
             settings.HasIndex(s => s.StudyGroupId);
+        });
+
+        modelBuilder.Entity<StudentSemester>(semester =>
+        {
+            semester.ToTable("student_semesters");
+            semester.HasKey(s => new { s.UserId, s.SemesterId });
+            semester.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+            semester.HasOne<Semester>().WithMany().HasForeignKey(s => s.SemesterId).OnDelete(DeleteBehavior.Cascade);
+            semester.HasOne<StudyGroup>().WithMany().HasForeignKey(s => s.StudyGroupId).OnDelete(DeleteBehavior.SetNull);
+            semester.HasIndex(s => s.SemesterId);
+            semester.HasIndex(s => s.StudyGroupId);
         });
 
         modelBuilder.Entity<StudentSubject>(choice =>

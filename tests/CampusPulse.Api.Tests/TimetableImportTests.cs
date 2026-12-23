@@ -2,11 +2,14 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CampusPulse.Api.Push;
 using CampusPulse.Api.Timetable;
 using CampusPulse.Api.Timetable.Import;
+using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Domain.Timetable;
 using CampusPulse.Domain.Users;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -420,6 +423,366 @@ public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFix
         var settings = await Get<StudentSettingsResponse>(app.CreateClient(), "/me/settings", student.Oid);
 
         Assert.Equal((oldGroup, true, false), (settings.StudyGroup?.Id, settings.FromAnotherSemester, settings.NoLongerOffered));
+    }
+
+    private const string TwoSemesters = "2060-2061";
+
+    /// <summary>The app at a moment of the academic year (Romanian winter time).</summary>
+    private WebApplicationFactory<Program> At(string moment, StubPushHandler? expo = null) => factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+    {
+        services.AddSingleton<TimeProvider>(new FixedTimeProvider(DateTimeOffset.Parse(moment + "+02:00", null).ToUniversalTime()));
+        services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options => options.TimeProvider = TimeProvider.System);
+        if (expo is not null)
+        {
+            services.AddHttpClient<IPushSender, ExpoPushSender>().ConfigurePrimaryHttpMessageHandler(() => expo);
+        }
+    }));
+
+    /// <summary>Semester 1 (4 October to 9 January) and then semester 2 (from 28 February) of one academic year; semester 2 has no
+    /// series Y. Ana is in a group both have (series X, 1.1), Bogdan in one only semester 1 has (series Y, 1.1).</summary>
+    private async Task<(Semester First, Semester Second, (Guid UserId, string Oid) Ana, (Guid UserId, string Oid) Bogdan, string Output)> ImportBoth()
+    {
+        await using var db = factory.CreateDbContext();
+        async Task<Semester?> SemesterOf(int number) => await db.Semesters.AsNoTracking().SingleOrDefaultAsync(s => s.AcademicYear == TwoSemesters && s.Number == number);
+        if (await SemesterOf(1) is null)
+        {
+            using var first = TimetableParserTests.Workbook();
+            Assert.Equal(ImportExit.Done, (await Import(OverridesFor(TwoSemesters, firstWeek: "2060-10-04"), [(first, "orar.xlsx")])).Exit);
+        }
+
+        var s1 = (await SemesterOf(1))!;
+        async Task<Guid> Group(string series) =>
+            (await db.StudyGroups.SingleAsync(g => g.SemesterId == s1.Id && g.Series == series && g.Year == 1 && g.Group == 1 && g.Subgroup == 1)).Id;
+        var (ana, bogdan) = (await Student(await Group("X")), await Student(await Group("Y")));
+
+        using var second = TimetableParserTests.Workbook(withSeries2: false);
+        var overrides = OverridesFor(TwoSemesters, firstWeek: "2061-02-28").Replace("number: 1 }", "number: 2 }");
+        if (await SemesterOf(2) is null)
+        {
+            // What Sebastian reads before the real run: the same list, and nothing written.
+            var dry = await Import(overrides, [(second, "orar.xlsx")], dryRun: true);
+            Assert.Equal(ImportExit.Done, dry.Exit);
+            Assert.Contains("will be asked to pick again: ALFA y1 Y 1.1 (1)", dry.Output);
+            Assert.Null(await SemesterOf(2));
+        }
+
+        var (exit, output) = await Import(overrides, [(second, "orar.xlsx")], force: true);
+        Assert.True(exit == ImportExit.Done, output);
+        return (s1, (await SemesterOf(2))!, ana, bogdan, output);
+    }
+
+    private static string Week(string monday) => $"/me/timetable?from={monday}&to={DateOnly.Parse(monday, null).AddDays(6):yyyy-MM-dd}";
+
+    /// <summary>Semester 2 imported in the exam session (or in the middle of semester 1): each date has its own semester's classes, a
+    /// student whose group is there keeps it, and one whose group isn't is asked, never given another (api#187).</summary>
+    [PostgresFact]
+    public async Task Importing_the_next_semester_moves_nobody_and_shows_each_date_its_own_semester()
+    {
+        var (first, second, ana, bogdan, output) = await ImportBoth();
+        Assert.Contains("have their group in semester 2, ", output);
+        Assert.Contains("will be asked to pick again: ALFA y1 Y 1.1 (", output);
+
+        foreach (var (moment, current) in new[] { ("2060-11-03T09:00", first), ("2061-01-25T09:00", second) }) // in semester 1, in the exam session
+        {
+            using var app = At(moment);
+            var client = app.CreateClient();
+            var (anas, bogdans) = (await Get<TimetableResponse>(client, Week("2060-11-01"), ana.Oid), await Get<TimetableResponse>(client, Week("2060-11-01"), bogdan.Oid));
+            Assert.NotEmpty(anas.Occurrences);
+            Assert.NotEmpty(bogdans.Occurrences);
+            Assert.Equal((false, false), (anas.PickGroupAgain, bogdans.PickGroupAgain));
+
+            (anas, bogdans) = (await Get<TimetableResponse>(client, Week("2061-02-28"), ana.Oid), await Get<TimetableResponse>(client, Week("2061-02-28"), bogdan.Oid));
+            Assert.NotEmpty(anas.Occurrences);
+            Assert.Empty(bogdans.Occurrences);
+            Assert.Equal((false, true), (anas.PickGroupAgain, bogdans.PickGroupAgain));
+
+            var (hers, his) = (await Get<StudentSettingsResponse>(client, "/me/settings", ana.Oid), await Get<StudentSettingsResponse>(client, "/me/settings", bogdan.Oid));
+            Assert.Equal(("X", "1.1", false, false), (hers.StudyGroup!.Series, hers.StudyGroup.Label, hers.FromAnotherSemester, hers.NoLongerOffered));
+            Assert.Equal(("Y", "1.1", current == second, false), (his.StudyGroup!.Series, his.StudyGroup.Label, his.FromAnotherSemester, his.NoLongerOffered));
+            await using var db = factory.CreateDbContext();
+            Assert.Equal(current.Id, (await db.StudyGroups.SingleAsync(g => g.Id == hers.StudyGroup.Id)).SemesterId); // whose choices the app shows
+        }
+    }
+
+    /// <summary>In a new academic year everyone picks again, and gets the likely group offered: theirs, a year of study up; never one
+    /// chosen for them.</summary>
+    [PostgresFact]
+    public async Task A_new_academic_year_suggests_the_same_group_a_year_up()
+    {
+        using (var workbook = TimetableParserTests.Workbook())
+        {
+            Assert.Equal(ImportExit.Done, (await Import(OverridesFor("2070-2071", firstWeek: "2070-10-06"), [(workbook, "orar.xlsx")])).Exit);
+        }
+
+        using (var workbook = TimetableParserTests.Workbook())
+        {
+            // The second year, in another series this time.
+            var yaml = OverridesFor("2071-2072", firstWeek: "2071-10-05").Replace("programme: ROB", "programme: ALFA, series: Z");
+            Assert.Equal(ImportExit.Done, (await Import(yaml, [(workbook, "orar.xlsx")])).Exit);
+        }
+
+        await using var db = factory.CreateDbContext();
+        var first = await db.Semesters.SingleAsync(s => s.AcademicYear == "2070-2071");
+        var groups = await db.StudyGroups.Where(g => g.SemesterId == first.Id && g.Year == 1 && g.Series == "X").ToListAsync();
+        var (ana, bogdan) = (await Student(groups.Single(g => g.Label == "1.2").Id), await Student(groups.Single(g => g.Label == "3.1").Id));
+        using var app = At("2071-10-01T09:00");
+        var client = app.CreateClient();
+
+        var hers = await Get<StudentSettingsResponse>(client, "/me/settings", ana.Oid);
+        Assert.Equal((1, "1.2", true), (hers.StudyGroup!.Year, hers.StudyGroup.Label, hers.FromAnotherSemester)); // still her own
+        Assert.Equal(("ALFA", 2, "Z", "1.2"), (hers.SuggestedGroup!.ProgrammeCode, hers.SuggestedGroup.Year, hers.SuggestedGroup.Series, hers.SuggestedGroup.Label));
+        Assert.Null((await Get<StudentSettingsResponse>(client, "/me/settings", bogdan.Oid)).SuggestedGroup); // no 3.1 in the second year
+        Assert.Empty((await Get<TimetableResponse>(client, Week("2071-10-05"), ana.Oid)).Occurrences);
+
+        using var before = At("2070-11-03T09:00");
+        Assert.Null((await Get<StudentSettingsResponse>(before.CreateClient(), "/me/settings", ana.Oid)).SuggestedGroup);
+    }
+
+    private static async Task<HttpResponseMessage> Send(HttpClient client, HttpMethod method, string path, string oid, object? body = null)
+    {
+        var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestAuth.Token(oid: oid));
+        return await client.SendAsync(request);
+    }
+
+    private static IEnumerable<string> Classes(TimetableResponse week) => week.Occurrences.Select(o => JsonSerializer.Serialize(o, Json));
+
+    private async Task<StudyGroup> GroupOf(Guid semesterId, string programme, int year, string series, string label)
+    {
+        await using var db = factory.CreateDbContext();
+        var programmeId = (await db.Programmes.SingleAsync(p => p.Code == programme)).Id;
+        return (await db.StudyGroups.Where(g => g.SemesterId == semesterId && g.ProgrammeId == programmeId && g.Year == year && g.Series == series).ToListAsync())
+            .OrderBy(g => g.Label, StringComparer.Ordinal).First(g => label.Length == 0 || g.Label == label);
+    }
+
+    private async Task<List<Notification>> Told(Guid userId)
+    {
+        await using var db = factory.CreateDbContext();
+        return await db.Notifications.AsNoTracking().Where(n => n.UserId == userId).ToListAsync();
+    }
+
+    private async Task Tell(string moment)
+    {
+        using var app = At(moment);
+        await app.Services.GetRequiredService<StudyGroupNotices>().TellAsync(CancellationToken.None);
+    }
+
+    /// <summary>The student who has to pick again is asked once, by day, from two weeks before the semester to four weeks into it.</summary>
+    [PostgresFact]
+    public async Task A_student_whose_group_isnt_in_the_new_semester_is_asked_once()
+    {
+        var (_, second, ana, bogdan, _) = await ImportBoth();
+        await Tell("2060-11-03T09:00"); // semester 1
+        await Tell("2061-02-13T21:59"); // more than two weeks before
+        await Tell("2061-02-14T07:59"); // at night
+        Assert.Empty(await Told(bogdan.UserId));
+        await Tell("2061-02-14T08:00");
+        await Tell("2061-03-01T12:00");
+
+        var notice = Assert.Single(await Told(bogdan.UserId));
+        Assert.Equal(("Pick your group for semester 2", "group"), (notice.Title, notice.Target));
+        Assert.StartsWith($"group:{second.Id:N}:", notice.SourceKey, StringComparison.Ordinal);
+        Assert.StartsWith("Your group (Programul Alfa, year 1, series Y, 1.1) isn't in the new timetable.", notice.Body, StringComparison.Ordinal);
+        Assert.Empty(await Told(ana.UserId)); // hers is there, and her year's only choice is a facultative subject
+
+        // Who comes to the app later than the semester's first weeks sees it there.
+        var late = await Student((await GroupOf((await FirstOf(TwoSemesters)).Id, "ALFA", 1, "Y", "1.1")).Id);
+        await Tell("2061-03-29T09:00");
+        Assert.Empty(await Told(late.UserId));
+        await Tell("2061-03-28T09:00");
+        Assert.Single(await Told(late.UserId));
+    }
+
+    private async Task<Semester> FirstOf(string academicYear)
+    {
+        await using var db = factory.CreateDbContext();
+        return await db.Semesters.AsNoTracking().SingleAsync(s => s.AcademicYear == academicYear && s.Number == 1);
+    }
+
+    /// <summary>Whoever keeps their group still has the semester's optional subjects and lab times to choose, which are missing from their weeks
+    /// until then: they are told once, and an answer, also "none", ends it (api#187).</summary>
+    [PostgresFact]
+    public async Task Each_semesters_optional_subjects_and_lab_times_are_asked_for_until_answered()
+    {
+        var (first, second, _, _, _) = await ImportBoth();
+        await using var db = factory.CreateDbContext();
+        var robotics = await GroupOf(first.Id, "ROB", 3, "", "");
+        async Task<Subject> Optional(Semester semester) =>
+            await db.Subjects.SingleAsync(s => s.SemesterId == semester.Id && s.Name == "Vizualizare stiintifica" && s.Year == 3 && s.ProgrammeId == robotics.ProgrammeId);
+        var (chosen, next) = (await Optional(first), await Optional(second));
+        var (cora, dan) = (await Student(robotics.Id, chosen.Id), await Student(robotics.Id, chosen.Id));
+        var eva = await Student((await GroupOf(first.Id, "MDATA", 1, "", "")).Id); // a master's student: lab times to pick
+
+        using (var app = At("2060-11-03T09:00"))
+        {
+            // In semester 1 she has chosen; semester 2 is imported, and can be settled already.
+            var client = app.CreateClient();
+            var settings = await Get<StudentSettingsResponse>(client, "/me/settings", cora.Oid);
+            Assert.Equal((false, first.Id), (settings.ChooseSubjects, settings.SemesterId));
+            Assert.Equal((second.Id, 2, new DateOnly(2061, 2, 28), false, true), (settings.NextSemester!.SemesterId, settings.NextSemester.Number, settings.NextSemester.StartsOn,
+                settings.NextSemester.PickGroupAgain, settings.NextSemester.ChooseSubjects));
+            var (now, then) = (await Get<TimetableResponse>(client, Week("2060-11-01"), cora.Oid), await Get<TimetableResponse>(client, Week("2061-02-28"), cora.Oid));
+            Assert.Equal((false, first.Id, true, second.Id), (now.ChooseSubjects, now.SemesterId, then.ChooseSubjects, then.SemesterId));
+            Assert.DoesNotContain(then.Occurrences, o => o.SubjectId == next.Id);
+
+            // Dan chooses ahead: semester 1 stays as it was.
+            Assert.Equal(System.Net.HttpStatusCode.OK, (await Send(client, HttpMethod.Put, $"/me/subjects/{next.Id}", dan.Oid, new { offeredSlotId = (Guid?)null })).StatusCode);
+            Assert.False((await Get<StudentSettingsResponse>(client, "/me/settings", dan.Oid)).NextSemester!.ChooseSubjects);
+            Assert.Equal(Classes(now), Classes(await Get<TimetableResponse>(client, Week("2060-11-01"), dan.Oid)));
+        }
+
+        await Tell("2061-02-14T08:00");
+        await Tell("2061-03-01T12:00");
+        var notice = Assert.Single(await Told(cora.UserId));
+        Assert.Equal(("Choose your subjects for semester 2", "subjects", $"subjects:{second.Id:N}"), (notice.Title, notice.Target, notice.SourceKey));
+        Assert.Single(await Told(eva.UserId));
+        Assert.Empty(await Told(dan.UserId));
+
+        using var later = At("2061-03-01T12:00");
+        var inSemester2 = later.CreateClient();
+        Assert.True((await Get<StudentSettingsResponse>(inSemester2, "/me/settings", cora.Oid)).ChooseSubjects);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Send(inSemester2, HttpMethod.Put, $"/me/semesters/{Guid.NewGuid()}/subjects-answered", cora.Oid)).StatusCode);
+        for (var time = 0; time < 2; time++)
+        {
+            // She takes none this semester.
+            Assert.Equal(System.Net.HttpStatusCode.NoContent, (await Send(inSemester2, HttpMethod.Put, $"/me/semesters/{second.Id}/subjects-answered", cora.Oid)).StatusCode);
+        }
+
+        Assert.False((await Get<StudentSettingsResponse>(inSemester2, "/me/settings", cora.Oid)).ChooseSubjects);
+        Assert.False((await Get<TimetableResponse>(inSemester2, Week("2061-02-28"), cora.Oid)).ChooseSubjects);
+
+        // Choosing one and dropping it again is an answer too.
+        await Send(inSemester2, HttpMethod.Delete, $"/me/subjects/{next.Id}", dan.Oid);
+        Assert.False((await Get<StudentSettingsResponse>(inSemester2, "/me/settings", dan.Oid)).ChooseSubjects);
+    }
+
+    /// <summary>Facultative subjects are nothing to ask everyone for, but whoever took one is asked about the next semester's.</summary>
+    [PostgresFact]
+    public async Task A_facultative_subject_is_asked_for_again_only_of_those_who_took_one()
+    {
+        var (first, second, ana, _, _) = await ImportBoth(); // her year has only a facultative subject to choose
+        await using var db = factory.CreateDbContext();
+        var group = await GroupOf(first.Id, "ALFA", 1, "X", "1.2");
+        var pedagogy = await db.Subjects.SingleAsync(s => s.SemesterId == first.Id && s.ProgrammeId == group.ProgrammeId && s.Year == 1 && s.Name == "Pedagogia jocului");
+        var ines = await Student(group.Id, pedagogy.Id);
+
+        using var app = At("2060-11-03T09:00");
+        var client = app.CreateClient();
+        var (hers, others) = (await Get<StudentSettingsResponse>(client, "/me/settings", ines.Oid), await Get<StudentSettingsResponse>(client, "/me/settings", ana.Oid));
+        Assert.Equal((second.Id, true), (hers.NextSemester!.SemesterId, hers.NextSemester.ChooseSubjects));
+        Assert.Equal((false, false), (others.ChooseSubjects, others.NextSemester!.ChooseSubjects));
+    }
+
+    /// <summary>A student who has just picked their group is on their way through the subjects step: not told in between.</summary>
+    [PostgresFact]
+    public async Task Someone_who_has_just_picked_a_group_isnt_asked_for_subjects_yet()
+    {
+        var (_, second, _, _, _) = await ImportBoth();
+        var fay = await Student(null);
+        using (var app = At("2061-02-20T10:00"))
+        {
+            var response = await Send(app.CreateClient(), HttpMethod.Put, "/me/settings", fay.Oid, new { studyGroupId = (await GroupOf(second.Id, "ROB", 3, "", "")).Id });
+            Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        }
+
+        await Tell("2061-02-21T09:59");
+        Assert.Empty(await Told(fay.UserId));
+        await Tell("2061-02-21T10:00");
+        Assert.Single(await Told(fay.UserId));
+    }
+
+    /// <summary>A group for semester 2 picked in semester 1 is for semester 2 alone.</summary>
+    [PostgresFact]
+    public async Task A_group_can_be_picked_ahead_without_touching_this_semester()
+    {
+        var (first, second, _, _, _) = await ImportBoth();
+        var gil = await Student((await GroupOf(first.Id, "ALFA", 1, "Y", "1.1")).Id);
+        using (var app = At("2060-11-03T09:00"))
+        {
+            var client = app.CreateClient();
+            var before = await Get<TimetableResponse>(client, Week("2060-11-01"), gil.Oid);
+            var next = (await Get<StudentSettingsResponse>(client, "/me/settings", gil.Oid)).NextSemester!;
+            Assert.Equal((true, null, null), (next.PickGroupAgain, next.StudyGroup, next.SuggestedGroup)); // X 1.1 was there beside his: other people
+            Assert.True((await Get<TimetableResponse>(client, Week("2061-02-28"), gil.Oid)).PickGroupAgain);
+
+            var offered = await Get<List<ProgrammeResponse>>(client, $"/timetable/programmes?semesterId={second.Id}", gil.Oid);
+            var pick = offered.Single(p => p.Code == "ALFA").Years.Single(y => y.Year == 1).Groups.Single(g => g.Label == "1.2");
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, (await Send(client, HttpMethod.Get, $"/timetable/programmes?semesterId={Guid.NewGuid()}", gil.Oid)).StatusCode);
+            Assert.Equal(System.Net.HttpStatusCode.OK, (await Send(client, HttpMethod.Put, "/me/settings", gil.Oid, new { studyGroupId = pick.Id })).StatusCode);
+
+            var settings = await Get<StudentSettingsResponse>(client, "/me/settings", gil.Oid);
+            Assert.Equal(("Y", "1.1", false, false), (settings.StudyGroup!.Series, settings.StudyGroup.Label, settings.FromAnotherSemester, settings.NoLongerOffered));
+            Assert.Equal((pick, false), (settings.NextSemester!.StudyGroup, settings.NextSemester.PickGroupAgain));
+            Assert.Equal(Classes(before), Classes(await Get<TimetableResponse>(client, Week("2060-11-01"), gil.Oid)));
+            var then = await Get<TimetableResponse>(client, Week("2061-02-28"), gil.Oid);
+            Assert.Equal((pick, false), (then.StudyGroup, then.PickGroupAgain));
+            Assert.NotEmpty(then.Occurrences);
+        }
+
+        await Tell("2061-02-14T08:00");
+        Assert.Empty(await Told(gil.UserId));
+
+        using var later = At("2061-03-01T12:00");
+        var inSemester2 = later.CreateClient();
+        Assert.Equal(("X", "1.2", false), ((await Get<StudentSettingsResponse>(inSemester2, "/me/settings", gil.Oid)) is var now
+            ? (now.StudyGroup!.Series, now.StudyGroup.Label, now.FromAnotherSemester) : default));
+
+        // Another one now counts, not the one picked ahead; and none clears both.
+        var other = await GroupOf(second.Id, "ALFA", 1, "X", "2.1");
+        await Send(inSemester2, HttpMethod.Put, "/me/settings", gil.Oid, new { studyGroupId = other.Id });
+        Assert.Equal(other.Id, (await Get<StudentSettingsResponse>(inSemester2, "/me/settings", gil.Oid)).StudyGroup!.Id);
+        await Send(inSemester2, HttpMethod.Put, "/me/settings", gil.Oid, new { studyGroupId = (Guid?)null });
+        Assert.Null((await Get<StudentSettingsResponse>(inSemester2, "/me/settings", gil.Oid)).StudyGroup);
+    }
+
+    /// <summary>In one academic year a group is offered instead of the student's only when it is new: the same number in another series is other
+    /// people. A programme whose workbook isn't imported yet asks nobody.</summary>
+    [PostgresFact]
+    public async Task A_renamed_series_is_suggested_and_a_programme_not_imported_yet_asks_nobody()
+    {
+        const string year = "2064-2065";
+        using (var workbook = TimetableParserTests.Workbook())
+        {
+            Assert.Equal(ImportExit.Done, (await Import(OverridesFor(year, firstWeek: "2064-10-06"), [(workbook, "orar.xlsx")])).Exit);
+        }
+
+        var first = await FirstOf(year);
+        var (hana, ion) = (await Student((await GroupOf(first.Id, "ALFA", 1, "Y", "1.1")).Id), await Student((await GroupOf(first.Id, "ROB", 3, "", "")).Id));
+        using (var workbook = TimetableParserTests.Workbook())
+        {
+            var yaml = OverridesFor(year, firstWeek: "2065-02-23").Replace("number: 1 }", "number: 2 }").Replace("programme: ALFA, series: Y", "programme: ALFA, series: W")
+                .Replace("programme: ROB", "programme: OMEGA, series: R");
+            Assert.Equal(ImportExit.Done, (await Import(yaml, [(workbook, "orar.xlsx")])).Exit);
+        }
+
+        using var app = At("2065-02-12T09:00");
+        var hers = await Get<StudentSettingsResponse>(app.CreateClient(), "/me/settings", hana.Oid);
+        Assert.Equal((true, "W", "1.1"), (hers.FromAnotherSemester, hers.SuggestedGroup!.Series, hers.SuggestedGroup.Label));
+        await Tell("2065-02-12T09:00");
+        Assert.Single(await Told(hana.UserId));
+        Assert.Empty(await Told(ion.UserId));
+    }
+
+    /// <summary>In a new academic year everyone picks again but those who have finished; a programme of one year (a common first year) goes on in
+    /// others.</summary>
+    [PostgresFact]
+    public async Task Graduates_arent_asked()
+    {
+        using (var workbook = TimetableParserTests.Workbook())
+        {
+            Assert.Equal(ImportExit.Done, (await Import(OverridesFor("2066-2067", firstWeek: "2066-10-04"), [(workbook, "orar.xlsx")])).Exit);
+        }
+
+        var first = await FirstOf("2066-2067");
+        var (last, second, common) = (await Student((await GroupOf(first.Id, "ROB", 3, "", "")).Id), await Student((await GroupOf(first.Id, "ROB", 2, "", "")).Id),
+            await Student((await GroupOf(first.Id, "ALFA", 1, "X", "1.1")).Id));
+        using (var workbook = TimetableParserTests.Workbook())
+        {
+            Assert.Equal(ImportExit.Done, (await Import(OverridesFor("2067-2068", firstWeek: "2067-10-03"), [(workbook, "orar.xlsx")])).Exit);
+        }
+
+        await Tell("2067-09-26T09:00");
+        Assert.Equal((0, 1, 1), ((await Told(last.UserId)).Count, (await Told(second.UserId)).Count, (await Told(common.UserId)).Count));
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
