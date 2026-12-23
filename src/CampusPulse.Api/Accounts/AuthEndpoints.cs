@@ -357,7 +357,7 @@ public static partial class AuthEndpoints
     /// <c>refresh-invalid</c> when it is unknown, expired, revoked or already used (then its whole session is revoked):
     /// the app signs out. Refresh one at a time: two refreshes with one token count as reuse.</summary>
     internal static async Task<Results<Ok<TokenResponse>, ProblemHttpResult>> Refresh(RefreshTokenRequest request,
-        CampusPulseDbContext db, CampusPulseTokens tokens, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
+        CampusPulseDbContext db, CampusPulseTokens tokens, EndedSessions ended, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (!tokens.IsConfigured)
         {
@@ -366,7 +366,7 @@ public static partial class AuthEndpoints
 
         var (result, response) = string.IsNullOrWhiteSpace(request.RefreshToken)
             ? (SignIn.RefreshResult.Invalid, (TokenResponse?)null)
-            : await SignIn.RefreshAsync(db, tokens, request.RefreshToken.Trim(), time.GetUtcNow(), cancellationToken);
+            : await SignIn.RefreshAsync(db, tokens, ended, request.RefreshToken.Trim(), time.GetUtcNow(), cancellationToken);
         if (result == SignIn.RefreshResult.Reused)
         {
             LogRefreshReused(loggers.CreateLogger(LogCategory));
@@ -379,12 +379,12 @@ public static partial class AuthEndpoints
 
     /// <summary>Ends the refresh token's session (its whole family): 204, also for a token that is unknown or already
     /// revoked. The access token stays valid until it expires (15 min).</summary>
-    internal static async Task<NoContent> SignOut(RefreshTokenRequest request, CampusPulseDbContext db, TimeProvider time,
+    internal static async Task<NoContent> SignOut(RefreshTokenRequest request, CampusPulseDbContext db, EndedSessions ended, TimeProvider time,
         CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(request.RefreshToken))
         {
-            await SignIn.SignOutAsync(db, request.RefreshToken.Trim(), time.GetUtcNow(), cancellationToken);
+            await SignIn.SignOutAsync(db, ended, request.RefreshToken.Trim(), time.GetUtcNow(), cancellationToken);
         }
 
         return TypedResults.NoContent();

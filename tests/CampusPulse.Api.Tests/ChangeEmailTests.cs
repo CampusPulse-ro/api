@@ -51,6 +51,23 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         return (account, current, next, app.Email.CodeFor(next), app.Email.CodeFor(current));
     }
 
+    /// <summary>A changed email signs the account's other devices out; the one that changed it stays.</summary>
+    [PostgresFact]
+    public async Task Changing_the_email_signs_the_other_devices_out()
+    {
+        using var app = new AccountsApp(factory);
+        var oid = NewOid();
+        var (here, other) = (await app.SignInWithUpt(oid), await app.SignInWithUpt(oid));
+
+        await Body(await Change(app, here.AccessToken, AccountsApp.NewEmail()));
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Unauthorized),
+            ((await app.Send(HttpMethod.Get, "/me", bearer: here.AccessToken)).StatusCode, (await app.Send(HttpMethod.Get, "/me", bearer: other.AccessToken)).StatusCode));
+        await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = here.RefreshToken }));
+        Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"),
+            await AccountsApp.Problem(await app.Post("/auth/refresh", new { refreshToken = other.RefreshToken })));
+    }
+
     private static string Wrong(string code) => code == "000000" ? "111111" : "000000";
 
     /// <summary>The status, type and <c>wrongCodes</c> of a refused verify, the latter as <c>field</c>,

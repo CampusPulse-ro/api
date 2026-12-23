@@ -126,6 +126,7 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             device.HasIndex(d => d.Token).IsUnique();
             // The per-student device cap drops the least recently registered.
             device.HasIndex(d => new { d.UserId, d.LastRegisteredAt });
+            device.HasIndex(d => d.SessionId); // a session that ends takes its device
             device.Property(d => d.Platform).HasMaxLength(10).HasConversion(
                 platform => platform == PushPlatform.Ios ? "ios" : "android",
                 code => code == "ios" ? PushPlatform.Ios : PushPlatform.Android);

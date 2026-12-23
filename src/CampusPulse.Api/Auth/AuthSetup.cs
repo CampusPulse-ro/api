@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
+using CampusPulse.Api.Accounts;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -32,6 +33,7 @@ public static partial class AuthSetup
         builder.Services.AddSingleton<EntraTokenValidator>();
         builder.Services.AddMemoryCache();
         builder.Services.AddSingleton<SessionReceipts>();
+        builder.Services.AddSingleton<EndedSessions>();
         builder.Services.AddAuthentication(SelectorScheme)
             .AddPolicyScheme(SelectorScheme, null, options => options.ForwardDefaultSelector = SchemeOf)
             .AddJwtBearer(CampusPulseTokens.Scheme, options =>
@@ -52,6 +54,13 @@ public static partial class AuthSetup
                         }
 
                         var services = context.HttpContext.RequestServices;
+                        if (services.GetRequiredService<EndedSessions>().Has(context.Principal!))
+                        {
+                            LogRefused(Logger(context.HttpContext), "its session ended");
+                            context.Fail("The token was refused: its session ended.");
+                            return;
+                        }
+
                         await services.GetRequiredService<SessionReceipts>().NoteAsync(services, context.Principal!,
                             context.HttpContext.RequestAborted);
                     },

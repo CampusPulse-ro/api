@@ -1,7 +1,11 @@
 using System.Net;
+using System.Net.Http.Json;
+using CampusPulse.Api.Accounts;
+using CampusPulse.Api.Users;
 using CampusPulse.Domain.Users;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace CampusPulse.Api.Tests;
@@ -224,6 +228,126 @@ public sealed class SessionTests(PostgresAppFactory factory) : IClassFixture<Pos
         Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"), await AccountsApp.Problem(refresh));
         await using var db = factory.CreateDbContext();
         Assert.All(await db.RefreshTokens.Where(t => t.UserId == tokens.User.Id).ToListAsync(), t => Assert.NotNull(t.RevokedAt));
+    }
+
+    private static async Task<string> RegisterPhone(AccountsApp app, TokenResponse session)
+    {
+        var token = PushTesting.NewToken();
+        Assert.Equal(HttpStatusCode.Created, (await app.Post("/me/devices", new { token, platform = "android" }, session.AccessToken)).StatusCode);
+        return token;
+    }
+
+    private async Task<bool> IsRegistered(string pushToken)
+    {
+        await using var db = factory.CreateDbContext();
+        return await db.PushDevices.AnyAsync(d => d.Token == pushToken);
+    }
+
+    private static async Task<HttpStatusCode> Me(AccountsApp app, TokenResponse session) =>
+        (await app.Send(HttpMethod.Get, "/me", bearer: session.AccessToken)).StatusCode;
+
+    [PostgresFact]
+    public async Task Signing_out_other_devices_ends_their_sessions_at_once_and_keeps_this_one()
+    {
+        using var app = new AccountsApp(factory);
+        var email = AccountsApp.NewEmail();
+        var (here, lost, lab) = (await app.SignInByEmail(email), await app.SignInByEmail(email), await app.SignInByEmail(email));
+        var refreshed = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = lost.RefreshToken })); // both its access tokens live
+        var someone = await app.SignInByEmail(AccountsApp.NewEmail());
+        var (thisPhone, lostPhone, theirs) = (await RegisterPhone(app, here), await RegisterPhone(app, refreshed), await RegisterPhone(app, someone));
+
+        var response = await app.Post("/me/sessions/sign-out-others", new { }, here.AccessToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, (await response.Content.ReadFromJsonAsync<SignOutOthersResponse>(AccountsApp.Json))!.SignedOut);
+        Assert.Equal([HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized],
+            [await Me(app, lost), await Me(app, refreshed), await Me(app, lab)]);
+        Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"),
+            await AccountsApp.Problem(await app.Post("/auth/refresh", new { refreshToken = refreshed.RefreshToken })));
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (await Me(app, here), await Me(app, someone)));
+        Assert.Equal((true, false, true), (await IsRegistered(thisPhone), await IsRegistered(lostPhone), await IsRegistered(theirs)));
+
+        // Again: none left. This session goes on refreshing.
+        var after = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = here.RefreshToken }));
+        Assert.Equal(0, (await (await app.Post("/me/sessions/sign-out-others", new { }, after.AccessToken)).Content
+            .ReadFromJsonAsync<SignOutOthersResponse>(AccountsApp.Json))!.SignedOut);
+        Assert.Equal(HttpStatusCode.OK, await Me(app, after));
+        Assert.True(await IsRegistered(thisPhone));
+    }
+
+    [PostgresFact]
+    public async Task Signing_out_other_devices_needs_a_token_that_says_its_session()
+    {
+        using var app = new AccountsApp(factory);
+        var email = AccountsApp.NewEmail();
+        var (first, second) = (await app.SignInByEmail(email), await app.SignInByEmail(email));
+
+        Assert.Equal((HttpStatusCode.Conflict, "session-unknown"), await AccountsApp.Problem(
+            await app.Post("/me/sessions/sign-out-others", new { }, TestAuth.OwnToken(first.User.Id))));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.Post("/me/sessions/sign-out-others", new { })).StatusCode);
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (await Me(app, first), await Me(app, second)));
+    }
+
+    /// <summary>A refresh on the other device at the same moment doesn't get it a token that outlives the sign-out.</summary>
+    [PostgresFact]
+    public async Task A_refresh_at_the_same_moment_doesnt_survive_signing_out_the_others()
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            using var app = new AccountsApp(factory);
+            var email = AccountsApp.NewEmail();
+            var (here, other) = (await app.SignInByEmail(email), await app.SignInByEmail(email));
+
+            var refresh = app.Post("/auth/refresh", new { refreshToken = other.RefreshToken });
+            var signOut = app.Post("/me/sessions/sign-out-others", new { }, here.AccessToken);
+            await Task.WhenAll(refresh, signOut);
+
+            Assert.Equal(HttpStatusCode.OK, (await signOut).StatusCode);
+            await using var db = factory.CreateDbContext();
+            var session = await db.RefreshTokens.Where(t => t.TokenHash == RefreshToken.HashOf(here.RefreshToken)).Select(t => t.FamilyId).SingleAsync();
+            Assert.Equal([session], await db.RefreshTokens.Where(t => t.UserId == here.User.Id && t.RevokedAt == null).Select(t => t.FamilyId).ToListAsync());
+            if ((await refresh).StatusCode == HttpStatusCode.OK)
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, await Me(app, await AccountsApp.Tokens(await refresh)));
+            }
+        }
+    }
+
+    /// <summary>A push device goes with the session that registered it, however that ends: signed out, its token copied, or
+    /// expired unused.</summary>
+    [PostgresFact]
+    public async Task A_push_device_goes_with_its_session()
+    {
+        using var app = new AccountsApp(factory, clockStart: DateTimeOffset.UtcNow.AddMinutes(-5));
+        var signedOut = await app.SignInByEmail(AccountsApp.NewEmail());
+        var phone = await RegisterPhone(app, signedOut);
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Post("/auth/sign-out", new { refreshToken = signedOut.RefreshToken })).StatusCode);
+        Assert.False(await IsRegistered(phone));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Me(app, signedOut)); // its access token too
+
+        var copied = await app.SignInByEmail(AccountsApp.NewEmail());
+        var next = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = copied.RefreshToken }));
+        phone = await RegisterPhone(app, next);
+        app.Clock.Advance(TimeSpan.FromMinutes(2)); // the client has the new token: the old one is a reuse now
+        Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"),
+            await AccountsApp.Problem(await app.Post("/auth/refresh", new { refreshToken = copied.RefreshToken })));
+        Assert.False(await IsRegistered(phone));
+
+        // The phone's next student has it: the session of the one before takes nothing with it.
+        var (before, now) = (await app.SignInByEmail(AccountsApp.NewEmail()), await app.SignInByEmail(AccountsApp.NewEmail()));
+        phone = await RegisterPhone(app, before);
+        Assert.Equal(HttpStatusCode.OK, (await app.Post("/me/devices", new { token = phone, platform = "android" }, now.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Post("/auth/sign-out", new { refreshToken = before.RefreshToken })).StatusCode);
+        Assert.True(await IsRegistered(phone));
+
+        // Expired unused: the hourly cleanup.
+        var cleanup = app.App.Services.GetRequiredService<SignInCleanup>();
+        await cleanup.RunOnceAsync(CancellationToken.None);
+        Assert.True(await IsRegistered(phone));
+        app.Clock.Advance(TimeSpan.FromDays(61));
+        await cleanup.RunOnceAsync(CancellationToken.None);
+        Assert.False(await IsRegistered(phone));
     }
 
     public static TheoryData<string, string> BadTokens => new()
