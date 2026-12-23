@@ -124,6 +124,24 @@ public sealed class PushRetriesTests(PostgresAppFactory factory) : IClassFixture
         Assert.Equal((0, 2 + PushRetries.MaxUncertain), (phone.Retries.Count, phone.Sent.Length));
     }
 
+    /// <summary>A message read in the app while its push waited isn't announced any more (its other phone's copy neither).</summary>
+    [PostgresFact]
+    public async Task What_was_read_meanwhile_is_dropped()
+    {
+        using var phone = await Start();
+        phone.Answers(HttpStatusCode.BadGateway);
+        await phone.Tell(Grade("read"), Grade("unread"));
+        await using (var db = factory.CreateDbContext())
+        {
+            await db.Notifications.Where(n => n.UserId == phone.Student.Id && n.SourceKey == "read")
+                .ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, phone.Clock.GetUtcNow()));
+        }
+
+        phone.Expo.Respond = phone.Expo.Default;
+        Assert.Equal(1, await phone.After(PushRetries.First));
+        Assert.Equal((0, 3), (phone.Retries.Count, phone.Sent.Length));
+    }
+
     /// <summary>The phone's next student never gets what waited for the one before.</summary>
     [PostgresFact]
     public async Task A_phone_that_is_no_longer_the_students_gets_nothing()

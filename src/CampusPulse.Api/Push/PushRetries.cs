@@ -9,7 +9,8 @@ namespace CampusPulse.Api.Push;
 /// (CampusPulse-ro/api#179): after half a minute, then twice as long each time, up to five minutes, for at most
 /// <see cref="Longest"/>. One the service certainly didn't take is tried until then; one it may have taken (a timeout) at most
 /// <see cref="MaxUncertain"/> times, and only when a second copy takes the place of the first on the phone
-/// (<see cref="PushMessage.Repeatable"/>). Only to a phone that is still that student's. In memory: a message's text is stored
+/// (<see cref="PushMessage.Repeatable"/>). Only to a phone that is still that student's, and only while its inbox item is unread: one
+/// read in the app meanwhile (or gone) needs no push any more. In memory: a message's text is stored
 /// nowhere, and a restart forgets them (the inbox has them all). Class reminders have their own
 /// (<see cref="Reminders.ClassReminderSender"/>).
 /// </summary>
@@ -24,7 +25,7 @@ public sealed partial class PushRetries(IServiceScopeFactory scopes, TimeProvide
     /// <summary>The most kept: past it new ones aren't (an outage of hours with many students).</summary>
     public const int MaxKept = 5000;
 
-    private sealed record Waiting(Guid DeviceId, Guid UserId, PushMessage Message, DateTimeOffset Until, DateTimeOffset Next, int Tries, int Uncertain);
+    private sealed record Waiting(Guid DeviceId, Guid UserId, Guid NotificationId, PushMessage Message, DateTimeOffset Until, DateTimeOffset Next, int Tries, int Uncertain);
 
     private readonly Lock _lock = new();
     private List<Waiting> _waiting = [];
@@ -45,11 +46,11 @@ public sealed partial class PushRetries(IServiceScopeFactory scopes, TimeProvide
     public static bool MayRetry(PushMessage message, string? error) =>
         PushDelivery.CertainlyNotSent(error) || (message.Repeatable && PushDelivery.IsServiceFailure(error));
 
-    /// <summary>Keeps those of <paramref name="sent"/> that may be tried again.</summary>
-    public void Add(IEnumerable<(PushDevice Device, PushMessage Message, PushTicket Ticket)> sent)
+    /// <summary>Keeps those of <paramref name="sent"/> that may be tried again, each with its inbox item.</summary>
+    public void Add(IEnumerable<(PushDevice Device, Guid NotificationId, PushMessage Message, PushTicket Ticket)> sent)
     {
         var now = time.GetUtcNow();
-        Keep(sent.Where(s => !s.Ticket.Ok && MayRetry(s.Message, s.Ticket.Error)).Select(s => new Waiting(s.Device.Id, s.Device.UserId, s.Message,
+        Keep(sent.Where(s => !s.Ticket.Ok && MayRetry(s.Message, s.Ticket.Error)).Select(s => new Waiting(s.Device.Id, s.Device.UserId, s.NotificationId, s.Message,
             now + (s.Message.TimeToLive is { } worth && worth < Longest ? worth : Longest), now + First, 1,
             PushDelivery.CertainlyNotSent(s.Ticket.Error) ? 0 : 1)));
     }
@@ -106,10 +107,13 @@ public sealed partial class PushRetries(IServiceScopeFactory scopes, TimeProvide
     private async Task<int> SendAsync(Waiting[] batch, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var ids = batch.Select(w => w.DeviceId).Distinct().ToList();
-        var devices = await scope.ServiceProvider.GetRequiredService<CampusPulseDbContext>().PushDevices.AsNoTracking().Where(d => ids.Contains(d.Id))
-            .ToDictionaryAsync(d => d.Id, cancellationToken);
-        var toSend = batch.Where(w => devices.TryGetValue(w.DeviceId, out var d) && d.UserId == w.UserId && d.Token == w.Message.To).ToList();
+        var db = scope.ServiceProvider.GetRequiredService<CampusPulseDbContext>();
+        var (ids, items) = (batch.Select(w => w.DeviceId).Distinct().ToList(), batch.Select(w => w.NotificationId).Distinct().ToList());
+        var devices = await db.PushDevices.AsNoTracking().Where(d => ids.Contains(d.Id)).ToDictionaryAsync(d => d.Id, cancellationToken);
+        var unread = (await db.Notifications.AsNoTracking().Where(n => items.Contains(n.Id) && n.ReadAt == null).Select(n => n.Id).ToListAsync(cancellationToken))
+            .ToHashSet();
+        var toSend = batch.Where(w => unread.Contains(w.NotificationId) && devices.TryGetValue(w.DeviceId, out var d) && d.UserId == w.UserId
+            && d.Token == w.Message.To).ToList();
         var tickets = await scope.ServiceProvider.GetRequiredService<PushDelivery>().SendEachAsync(
             [.. toSend.Select(w => (devices[w.DeviceId], w.Message with { TimeToLive = w.Until - now }))], cancellationToken);
         Keep(toSend.Zip(tickets).Where(p => !p.Second.Ok && MayRetry(p.First.Message, p.Second.Error))

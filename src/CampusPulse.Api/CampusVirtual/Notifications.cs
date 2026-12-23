@@ -69,7 +69,7 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
             ?? new NotificationSettings(userId);
         var devices = await db.PushDevices.AsNoTracking().Where(d => d.UserId == userId).ToListAsync(cancellationToken);
         var messages = fresh.Zip(rows).Where(p => !p.First.InboxOnly && settings.Pushes(p.First.Kind) && !(p.First.TrueUntil <= now))
-            .SelectMany(p => devices.Select(d => (d, new PushMessage(d.Token, p.First.PushTitle, p.First.PushBody)
+            .SelectMany(p => devices.Select(d => (Device: d, Item: p.Second.Id, Message: new PushMessage(d.Token, p.First.PushTitle, p.First.PushBody)
             {
                 Data = new Dictionary<string, string>
                 {
@@ -84,8 +84,8 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
                 Thread = p.First.Kind == NotificationKind.Message ? p.First.Target : null,
             }.ReplacingOn(d, p.First.TrueUntil is null ? null : p.First.Target))))
             .ToList();
-        var tickets = messages.Count > 0 ? await push.SendEachAsync(messages, cancellationToken) : [];
-        retries.Add(messages.Zip(tickets).Select(p => (p.First.d, p.First.Item2, p.Second)));
+        var tickets = messages.Count > 0 ? await push.SendEachAsync([.. messages.Select(m => (m.Device, m.Message))], cancellationToken) : [];
+        retries.Add(messages.Zip(tickets).Select(p => (p.First.Device, p.First.Item, p.First.Message, p.Second)));
         LogPushed(logger, userId, rows.Count, tickets.Count(t => t.Ok), tickets.Count(t => !t.Ok));
         return rows;
     }

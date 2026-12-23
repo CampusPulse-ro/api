@@ -569,7 +569,7 @@ nothing, since `tag` leaves at most one per conversation.
   deletes the device only if its last registration is older than the send.
 
 - **A push that doesn't get through is tried again** (`PushRetries`, #179): after 30 s, then twice as long each time up to
-  5 minutes, while it is worth sending and at most 2 hours. After a timeout Expo may have taken it, so it is sent again at most
+  5 minutes, while it is worth sending and its inbox item is unread, at most 2 hours. After a timeout Expo may have taken it, so it is sent again at most
   3 times, and only when the second copy replaces the first. Kept in memory: a restart forgets them, the inbox doesn't.
 
 **Logs** carry counts and Expo's error codes (`DeviceNotRegistered`, `MessageTooBig`, a failed
