@@ -359,7 +359,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         fileName = MoodleText.FileName(fileName);
         Allow(MoodleFunctions.DraftUpload, MoodleFunctions.Write, "write");
         CheckBackground(session, MoodleFunctions.DraftUpload, write: true);
-        session.Writing.Clear(); // a draft is nothing written yet
+        session.Writing.Begin(); // a draft is nothing written yet
         // The file's name goes as raw UTF-8 in filename="…", as browsers send it: Moodle (PHP) reads only that parameter,
         // and stores the RFC 2047 form .NET writes for any non-ASCII name (=?utf-8?B?…?=) literally (found on the lab).
         using var form = new MultipartContent("form-data")
@@ -518,7 +518,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         {
             cancellationToken.ThrowIfCancellationRequested();
             request?.HttpContext?.Features.Get<IHttpRequestTimeoutFeature>()?.DisableTimeout();
-            session.Writing.Clear();
+            session.Writing.Begin();
             cancellationToken = CancellationToken.None;
         }
 
@@ -533,7 +533,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
                 cancellationToken, e => outcome = e, write);
             if (write)
             {
-                session.Writing.Clear(); // it answered: what follows says whether it was made
+                session.Writing.Answered();
             }
 
             if (ErrorOf(body) is { } error)

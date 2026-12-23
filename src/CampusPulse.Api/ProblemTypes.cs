@@ -73,7 +73,8 @@ public static class ProblemTypes
         new("campus-virtual-needs-upt", [409], "PUT /me/campus-virtual: the account has no UPT account linked: link it first."),
         new("campus-virtual-wrong-account", [409], "PUT /me/campus-virtual: the token's Campus Virtual account isn't the linked UPT account."),
         new("campus-virtual-unavailable", [502], "Campus Virtual can't be reached, or didn't answer as Moodle does. With mayBeWritten: true it "
-            + "didn't answer a write, which it may have made: look before sending it again. Without it, nothing was written."),
+            + "didn't answer a write, which it may have made: look before sending it again. Without it, nothing was written. "
+            + "Any problem has mayBeWritten when an earlier write of the same request was made (a quiz page's answers, then the move)."),
         new("campus-virtual-written", [502], "The write was made; only reading the page again after it failed. Never send it again: show it as "
             + "done, and load the page again."),
         new("campus-virtual-error", [502], "Campus Virtual answered with an error: its code in moodleError, its message in detail."),

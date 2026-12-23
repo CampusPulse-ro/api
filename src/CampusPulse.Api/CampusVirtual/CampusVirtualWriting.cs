@@ -4,7 +4,8 @@ namespace CampusPulse.Api.CampusVirtual;
 /// How far a request's latest write to Campus Virtual got (CampusPulse-ro/api#176), kept by <see cref="MoodleClient"/>, so that a
 /// failure after it is answered for what it is: the write was made and only reading the page again failed
 /// (<see cref="Made"/>: <c>campus-virtual-written</c>), or Campus Virtual didn't answer the write itself, so nobody knows
-/// (<see cref="Unknown"/>). Shared by a session's copies.
+/// (<see cref="Unknown"/>). A request that writes more than once (a quiz page's answers, then the move) never forgets an earlier one
+/// (<see cref="Earlier"/>). Shared by a session's copies.
 /// </summary>
 public sealed class CampusVirtualWriting
 {
@@ -20,9 +21,20 @@ public sealed class CampusVirtualWriting
     /// <summary>The latest write was made.</summary>
     public bool Made { get; private set; }
 
-    /// <summary>Nothing is written, as far as the student is concerned: a new write begins, one was refused, or it was only opening
-    /// something.</summary>
-    public void Clear() => (Unknown, Made) = (false, false);
+    /// <summary>A write before the latest one was made, or may have been.</summary>
+    public bool Earlier { get; private set; }
+
+    /// <summary>Something of this request may be on Campus Virtual, whatever became of its latest write.</summary>
+    public bool MayBeWritten => Unknown || Earlier;
+
+    /// <summary>Another write begins; what the ones before it did stays known.</summary>
+    public void Begin() => (Earlier, Unknown, Made) = (Earlier || Unknown || Made, false, false);
+
+    /// <summary>The latest write was answered: from here on it says itself whether it was made.</summary>
+    public void Answered() => Unknown = false;
+
+    /// <summary>Nothing is written, as far as the student is concerned: it was only opening something.</summary>
+    public void Clear() => (Earlier, Unknown, Made) = (false, false, false);
 
     public void Sent() => Unknown = true;
 

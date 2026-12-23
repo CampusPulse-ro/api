@@ -128,4 +128,25 @@ public sealed class CampusVirtualWritingTests(PostgresAppFactory factory) : ICla
         writing.Clear();
         Assert.False(writing.Made);
     }
+
+    /// <summary>A second write of the request never forgets that the first was made (api#182).</summary>
+    [Fact]
+    public void An_earlier_write_stays_known()
+    {
+        var writing = new CampusVirtualWriting();
+        writing.Begin();
+        Assert.False(writing.MayBeWritten);
+        writing.Sent();
+        writing.Answered();
+        writing.Done();
+        Assert.Equal((true, false), (writing.Made, writing.MayBeWritten)); // made: said by its own answer
+
+        writing.Begin(); // the second: never sent, or refused
+        Assert.Equal((false, false, true), (writing.Made, writing.Unknown, writing.MayBeWritten));
+        writing.Sent();
+        writing.Answered();
+        Assert.Equal((false, false, true), (writing.Made, writing.Unknown, writing.MayBeWritten));
+        writing.Clear();
+        Assert.False(writing.MayBeWritten);
+    }
 }

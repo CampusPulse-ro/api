@@ -815,6 +815,33 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         Assert.Empty(lab.Sent("mod_quiz_save_attempt"));
     }
 
+    /// <summary>"Next" writes twice, the answers and then the move: when only the move fails, the answer says that something was written
+    /// (api#182), whatever kind of failure it is.</summary>
+    [PostgresTheory]
+    [InlineData("dmlwriteexception", "campus-virtual-error")]
+    [InlineData("attemptalreadyclosed", "campus-virtual-quiz-not-allowed")]
+    [InlineData(null, "campus-virtual-unavailable")]
+    public async Task A_next_whose_move_fails_says_that_the_answers_went(string? error, string type)
+    {
+        var (app, lab) = Lab();
+        using var _ = app;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/111/attempts", Confirmed));
+        app.Moodle.Override = call => call.Function != "mod_quiz_view_attempt" ? null
+            : error is null ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : FakeMoodle.Json(new { exception = "moodle_exception", errorcode = error, message = "x" });
+
+        var (_, answered, body) = await CampusVirtualApp.ProblemOf(await Send(app, student, HttpMethod.Post, $"{Base}/111/attempts/101/pages/1",
+            new { answers = new[] { new { slot = 1, sequenceCheck = 1, choice = "0" } } }));
+
+        Assert.Equal((type, true), (answered, body.GetProperty("mayBeWritten").GetBoolean()));
+        Assert.Single(lab.Sent("mod_quiz_process_attempt"));
+
+        // Nothing sent before: nothing written.
+        var (_, _, first) = await CampusVirtualApp.ProblemOf(await Send(app, student, HttpMethod.Post, $"{Base}/111/attempts/101/pages/2"));
+        Assert.False(first.TryGetProperty("mayBeWritten", out var _));
+    }
+
     [PostgresFact]
     public async Task A_quiz_password_is_kept_encrypted_for_the_attempt_and_dropped_at_its_end()
     {
