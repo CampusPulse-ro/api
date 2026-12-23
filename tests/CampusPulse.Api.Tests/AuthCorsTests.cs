@@ -130,7 +130,10 @@ public sealed class AuthCorsSessionTests(PostgresAppFactory factory) : IClassFix
         var session = await app.SignInByEmail(AccountsApp.NewEmail());
 
         Assert.Equal(HttpStatusCode.OK, (await AuthCorsTests.Checked(await app.Client.SendAsync(Refresh(session.RefreshToken)))).Status);
-        Assert.Equal(HttpStatusCode.OK, (await AuthCorsTests.Checked(await app.Client.SendAsync(Refresh(session.RefreshToken)))).Status); // the retry window
+        var again = await app.Client.SendAsync(Refresh(session.RefreshToken)); // the second tab
+        var tokens = await again.Content.ReadFromJsonAsync<CampusPulse.Api.Accounts.TokenResponse>(AccountsApp.Json);
+        Assert.Equal(HttpStatusCode.OK, (await AuthCorsTests.Checked(again)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await app.Send(HttpMethod.Get, "/me", bearer: tokens!.AccessToken)).StatusCode);
         app.Clock.Advance(CampusPulse.Domain.Users.RefreshToken.RetryWindow + TimeSpan.FromSeconds(1));
         Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"), await AuthCorsTests.Checked(await app.Client.SendAsync(Refresh(session.RefreshToken))));
     }

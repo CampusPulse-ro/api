@@ -41,8 +41,8 @@ public sealed class SessionTests(PostgresAppFactory factory) : IClassFixture<Pos
         Assert.DoesNotContain(rows, r => r.TokenHash == first.RefreshToken || r.TokenHash == second.RefreshToken);
     }
 
-    /// <summary>Showing a token that was already replaced (more than a minute ago) means it was copied: the whole
-    /// session is revoked, the newest token too, and the other sessions of the account are not.</summary>
+    /// <summary>Showing a token that was already replaced (more than a minute ago, by one the client has) means it was copied:
+    /// the whole session is revoked, the newest token too, and the other sessions of the account are not.</summary>
     [PostgresFact]
     public async Task Reusing_a_replaced_refresh_token_revokes_its_whole_session()
     {
@@ -51,6 +51,7 @@ public sealed class SessionTests(PostgresAppFactory factory) : IClassFixture<Pos
         var phone = await app.SignInByEmail(email);
         var laptop = await app.SignInByEmail(email);
         var rotated = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = phone.RefreshToken }));
+        await Use(app, rotated);
         app.Clock.Advance(RefreshToken.RetryWindow + TimeSpan.FromSeconds(1));
 
         var reuse = await app.Post("/auth/refresh", new { refreshToken = phone.RefreshToken });
@@ -62,11 +63,10 @@ public sealed class SessionTests(PostgresAppFactory factory) : IClassFixture<Pos
         Assert.Equal(HttpStatusCode.OK, other.StatusCode);
     }
 
-    /// <summary>A refresh whose answer got lost can be sent again for a minute, as long as the token that answer held
-    /// is unused: it gets that same token again, so the family keeps one live token. Once that token is used, the old
+    /// <summary>A refresh whose answer got lost can be sent again, as long as the token that answer held is unused: it gets that same token again, so the family keeps one live token. Once that token is used, the old
     /// one is a copy again.</summary>
     [PostgresFact]
-    public async Task A_lost_refresh_answer_can_be_retried_for_a_minute_and_gets_the_same_token()
+    public async Task A_lost_refresh_answer_can_be_retried_and_gets_the_same_token()
     {
         using var app = new AccountsApp(factory);
         var first = await app.SignInByEmail(AccountsApp.NewEmail());
@@ -90,24 +90,77 @@ public sealed class SessionTests(PostgresAppFactory factory) : IClassFixture<Pos
             await AccountsApp.Problem(await app.Post("/auth/refresh", new { refreshToken = next.RefreshToken })));
     }
 
-    /// <summary>After the minute, showing the original token again is a reuse that ends the session, its live token
-    /// (the one the retries got) included.</summary>
+    /// <summary>The app was closed before the refresh's answer came: whenever it is next opened, its old token gets the same
+    /// replacement (CampusPulse-ro/api#149).</summary>
     [PostgresFact]
-    public async Task After_the_minute_a_retried_token_is_a_reuse_that_ends_the_session()
+    public async Task An_answer_that_never_came_can_be_asked_for_days_later()
+    {
+        using var app = new AccountsApp(factory, clockStart: DateTimeOffset.UtcNow.AddDays(-9)); // access tokens are checked on the real clock
+        var first = await app.SignInByEmail(AccountsApp.NewEmail());
+        var lost = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = first.RefreshToken }));
+        app.Clock.Advance(TimeSpan.FromDays(9));
+
+        var retried = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = first.RefreshToken }));
+
+        Assert.Equal(lost.RefreshToken, retried.RefreshToken);
+        await Use(app, retried); // this answer came
+        var next = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = retried.RefreshToken }));
+        Assert.Equal(first.User.Id, next.User.Id);
+    }
+
+    /// <summary>Once the client has the replacement (it used its access token), showing the original token again more than a
+    /// minute later is a reuse that ends the session, although the replacement itself was never refreshed.</summary>
+    [PostgresFact]
+    public async Task A_replaced_token_is_a_reuse_once_the_client_has_its_replacement()
     {
         using var app = new AccountsApp(factory);
         var first = await app.SignInByEmail(AccountsApp.NewEmail());
-        await app.Post("/auth/refresh", new { refreshToken = first.RefreshToken });
+        var second = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = first.RefreshToken }));
+        await Use(app, second);
         app.Clock.Advance(TimeSpan.FromSeconds(30));
+
+        // Within the minute: two tabs that sent it at once, the second answered after the first's tokens were in use.
         var retried = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = first.RefreshToken }));
+        Assert.Equal(second.RefreshToken, retried.RefreshToken);
         app.Clock.Advance(RefreshToken.RetryWindow);
 
         var reuse = await app.Post("/auth/refresh", new { refreshToken = first.RefreshToken });
-        var live = await app.Post("/auth/refresh", new { refreshToken = retried.RefreshToken });
+        var live = await app.Post("/auth/refresh", new { refreshToken = second.RefreshToken });
 
         Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"), await AccountsApp.Problem(reuse));
         Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"), await AccountsApp.Problem(live));
     }
+
+    /// <summary>One write per refresh: the first use of an access token notes that the client has the refresh token it came
+    /// with, the older one's access token doesn't speak for the newer.</summary>
+    [PostgresFact]
+    public async Task Using_an_access_token_notes_the_refresh_token_it_came_with()
+    {
+        using var app = new AccountsApp(factory);
+        var first = await app.SignInByEmail(AccountsApp.NewEmail());
+        var second = await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = first.RefreshToken }));
+        async Task<(DateTimeOffset? First, DateTimeOffset? Second)> Received()
+        {
+            await using var db = factory.CreateDbContext();
+            var rows = await db.RefreshTokens.Where(t => t.UserId == first.User.Id).ToDictionaryAsync(t => t.TokenHash, t => t.ReceivedAt);
+            return (rows[RefreshToken.HashOf(first.RefreshToken)], rows[RefreshToken.HashOf(second.RefreshToken)]);
+        }
+
+        Assert.Equal((null, null), await Received());
+        await Use(app, first); // still valid for a while: it says nothing about the second
+        var (firstAt, secondAt) = await Received();
+        Assert.NotNull(firstAt);
+        Assert.Null(secondAt);
+        await Use(app, second);
+        (_, secondAt) = await Received();
+        Assert.NotNull(secondAt);
+        app.Clock.Advance(TimeSpan.FromMinutes(5));
+        await Use(app, second);
+        Assert.Equal((firstAt, secondAt), await Received());
+    }
+
+    private static async Task Use(AccountsApp app, CampusPulse.Api.Accounts.TokenResponse tokens) =>
+        Assert.Equal(HttpStatusCode.OK, (await app.Send(HttpMethod.Get, "/me", bearer: tokens.AccessToken)).StatusCode);
 
     /// <summary>Two refreshes of one token at once (a client that timed out and retried while the first was still
     /// running) both answer with the same refresh token, whichever finishes first: the client keeps a live token either
