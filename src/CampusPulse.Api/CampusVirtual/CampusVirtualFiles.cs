@@ -70,6 +70,17 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
         return basePath + path + (query.Length > 0 ? "?" + query : "");
     }
 
+    /// <summary>Whether <paramref name="sitePath"/> is a course's (an activity's, a section's, a block's file), rather than one
+    /// student's: a hand-in, its feedback, a quiz answer's attachment, their own area. The part of Moodle a file belongs to is the
+    /// one after its context's id (<c>…/pluginfile.php/74/mod_resource/content/0/slides.pptx</c>); what isn't known is taken as a
+    /// student's.</summary>
+    public static bool IsCourseContent(string sitePath)
+    {
+        var parts = sitePath.Split('?')[0].Split("/pluginfile.php/", 2) is [_, var rest] ? rest.Split('/') : [];
+        return parts.Length > 1 && (parts[1] is "course" or "coursecat" || parts[1].StartsWith("block_", StringComparison.Ordinal)
+            || (parts[1].StartsWith("mod_", StringComparison.Ordinal) && parts[1] != "mod_workshop"));
+    }
+
     /// <summary>The file id of <paramref name="sitePath"/> for <paramref name="userId"/>: the same file keeps its id, and
     /// two students never share one.</summary>
     public static Guid IdOf(Guid userId, string sitePath) =>

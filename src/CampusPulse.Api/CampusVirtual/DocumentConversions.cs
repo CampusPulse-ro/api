@@ -22,7 +22,8 @@ public sealed record ConversionResult(DocumentConversionStatus? Status, string? 
 /// Office files as PDFs (CampusPulse-ro/api#86, UX spec 04 §4.3 and 05 §5.5; his decision of 2026-12-07): a sandboxed
 /// LibreOffice on the Pi converts one file at a time (<see cref="DocumentConversionWorker"/>), each file content once,
 /// cached by its SHA-256 (<see cref="DocumentPreview"/>), and shared by every student whose own course contents list it:
-/// a student gets a preview only through their own file id (the file proxy's check), and the hash is never shown. A
+/// a student gets a preview only through their own file id (the file proxy's check), and the hash is never shown. The preview
+/// of a file that is the student's own on Campus Virtual (a hand-in, its feedback) is kept a day. A
 /// student's own file (docx → PDF before handing it in) is converted the same way, kept for them alone and deleted after
 /// <see cref="DocumentConverterOptions.UploadHours"/>.
 /// </summary>
@@ -32,6 +33,10 @@ public sealed class DocumentConversions(CampusPulseDbContext db, CampusVirtualFi
     /// <summary>How long a passing failure (the converter off, the file unreachable) stays an answer before a new ask
     /// starts afresh.</summary>
     public static readonly TimeSpan PassingFailure = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long what a file linked in a text held is trusted: Campus Virtual gives no modified time for one, so a changed
+    /// file shows only when it is fetched again.</summary>
+    public static readonly TimeSpan LinkedFileTrust = TimeSpan.FromMinutes(10);
 
     /// <summary>When a student with as many files waiting as allowed asks again.</summary>
     public const int PendingRetrySeconds = 10;
@@ -43,13 +48,17 @@ public sealed class DocumentConversions(CampusPulseDbContext db, CampusVirtualFi
 
     public static string UploadPath(string cache, Guid id, string suffix) => Path.Combine(cache, "uploads", $"{id:N}.{suffix}");
 
-    /// <summary>A Campus Virtual file's source key: its URL, modified time and size as listed (a change lists a new time).</summary>
-    public static byte[] SourceKey(CampusVirtualFile file) => SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-        $"{file.Url}\n{file.ModifiedAt?.ToUnixTimeSeconds()}\n{file.Size}")));
+    /// <summary>A Campus Virtual file's source key: its URL, modified time and size as listed (a change lists a new time). Without a
+    /// modified time (linked in a text, not listed), its URL for this student alone: what another student's fetch found says neither
+    /// that it is still so nor that this one may open it.</summary>
+    public static byte[] SourceKey(CampusVirtualFile file) => SHA256.HashData(Encoding.UTF8.GetBytes(file.ModifiedAt is { } modified
+        ? string.Create(CultureInfo.InvariantCulture, $"{file.Url}\n{modified.ToUnixTimeSeconds()}\n{file.Size}")
+        : $"{file.UserId:D}\n{file.Url}"));
 
     /// <summary>
     /// A student's file's preview: the PDF when there is one, else where its conversion is; <paramref name="ask"/> queues it
-    /// when nothing is there yet (null when it isn't asked: 404). Not a type the converter takes, over the size limit,
+    /// when nothing is there yet (null when it isn't asked: 404), or when it is a linked file last fetched over
+    /// <see cref="LinkedFileTrust"/> ago (one being read stays readable meanwhile). Not a type the converter takes, over the size limit,
     /// password-protected: <c>conversion-unsupported</c>; LibreOffice failed (with the LibreOffice still running):
     /// <c>conversion-failed</c>; the converter off or the file unreachable a moment ago: <c>conversion-unavailable</c>.
     /// </summary>
@@ -85,7 +94,9 @@ public sealed class DocumentConversions(CampusPulseDbContext db, CampusVirtualFi
         var job = await db.DocumentConversions.AsNoTracking().Where(c => c.SourceKey == key && c.Kind == ConversionKind.Preview)
             .OrderByDescending(c => c.RequestedAt).FirstOrDefaultAsync(cancellationToken);
         var content = await db.CampusVirtualFileContents.AsNoTracking().FirstOrDefaultAsync(c => c.SourceKey == key, cancellationToken);
-        if (content is not null && await db.DocumentPreviews.AsNoTracking().FirstOrDefaultAsync(p => p.Sha256 == content.Sha256, cancellationToken)
+        var old = file.ModifiedAt is null && content?.SeenAt <= now - LinkedFileTrust;
+        var asked = ask || (job is not null && (job.FinishedAt is null || job.FinishedAt > now - PassingFailure));
+        if (content is not null && !(old && asked) && await db.DocumentPreviews.AsNoTracking().FirstOrDefaultAsync(p => p.Sha256 == content.Sha256, cancellationToken)
             is { } preview)
         {
             switch (preview.Outcome)
@@ -96,10 +107,10 @@ public sealed class DocumentConversions(CampusPulseDbContext db, CampusVirtualFi
                         Path.ChangeExtension(file.FileName, ".pdf"), Tag(userId, preview.Sha256), preview.ConvertedAt);
                 case PreviewOutcome.Unsupported:
                     return Problem(ConversionProblems.Unsupported(preview.Reason ?? "type"));
-                case PreviewOutcome.Failed when !ask || worker.Version is null || worker.Version == preview.ConverterVersion:
+                case PreviewOutcome.Failed when !ask || !preview.MayRetry(worker.Version, now):
                     return Problem(ConversionProblems.Failed(preview.Reason ?? "load"));
                 default:
-                    // Gone from the cache, or failed with a LibreOffice that has since changed: converted again when asked.
+                    // Gone from the cache, or a failure that may be tried again: converted again when asked.
                     if (!ask)
                     {
                         return null;
@@ -248,7 +259,7 @@ public static class ConversionProblems
         new Dictionary<string, object?> { ["reason"] = reason });
 
     /// <summary>LibreOffice couldn't convert it: <c>load</c>, <c>crash</c>, <c>timeout</c>. Tried again once LibreOffice
-    /// changes.</summary>
+    /// changes, the last two also after a day (<see cref="DocumentPreview.MayRetry"/>).</summary>
     public static Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult Failed(string reason) => Problems.Of(
         StatusCodes.Status422UnprocessableEntity, "conversion-failed", "This file couldn't be converted",
         "LibreOffice couldn't open or convert it: download it instead.", new Dictionary<string, object?> { ["reason"] = reason });

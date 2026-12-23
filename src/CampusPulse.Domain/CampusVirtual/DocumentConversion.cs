@@ -1,7 +1,7 @@
 namespace CampusPulse.Domain.CampusVirtual;
 
-/// <summary>How converting one file's content went: a PDF, a failure of LibreOffice's (retried only once LibreOffice
-/// changed), or a file it isn't tried on (password-protected).</summary>
+/// <summary>How converting one file's content went: a PDF, a failure of LibreOffice's (retried as
+/// <see cref="DocumentPreview.MayRetry"/> says), or a file it isn't tried on (password-protected).</summary>
 public enum PreviewOutcome
 {
     Ready,
@@ -14,20 +14,26 @@ public enum PreviewOutcome
 /// shared by every student whose own course contents list a file with those bytes (the file proxy's check, per student,
 /// stays). The PDF itself is on disk in the converter's cache (no backup); this row is its index, with the LibreOffice
 /// build that made it or failed, and when it was last opened (the cache drops the least recently used past its cap).
-/// Holds no student's data.
+/// A student's own file (a hand-in, its feedback: <see cref="UserId"/>) is kept a day, as an upload is, and goes with their
+/// account; a course's holds no student's data.
 /// </summary>
 public sealed class DocumentPreview
 {
     public const int ReasonMaxLength = 32;
     public const int VersionMaxLength = 64;
 
+    /// <summary>When a file LibreOffice crashed on, or took too long for, is tried again: a busy server does that too.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromDays(1);
+
     private DocumentPreview()
     {
     }
 
-    public DocumentPreview(byte[] sha256, PreviewOutcome outcome, string? reason, long? pdfBytes, string? converterVersion, DateTimeOffset now)
+    public DocumentPreview(byte[] sha256, PreviewOutcome outcome, string? reason, long? pdfBytes, string? converterVersion, DateTimeOffset now,
+        Guid? userId = null)
     {
         Sha256 = sha256;
+        UserId = userId;
         Outcome = outcome;
         Reason = reason;
         PdfBytes = pdfBytes;
@@ -37,6 +43,9 @@ public sealed class DocumentPreview
     }
 
     public byte[] Sha256 { get; private set; } = [];
+
+    /// <summary>The student whose own file it was first asked for; null once a course's file has this content.</summary>
+    public Guid? UserId { get; private set; }
 
     public PreviewOutcome Outcome { get; private set; }
 
@@ -50,12 +59,18 @@ public sealed class DocumentPreview
     public DateTimeOffset ConvertedAt { get; private set; }
 
     public DateTimeOffset LastUsedAt { get; private set; }
+
+    /// <summary>Whether a failure may be tried again: LibreOffice changed (<paramref name="version"/>; null: not known), or it
+    /// crashed or took too long over a day ago. One that couldn't read the file (<c>load</c>) needs another LibreOffice.</summary>
+    public bool MayRetry(string? version, DateTimeOffset now) => Outcome == PreviewOutcome.Failed
+        && ((version is not null && version != ConverterVersion) || (Reason is "timeout" or "crash" && now - ConvertedAt >= RetryAfter));
 }
 
 /// <summary>
 /// What a Campus Virtual file's bytes were when the converter last fetched them: its source key (the SHA-256 of its URL,
 /// modified time and size, as Campus Virtual lists it) → the SHA-256 of its content (the URL → hash map). A file that
-/// changes on Campus Virtual lists a new modified time, so a new key. Holds no student's data.
+/// changes on Campus Virtual lists a new modified time, so a new key. A file Campus Virtual gives no modified time for (linked in a
+/// text) has a key per student, trusted for minutes after <see cref="SeenAt"/>. Goes with its content's preview.
 /// </summary>
 public sealed class CampusVirtualFileContent
 {

@@ -450,9 +450,10 @@ When you write a problem:
   with the assignment's due and cut-off dates then), for the lists' `extensionDue` (#122), under their Campus Virtual
   connection.
 - `document_conversions`: the converter's queue: a student's preview requests and own files to PDF (name, type, size,
-  state; never content), under `users`. `document_previews` and `campus_virtual_file_contents`: **no student's data**,
-  the converted PDFs' index by content hash and which content each Campus Virtual file URL had (see
-  [Office previews](#office-previews)). The PDFs themselves are files in the converter's cache, in no backup.
+  state; never content), under `users`. `document_previews` and `campus_virtual_file_contents`: the
+  converted PDFs' index by content hash and which content each Campus Virtual file URL had (see
+  [Office previews](#office-previews)); **no student's data**, except that the preview of a student's own file names their
+  account, for the day it is kept, and goes with it. The PDFs themselves are files in the converter's cache, in no backup.
 - `campus_virtual_connections`: a student's Campus Virtual token, encrypted (ciphertext, nonce, key version), the Moodle
   account it belongs to (id, username, name), when it was connected, the latest it expires and when it was last used; or,
   once Campus Virtual refused it, none of the token and when it was refused. In the cascade tree under `users`; also
@@ -752,7 +753,8 @@ Each answer can also be a problem with a `reason`:
 - **422** `conversion-unsupported`: `type`; `tooBig` (over 50 MiB); `passwordProtected` (an encrypted document, found
   before LibreOffice sees it).
 - **422** `conversion-failed`: `load`, `crash`, `timeout` (LibreOffice couldn't, or was killed at its memory or time
-  limit): offer the download instead. Tried again once LibreOffice is upgraded or a part of it added.
+  limit): offer the download instead. Tried again once LibreOffice is upgraded or a part of it added; `crash` and
+  `timeout` also after a day, because a busy server causes them too.
 - **429** `conversion-limit` with `Retry-After`: `pending` (the student already has 5 files waiting, previews and their
   own), `kept` (10 of their own files kept: until the oldest expires).
 - **503** `conversion-unavailable`: `off` (the converter isn't running), `busy` (it stayed busy with the other
@@ -768,12 +770,16 @@ when the Pi is busy).
 `Converter__CacheDirectory`, which no backup copies):
 - **A preview is made once per file content** and shared: the worker fetches the file with the asking student's own
   connection, hashes it (SHA-256) while it streams, and remembers which content that file's URL, modified time and size
-  are. A content already converted (or failed with the same LibreOffice, or password-protected) isn't converted again,
-  whoever asks. A student reaches a preview only through their own file id (the file proxy's check), so a PDF is
+  are. A content already converted (or failed as above, or password-protected) isn't converted again,
+  whoever asks. **A file linked in a text** (a description, a page, a post) has no modified time: what it held is remembered
+  per student and trusted for 10 minutes, then fetched again when its preview is asked for (POST), so a file replaced under
+  the same name shows; a client keeps its own copy no longer than that either. A student reaches a preview only through their own file id (the file proxy's check), so a PDF is
   shown only to students whose own course listing names that file; the hash is never shown (the `ETag` is per student).
   Past `Converter__CacheMaxBytes` the least recently opened previews go (their row and their PDF) until the cache is
   under 90 % of it.
-- **A student's own file** is streamed to the cache (never held in memory), converted for them alone (the source is
+- **The preview of a student's own file on Campus Virtual** (a hand-in, its feedback, an attachment of a quiz answer: whatever isn't
+  a course's, by the address) goes after 24 hours and with the account. One whose content a course has too is the course's.
+- **A student's own file** sent to be converted is streamed to the cache (never held in memory), converted for them alone (the source is
   deleted once converted) and its PDF at `expiresAt`. Nothing of it is shared or matched with other files. Deleting the
   account deletes its jobs, and the cleaning (every 10 minutes) deletes their files.
 - **Jobs** (`document_conversions`, under the account: deleting it deletes them) hold the file's name, type and size
@@ -781,7 +787,7 @@ when the Pi is busy).
   upload's at its expiry. A job never stays converting: one that fails on our side ends `unavailable` (`error`), and the
   cleaning ends any still converting after 15 minutes (a restart queues them again). The log has counts, types, sizes and
   outcomes, never a name or content (`Conversion (preview, pptx, 11758 B): ready in 2.9 s`).
-- **Leftovers:** a PDF in the cache without its row (the process stopped between the two) goes after an hour, so the
+- **Leftovers:** a PDF in the cache without its row (its account deleted, or the process stopped between the two) goes after an hour, so the
   cap counts everything kept; so does work left by a stopped process.
 - **The converter** takes one file at a time for both environments; each conversion is a fresh LibreOffice with its own
   throwaway profile and macros off, without network, under a memory, CPU and time limit. A job that finds it busy waits

@@ -606,11 +606,18 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("reason");
 
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
                     b.HasKey("Sha256")
                         .HasName("pk_document_previews");
 
                     b.HasIndex("LastUsedAt")
                         .HasDatabaseName("ix_document_previews_last_used_at");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_document_previews_user_id");
 
                     b.ToTable("document_previews", (string)null);
                 });
@@ -1919,6 +1926,15 @@ namespace CampusPulse.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_document_conversions_users_user_id");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.DocumentPreview", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_document_previews_users_user_id");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.CampusVirtual.Notification", b =>
