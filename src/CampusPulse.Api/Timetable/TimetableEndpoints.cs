@@ -54,7 +54,8 @@ public sealed record OfferedSlotResponse(
     string? Room,
     IReadOnlyList<int> Weeks);
 
-/// <summary>A subject a student chooses (optional) or picks a time for (pick-slot), with its offers.
+/// <summary>A subject of a study group: one a student chooses (optional) or picks a time for (pick-slot), with its offers, or one
+/// everyone in the group has (fixed), without any.
 /// <see cref="CampusVirtualUrl"/>: its course page on Campus Virtual, null when it has none we know of.</summary>
 public sealed record ChoiceSubjectResponse(Guid Id, string Name, string? ShortName, string? CampusVirtualUrl, SubjectChoice Choice,
     IReadOnlyList<OfferedSlotResponse> Offers);
@@ -278,7 +279,7 @@ public static class TimetableEndpoints
         return TypedResults.Ok(TimetableResponseOf(timetable, id, first, last, timetable.ForGroup(id, first, last)));
     }
 
-    /// <summary>The optional and pick-a-time subjects of a group's year, with every slot they're offered at.</summary>
+    /// <summary>A group's fixed subjects, and its year's optional and pick-a-time ones with every slot they're offered at.</summary>
     internal static async Task<Results<Ok<IReadOnlyList<ChoiceSubjectResponse>>, ProblemHttpResult>> GetGroupChoices(Guid id,
         TimetableCache cache, CancellationToken cancellationToken)
     {

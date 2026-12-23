@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CampusPulse.Api.Http;
 using CampusPulse.Api.Timetable;
+using CampusPulse.Domain.Timetable;
 
 namespace CampusPulse.Api.Tests;
 
@@ -102,7 +103,7 @@ public sealed class HttpCachingTests(ImportedTimetable timetable) : IClassFixtur
         var before = (await client.SendAsync(Request(HttpMethod.Get, Week, oid))).Headers.ETag;
         var unchanged = await client.SendAsync(Request(HttpMethod.Get, Week, oid, ifNoneMatch: before));
         var choice = (await (await client.SendAsync(Request(HttpMethod.Get, $"/timetable/groups/{group.Id}/choices", oid)))
-            .Content.ReadFromJsonAsync<List<ChoiceSubjectResponse>>(Json))!.Single();
+            .Content.ReadFromJsonAsync<List<ChoiceSubjectResponse>>(Json))!.Single(s => s.Choice != SubjectChoice.Fixed);
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Request(HttpMethod.Put, $"/me/subjects/{choice.Id}", oid,
             new { offeredSlotId = choice.Offers[0].Id }))).StatusCode);
         var changed = await client.SendAsync(Request(HttpMethod.Get, Week, oid, ifNoneMatch: before));
