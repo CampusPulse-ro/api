@@ -17,8 +17,8 @@ public sealed record MoodleSession(Guid UserId, string Token, long? SiteUserId =
     public override string ToString() => $"MoodleSession {{ UserId = {UserId} }}"; // never the token
 }
 
-/// <summary>Moodle no longer accepts the token (<c>invalidtoken</c>, or <c>accessexception</c> on the first call after
-/// it expired): the student has to connect again.</summary>
+/// <summary>Moodle no longer accepts the token (<c>invalidtoken</c>): the student has to connect again. An
+/// <c>accessexception</c> alone doesn't say so (<see cref="MoodleClient"/> asks once more).</summary>
 public sealed class MoodleTokenRefusedException() : Exception("Campus Virtual refused the token.");
 
 /// <summary>No answer from Campus Virtual, or not a Moodle answer: unreachable, timed out, an HTTP error, not JSON.
@@ -59,6 +59,9 @@ public sealed class UploadTooShortException(string fileName) : IOException($"{fi
 /// <see cref="MoodleTokenRefusedException"/> for a token it no longer accepts. Reads keep their <c>warnings</c> (a list
 /// answer warns about courses it skipped, as mobile always read it); writes treat <c>status: false</c> and any warning as
 /// a failure (<see cref="MoodleWriteRefusedException"/>).
+/// <para><c>accessexception</c> is Moodle's answer to an expired token (which it deletes at that moment) and also when the web
+/// service is off, or doesn't have that function: the token is asked about once (<see cref="AccessRefusedAsync"/>), so a
+/// change of the site's settings doesn't cost every student their connection (CampusPulse-ro/api#157).</para>
 /// <para>Every call is logged once, at Information, as the usage log (#86): the account id, the function, the outcome
 /// and how long it took. Never the token, the parameters or the answer.</para>
 /// <para>Like the other outside services it sets no proxy of its own (<see cref="HttpClient.DefaultProxy"/>: on the Pi,
@@ -71,7 +74,8 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
     public const string UploadPath = "webservice/upload.php";
 
     private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal) { "wstoken", "wsfunction", "moodlewsrestformat" };
-    private static readonly HashSet<string> RefusedTokenCodes = new(StringComparer.Ordinal) { "invalidtoken", "accessexception" };
+    private const string InvalidToken = "invalidtoken";
+    private const string AccessException = "accessexception";
 
     /// <summary>A read (<see cref="MoodleFunctions.Read"/>): Moodle's answer, or an exception as above.</summary>
     public async Task<JsonElement> ReadAsync(MoodleSession session, string function, MoodleParams? parameters,
@@ -363,7 +367,9 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             if (ErrorOf(body) is { } error)
             {
                 outcome = OutcomeOf(error);
-                throw error;
+                throw error is MoodleErrorException { ErrorCode: AccessException } refusal
+                    ? await AccessRefusedAsync(session, refusal, cancellationToken)
+                    : error;
             }
 
             // Moodle answers a list of the stored files; anything else stored nothing.
@@ -435,8 +441,28 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         }
     }
 
+    /// <summary>What an <c>accessexception</c> means, by asking who the token is once: <see cref="MoodleTokenRefusedException"/>
+    /// when Moodle doesn't know it (any more), <paramref name="refusal"/> itself when the token works (that function isn't open to
+    /// it), <see cref="MoodleUnavailableException"/> when nothing is (the web service is off).</summary>
+    private async Task<Exception> AccessRefusedAsync(MoodleSession session, MoodleErrorException refusal, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await CallAsync(session, MoodleFunctions.SiteInfo, null, write: false, cancellationToken, ask: false);
+            return refusal;
+        }
+        catch (Exception e) when (e is MoodleTokenRefusedException or MoodleUnavailableException)
+        {
+            return e;
+        }
+        catch (MoodleErrorException e)
+        {
+            return new MoodleUnavailableException("access refused", e);
+        }
+    }
+
     private async Task<JsonElement> CallAsync(MoodleSession session, string function, MoodleParams? parameters, bool write,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool ask = true)
     {
         CheckBackground(session, function, write);
         // Functions that act as a user take that user's id: only ever the token's own (MoodleFunctions.ActingUser).
@@ -474,7 +500,9 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             if (ErrorOf(body) is { } error)
             {
                 outcome = OutcomeOf(error);
-                throw error;
+                throw ask && error is MoodleErrorException { ErrorCode: AccessException } refusal
+                    ? await AccessRefusedAsync(session, refusal, cancellationToken)
+                    : error;
             }
 
             if (write && WriteRefusal(body) is { } refused)
@@ -621,7 +649,9 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
                 if (ErrorOf(body) is { } error)
                 {
                     outcome = OutcomeOf(error);
-                    throw error;
+                    throw error is MoodleErrorException { ErrorCode: AccessException } refusal
+                        ? await AccessRefusedAsync(session, refusal, cancellationToken)
+                        : error;
                 }
 
                 // Not an error after all: the file, from the bytes already read.
@@ -663,7 +693,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         }
 
         var errorCode = body.TryGetProperty("errorcode", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "unknown";
-        if (RefusedTokenCodes.Contains(errorCode))
+        if (errorCode == InvalidToken)
         {
             return new MoodleTokenRefusedException();
         }

@@ -269,6 +269,26 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-wrong-account"), await AccountsApp.Problem(await app.Connect(neither, neither.MoodleToken)));
     }
 
+    /// <summary>The web service switched off, or a function taken out of it (api#157): the connection stays and works again when
+    /// Campus Virtual does.</summary>
+    [PostgresTheory]
+    [InlineData(true, "campus-virtual-unavailable")]
+    [InlineData(false, "campus-virtual-error")]
+    public async Task A_change_of_the_sites_settings_keeps_the_connection(bool everythingOff, string type)
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Override = call => everythingOff || call.Function != MoodleFunctions.SiteInfo
+            ? FakeMoodle.Json(new { exception = "webservice_access_exception", errorcode = "accessexception", message = "Access control exception" })
+            : null;
+
+        Assert.Equal((HttpStatusCode.BadGateway, type), await AccountsApp.Problem(await app.Get(student, "/me/campus-virtual/deadlines")));
+
+        app.Moodle.Override = null;
+        Assert.Equal(CampusVirtualConnectionStatus.Connected, (await app.Read<CampusVirtualStatus>(await app.Get(student, "/me/campus-virtual"))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await app.Get(student, "/me/campus-virtual/deadlines")).StatusCode);
+    }
+
     [PostgresFact]
     public async Task A_token_Moodle_refuses_is_dropped_and_the_refusal_remembered_until_the_student_connects_again()
     {
