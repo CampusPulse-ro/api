@@ -127,7 +127,7 @@ public sealed class CampusVirtualPollerOptions
 /// check fails, the API stops): what is seen and not told would never be (CampusPulse-ro/api#177).
 /// </summary>
 public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, CampusVirtualConnections connections, MoodleClient moodle,
-    CampusVirtualCourses courses, CampusVirtualForums forums, CampusVirtualWatches watches, Notifier notifier, TimeProvider time,
+    CampusVirtualCourseLists lists, CampusVirtualCourses courses, CampusVirtualForums forums, CampusVirtualWatches watches, Notifier notifier, TimeProvider time,
     ILogger<CampusVirtualPolling> logger)
 {
     public const int Conversations = 20;
@@ -409,14 +409,11 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
     /// makes the rows; the poller never does, so it can't race the student's own requests to make one.</summary>
     private async Task<IReadOnlyList<(long Id, string Name)>> CurrentCoursesAsync(OpenConnection open, CancellationToken cancellationToken)
     {
-        var enrolled = await moodle.ReadAsync(open.Session, MoodleFunctions.UsersCourses, new MoodleParams().Add("userid", open.Row.MoodleUserId),
-            cancellationToken);
         var kept = (await db.CampusVirtualCourses.AsNoTracking().Where(c => c.UserId == open.Session.UserId).Select(c => c.CourseId)
             .ToListAsync(cancellationToken)).ToHashSet();
         var now = time.GetUtcNow();
-        return [.. (enrolled.ValueKind == JsonValueKind.Array ? enrolled.EnumerateArray() : Enumerable.Empty<JsonElement>())
-            .Where(c => MoodleJson.Number(c, "id") is { } id && kept.Contains(id) && (MoodleJson.Time(c, "enddate") is not { } end || end > now))
-            .Select(c => (MoodleJson.Number(c, "id")!.Value, MoodleText.Formatted(MoodleJson.String(c, "fullname") ?? "")))];
+        return [.. (await lists.CoursesAsync(open, fresh: false, cancellationToken)).Where(c => kept.Contains(c.Id) && (c.EndsAt is not { } end || end > now))
+            .Select(c => (c.Id, c.FullName))];
     }
 
     /// <summary>The quizzes of the student's current courses that open within a week, followed for an inbox-only "opens

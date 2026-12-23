@@ -99,14 +99,16 @@ public static partial class CourseEndpoints
     /// <summary>The courses list, grouped as the app shows it: the student's year (this semester, the next, an earlier one),
     /// other years they are in (nearest first), faculty and administration courses, and past years CampusPulse kept. The
     /// student's year comes from their profile's cohort code, checked against their courses; within a group, the courses
-    /// of their timetable come first, in the order of their next classes.</summary>
-    internal static async Task<Results<Ok<CampusVirtualCourseList>, ProblemHttpResult>> List(ClaimsPrincipal principal, CampusPulseDbContext db,
+    /// of their timetable come first, in the order of their next classes. <paramref name="fresh"/> false, for a screen that opens: with the
+    /// student's courses as read in the last ten minutes, which is much faster; the deadlines are always read. Without it, or true (pull to
+    /// refresh): everything read again, so a new enrolment shows at once.</summary>
+    internal static async Task<Results<Ok<CampusVirtualCourseList>, ProblemHttpResult>> List(bool? fresh, ClaimsPrincipal principal, CampusPulseDbContext db,
         CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualCourses courses, ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
         var choices = await StudentTimetableChoices.ForCallerAsync(db, principal, cancellationToken);
         return await CampusVirtualEndpoints.UseAsync<CampusVirtualCourseList>(principal, db, configuration, connections, loggers,
-            async open => TypedResults.Ok(await courses.ListAsync(open, choices, cancellationToken)), cancellationToken);
+            async open => TypedResults.Ok(await courses.ListAsync(open, choices, fresh ?? true, cancellationToken)), cancellationToken);
     }
 
     /// <summary>A course's header and teaching staff, with roles from the student's timetable where one person matches

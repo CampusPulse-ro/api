@@ -79,7 +79,7 @@ public sealed class UploadTooShortException(string fileName) : IOException($"{fi
 /// <c>HTTPS_PROXY</c>, whose allow-list has <c>cv.upt.ro:443</c>).</para>
 /// </summary>
 public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtualOptions> options, ILogger<MoodleClient> logger,
-    CampusVirtualTurns? turns = null, IHttpClientFactory? clients = null, IHttpContextAccessor? request = null)
+    CampusVirtualTurns? turns = null, IHttpClientFactory? clients = null, IHttpContextAccessor? request = null, CampusVirtualKept? kept = null)
 {
     /// <summary>The client downloads go out with: connections of their own, so large files never hold the ones calls need.</summary>
     public const string Downloads = "campus-virtual-downloads";
@@ -560,6 +560,10 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         finally
         {
             LogCall(logger, function, session.UserId, outcome, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (write && !function.StartsWith("core_message_", StringComparison.Ordinal))
+            {
+                kept?.Forget(session.UserId); // made or not known: their progress may have moved
+            }
         }
     }
 

@@ -24,7 +24,7 @@ public sealed record ForumRef(long Cmid, long Id, long CourseId, JsonElement Set
 /// (<c>campus_virtual_discussion_reads</c>): posted or changed after that, or after they connected Campus Virtual for one
 /// never opened, is new.</para>
 /// </summary>
-public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient moodle, CampusVirtualFiles files, TimeProvider time,
+public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient moodle, CampusVirtualCourseLists lists, CampusVirtualFiles files, TimeProvider time,
     IOptions<CampusVirtualOptions> options)
 {
     public const int PerPage = 20;
@@ -168,7 +168,7 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
             cancellationToken);
         var settings = Forums.Find(forums, f => MoodleJson.Number(f, "id") == forumId) ?? throw new CampusVirtualNotFoundException();
         var forum = new ForumRef(MoodleJson.Number(settings, "cmid") ?? 0, forumId, courseId, settings, 0);
-        var staff = await StaffIdsAsync(open, courseId, cancellationToken);
+        var staff = await lists.StaffAsync(open, courseId, cancellationToken);
         var me = open.Row.MoodleUserId;
         var raw = MoodleJson.Array(body, "posts").ToList();
         var access = await moodle.ReadAsync(session, MoodleFunctions.ForumAccess, new MoodleParams().Add("forumid", forumId), cancellationToken);
@@ -218,15 +218,6 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
             attachments, MoodleJson.Bool(can, "reply") == true, MoodleJson.Bool(can, "edit") == true, MoodleJson.Bool(can, "delete") == true);
     }
 
-    /// <summary>The course's contacts (its teaching staff), whose posts carry the teacher label.</summary>
-    private async Task<IReadOnlySet<long>> StaffIdsAsync(OpenConnection open, long courseId, CancellationToken cancellationToken)
-    {
-        var body = await moodle.ReadAsync(open.Session, MoodleFunctions.CoursesByField, new MoodleParams().Add("field", "id").Add("value", courseId),
-            cancellationToken);
-        return MoodleJson.Array(body, "courses").Where(c => MoodleJson.Number(c, "id") == courseId)
-            .SelectMany(c => MoodleJson.Array(c, "contacts")).Select(c => MoodleJson.Number(c, "id")).OfType<long>().ToHashSet();
-    }
-
     /// <summary>One post with the student's capabilities on it (<c>reply</c>, <c>edit</c>, <c>delete</c>), or 404.</summary>
     public async Task<JsonElement> PostAsync(OpenConnection open, long postId, CancellationToken cancellationToken)
     {
@@ -256,13 +247,13 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
     /// <summary>The news forums' latest discussions of the student's courses (or of <paramref name="courseId"/>), newest
     /// first, with the courses that have any. 404 for a course the student isn't in.</summary>
     public async Task<CampusVirtualAnnouncements> AnnouncementsAsync(OpenConnection open, long? courseId, CancellationToken cancellationToken) =>
-        (await FeedAsync(open, courseId, cancellationToken)).Announcements;
+        (await FeedAsync(open, courseId, fresh: false, cancellationToken)).Announcements;
 
     /// <summary>Marks every announcement of the feed read: in CampusPulse, and on Campus Virtual for the forums Moodle
     /// tracks (reading an unread discussion marks it there). Answers the feed as it now stands: nothing new.</summary>
     public async Task<CampusVirtualAnnouncements> MarkAnnouncementsReadAsync(OpenConnection open, long? courseId, CancellationToken cancellationToken)
     {
-        var feed = await FeedAsync(open, courseId, cancellationToken);
+        var feed = await FeedAsync(open, courseId, fresh: true, cancellationToken); // it marks what it finds read
         foreach (var item in feed.TrackedUnread)
         {
             await moodle.ReadAsync(open.Session, MoodleFunctions.DiscussionPosts, new MoodleParams().Add("discussionid", item)
@@ -277,21 +268,15 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
 
     private sealed record Feed(CampusVirtualAnnouncements Announcements, IReadOnlyList<long> TrackedUnread);
 
-    private async Task<Feed> FeedAsync(OpenConnection open, long? courseId, CancellationToken cancellationToken)
+    private async Task<Feed> FeedAsync(OpenConnection open, long? courseId, bool fresh, CancellationToken cancellationToken)
     {
         var session = open.Session;
         var now = time.GetUtcNow();
-        var enrolled = await moodle.ReadAsync(session, MoodleFunctions.UsersCourses, new MoodleParams().Add("userid", open.Row.MoodleUserId),
-            cancellationToken);
-        var courses = (enrolled.ValueKind == JsonValueKind.Array ? enrolled.EnumerateArray() : Enumerable.Empty<JsonElement>())
-            .Where(c => MoodleJson.Number(c, "id") is not null)
-            .Where(c => courseId is { } only ? MoodleJson.Number(c, "id") == only : MoodleJson.Time(c, "enddate") is not { } end || end > now - EndedCourseGrace)
-            .ToDictionary(c => MoodleJson.Number(c, "id")!.Value, c => (Short: MoodleJson.String(c, "shortname") ?? "",
-                Full: MoodleText.Formatted(MoodleJson.String(c, "fullname") ?? "")));
-        if (courseId is { } wanted && !courses.ContainsKey(wanted))
-        {
-            throw new CampusVirtualNotFoundException();
-        }
+        // One course asked for: read again before saying it isn't the student's.
+        var enrolled = courseId is { } wanted
+            ? [await lists.FindAsync(open, wanted, fresh, cancellationToken) ?? throw new CampusVirtualNotFoundException()]
+            : (await lists.CoursesAsync(open, fresh, cancellationToken)).Where(c => c.EndsAt is not { } end || end > now - EndedCourseGrace);
+        var courses = enrolled.ToDictionary(c => c.Id, c => (Short: c.ShortName, Full: c.FullName));
 
         if (courses.Count == 0)
         {

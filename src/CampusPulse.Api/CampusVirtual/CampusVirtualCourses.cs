@@ -38,7 +38,7 @@ public sealed record CampusVirtualGradesSnapshot(CampusVirtualGrades Grades, IRe
 /// (<see cref="CampusVirtualCourse"/>), which becomes history when access ends; a course that stops answering keeps its
 /// last good copy, never overwritten by the empty answer.
 /// </summary>
-public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, MoodleClient moodle, CampusVirtualFiles files,
+public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, MoodleClient moodle, CampusVirtualCourseLists lists, CampusVirtualFiles files,
     IOptions<CampusVirtualOptions> options, TimeProvider time, TimetableCache timetable)
 {
     public static readonly JsonSerializerOptions SnapshotJson = new(JsonSerializerDefaults.Web)
@@ -64,7 +64,9 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
 
     // --- the courses list ---
 
-    public async Task<CampusVirtualCourseList> ListAsync(OpenConnection open, StudentTimetableChoices? choices, CancellationToken cancellationToken)
+    /// <summary>The courses list. <paramref name="fresh"/> false: with the student's courses as they were read in the last ten minutes
+    /// (<see cref="CampusVirtualCourseLists"/>); the deadlines are always read.</summary>
+    public async Task<CampusVirtualCourseList> ListAsync(OpenConnection open, StudentTimetableChoices? choices, bool fresh, CancellationToken cancellationToken)
     {
         var session = open.Session;
         var userId = session.UserId;
@@ -72,35 +74,13 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
         var today = RomanianTime.DateOf(now);
         var (startYear, semester) = CourseNames.Term(today);
 
-        var enrolled = (await moodle.ReadAsync(session, MoodleFunctions.UsersCourses, new MoodleParams().Add("userid", open.Row.MoodleUserId),
-            cancellationToken)) is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray().ToList() : [];
-        var ids = enrolled.Select(c => MoodleJson.Number(c, "id")).OfType<long>().ToList();
-        var details = new Dictionary<long, JsonElement>();
-        var noAccess = new HashSet<long>();
-        if (ids.Count > 0)
-        {
-            var byField = await moodle.ReadAsync(session, MoodleFunctions.CoursesByField,
-                new MoodleParams().Add("field", "ids").Add("value", string.Join(',', ids)), cancellationToken);
-            foreach (var course in MoodleJson.Array(byField, "courses"))
-            {
-                if (MoodleJson.Number(course, "id") is { } id)
-                {
-                    details[id] = course;
-                }
-            }
+        var enrolled = await lists.CoursesAsync(open, fresh, cancellationToken);
+        var ids = enrolled.Select(c => c.Id).ToList();
+        var listed = await lists.DetailsAsync(open, fresh, cancellationToken);
+        var details = listed.Courses.ToDictionary(c => c.Id);
+        var noAccess = listed.NoAccess;
 
-            foreach (var warning in MoodleJson.Array(byField, "warnings"))
-            {
-                if (MoodleJson.String(warning, "item") == "course" && MoodleJson.Number(warning, "itemid") is { } id)
-                {
-                    noAccess.Add(id); // "No access rights in course context": only the names come back
-                }
-            }
-        }
-
-        var institution = await moodle.ReadOwnUserAsync(session, open.Row.MoodleUserId, cancellationToken) is { } me
-            ? MoodleJson.String(me, "institution")
-            : null;
+        var institution = await lists.InstitutionAsync(open, fresh, cancellationToken);
         var events = Activities.ParseDeadlines(await moodle.ReadAsync(session, MoodleFunctions.ActionEvents, new MoodleParams()
             .Add("timesortfrom", now.ToUnixTimeSeconds()).Add("timesortto", (now + TimeSpan.FromDays(60)).ToUnixTimeSeconds())
             .Add("limitnum", CampusVirtualEndpoints.MaxEvents), cancellationToken));
@@ -109,11 +89,7 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
         var added = false;
         foreach (var course in enrolled)
         {
-            if (MoodleJson.Number(course, "id") is not { } id)
-            {
-                continue;
-            }
-
+            var id = course.Id;
             if (!rows.TryGetValue(id, out var row))
             {
                 rows[id] = row = new CampusVirtualCourse(userId, id, now);
@@ -121,10 +97,7 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
                 added = true;
             }
 
-            var detail = details.GetValueOrDefault(id);
-            row.Listed(MoodleJson.String(course, "shortname") ?? "", MoodleText.Formatted(MoodleJson.String(course, "fullname") ?? ""),
-                detail.ValueKind == JsonValueKind.Object ? MoodleJson.String(detail, "categoryname") : row.CategoryName,
-                MoodleJson.Time(course, "startdate"), now);
+            row.Listed(course.ShortName, course.FullName, details.TryGetValue(id, out var detail) ? detail.CategoryName : row.CategoryName, course.StartsAt, now);
             if (noAccess.Contains(id))
             {
                 row.AccessLost(now);
@@ -151,14 +124,8 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
 
         CampusVirtualCourseSummary Summary(CampusVirtualCourse row, CampusVirtualCourseAccess access)
         {
-            var detail = details.GetValueOrDefault(row.CourseId);
-            var staff = detail.ValueKind == JsonValueKind.Object
-                ? MoodleJson.Array(detail, "contacts").Select(c => MoodleText.Formatted(MoodleJson.String(c, "fullname") ?? "")).Where(n => n.Length > 0).ToList()
-                : [];
-            var course = enrolled.FirstOrDefault(c => MoodleJson.Number(c, "id") == row.CourseId);
-            double? progress = course.ValueKind == JsonValueKind.Object && course.TryGetProperty("progress", out var p) && p.ValueKind == JsonValueKind.Number
-                ? Math.Round(p.GetDouble(), 1)
-                : null;
+            var staff = (details.GetValueOrDefault(row.CourseId)?.Contacts ?? []).Select(c => c.Name).Where(n => n.Length > 0).ToList();
+            var progress = enrolled.FirstOrDefault(c => c.Id == row.CourseId)?.Progress;
             var due = events.Where(e => e.Course?.Id == row.CourseId && e.DueAt >= now).OrderBy(e => e.DueAt).ToList();
             return new CampusVirtualCourseSummary(row.CourseId, row.ShortName, row.FullName, codes[row.CourseId], row.CategoryName, row.StartDate, access,
                 staff, progress, due.FirstOrDefault()?.DueAt, due.Count(e => e.DueAt <= now + DueWindow), NewCount(row), CourseUrl(row.CourseId),

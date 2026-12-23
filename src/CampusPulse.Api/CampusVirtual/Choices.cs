@@ -154,7 +154,7 @@ public sealed record ChoiceRef(long Cmid, long Id, long CourseId, CampusVirtualC
 /// answering and withdrawing (checked against a fresh read first: open, the options there, not full, as many as allowed,
 /// updates allowed), and the open and upcoming sign-ups of the student's courses.
 /// </summary>
-public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options,
+public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualCourseLists lists, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options,
     TimetableCache timetable, CampusPulseDbContext db, IMemoryCache cache)
 {
     /// <summary>How long a group choice's <c>allowUpdate</c> is kept, for every student who opens it: a teacher's setting, and at an
@@ -496,16 +496,10 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualFiles
     {
         var session = open.Session;
         var now = time.GetUtcNow();
-        var enrolled = await moodle.ReadAsync(session, MoodleFunctions.UsersCourses, new MoodleParams().Add("userid", open.Row.MoodleUserId),
-            cancellationToken);
-        var courses = (enrolled.ValueKind == JsonValueKind.Array ? enrolled.EnumerateArray() : Enumerable.Empty<JsonElement>())
-            .Where(c => MoodleJson.Number(c, "id") is not null)
-            .Where(c => courseId is { } only ? MoodleJson.Number(c, "id") == only : MoodleJson.Time(c, "enddate") is not { } end || end > now)
-            .ToDictionary(c => MoodleJson.Number(c, "id")!.Value, c => MoodleText.Formatted(MoodleJson.String(c, "fullname") ?? ""));
-        if (courseId is { } wanted && !courses.ContainsKey(wanted))
-        {
-            throw new CampusVirtualNotFoundException();
-        }
+        var enrolled = courseId is { } wanted
+            ? [await lists.FindAsync(open, wanted, fresh: false, cancellationToken) ?? throw new CampusVirtualNotFoundException()]
+            : (await lists.CoursesAsync(open, fresh: false, cancellationToken)).Where(c => c.EndsAt is not { } end || end > now);
+        var courses = enrolled.ToDictionary(c => c.Id, c => c.FullName);
 
         var items = new List<CampusVirtualSignup>();
         if (courses.Count == 0)
