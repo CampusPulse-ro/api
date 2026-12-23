@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Campus Virtual answers recorded on the test lab (fictional people and content, Moodle 5.2.3 as cv.upt.ro): the fake
+    <!-- Campus Virtual answers recorded on the test lab (fictional people and content, Moodle 5.2): the fake
          Moodle (FakeMoodle) answers with them. -->
     <None Include="Fixtures\Moodle\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -127,7 +127,7 @@ public sealed class CampusVirtualPollerOptions
 /// check fails, the API stops): what is seen and not told would never be (CampusPulse-ro/api#177).
 /// </summary>
 public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, CampusVirtualConnections connections, MoodleClient moodle,
-    CampusVirtualCourseLists lists, CampusVirtualCourses courses, CampusVirtualForums forums, CampusVirtualWatches watches, Notifier notifier, TimeProvider time,
+    CampusVirtualCourseLists lists, CampusVirtualCourses courses, CampusVirtualForums forums, CampusVirtualWatches watches, Notifier notifier, CampusVirtualRelease release, TimeProvider time,
     ILogger<CampusVirtualPolling> logger)
 {
     public const int Conversations = 20;
@@ -196,6 +196,11 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
                 state.QuizzesAt = time.GetUtcNow();
                 await UpcomingQuizzesAsync(open, cancellationToken);
                 done |= PollChecks.Quizzes;
+            }
+
+            if (done != PollChecks.None && release.TakeTurn())
+            {
+                release.Seen(await moodle.ReadAsync(open.Session, MoodleFunctions.SiteInfo, null, cancellationToken)); // once a day, whoever's poll it is
             }
         }
         catch (MoodleTokenRefusedException)

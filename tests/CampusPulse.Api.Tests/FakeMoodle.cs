@@ -115,6 +115,9 @@ public sealed class FakeMoodle : HttpMessageHandler
         }
     }
 
+    /// <summary>The Moodle release it says it runs (the lab's).</summary>
+    public string? Release { get; set; } = "5.2.3 (Build: 20260914)";
+
     public IEnumerable<string> Functions => Calls.Select(c => c.Function);
 
     public IEnumerable<Call> CallsOf(string function) => Calls.Where(c => c.Function == function);
@@ -230,11 +233,11 @@ public sealed class FakeMoodle : HttpMessageHandler
                 userid = account.UserId,
                 siteurl = "https://cv.test",
                 userpictureurl = "https://cv.test/theme/image.php/cv26/core/1/u/f1",
-                functions = new[] { new { name = "core_webservice_get_site_info", version = "2026042003.01" } },
+                functions = new[] { new { name = "core_webservice_get_site_info", version = "2026042003.00" } },
                 downloadfiles = 1,
                 uploadfiles = 1,
-                release = "5.2.3+ (Build: 20260916)",
-                version = "2026042003.01",
+                release = Release,
+                version = "2026042003.00",
                 usermaxuploadfilesize = 104857600,
                 userquota = 104857600,
                 userissiteadmin = false,

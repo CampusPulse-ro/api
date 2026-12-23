@@ -128,6 +128,7 @@ public static partial class CampusVirtualSetup
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton(new CampusVirtualTurns(settings.MaxCallsPerSecond));
         builder.Services.AddSingleton<CampusVirtualPlaces>();
+        builder.Services.AddSingleton<CampusVirtualRelease>();
         builder.Services.AddScoped<CampusVirtualConnections>();
         builder.Services.AddScoped<CampusVirtualFiles>();
         builder.Services.AddScoped<CampusVirtualCourses>();
