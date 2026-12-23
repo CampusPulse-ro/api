@@ -62,6 +62,12 @@ public sealed record SubmissionState(CampusVirtualSubmissionStatus Status, bool 
     IReadOnlyList<CampusVirtualSubmittedFile> Files, long? SubmissionId = null, IReadOnlyList<SubmittedFileSource>? Sources = null,
     FeedbackSource? Feedback = null, IReadOnlyList<PreviousAttemptSource>? PreviousAttempts = null, bool TextHasFiles = false)
 {
+    /// <summary>True when this isn't the version a client showed (<paramref name="seen"/>, its <c>modifiedAt</c>; null: it showed
+    /// none): a save based on it would replace work the student didn't see. An empty record Moodle made since (opening the page
+    /// on the website makes one) has nothing to replace.</summary>
+    public bool ChangedSince(DateTimeOffset? seen) => ModifiedAt != seen
+        && (seen is not null || Text.Length > 0 || Files.Count > 0 || TextHasEmbeddedFiles);
+
     /// <summary>The text shows something plain text can't, so changing it from here would lose it.</summary>
     public bool TextHasEmbeddedFiles => TextHasFiles || MoodleText.HasEmbeddedFiles(TextHtml);
 }

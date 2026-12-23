@@ -43,6 +43,10 @@ public static class CampusVirtualProblems
         "A fresh read of Campus Virtual says it wouldn't accept this change, so nothing was sent.",
         reason is null ? null : new Dictionary<string, object?> { ["reason"] = reason });
 
+    public static ProblemHttpResult SubmissionChanged() => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-submission-changed",
+        "Changed somewhere else", "The submission changed since it was read (another device, or Campus Virtual in a browser): read it "
+        + "again. Nothing was sent.");
+
     /// <summary>409 <c>campus-virtual-not-allowed</c> with Moodle's own reason (a questionnaire closed, answered already) or
     /// the API's (a page that can't move that way).</summary>
     public static ProblemHttpResult NotAllowedBecause(string detail) => Problems.Of(StatusCodes.Status409Conflict,

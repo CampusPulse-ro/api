@@ -113,6 +113,8 @@ public static class ProblemTypes
             + "doesn't know): open the questionnaire on Campus Virtual."),
         new("campus-virtual-feedback-unsupported", [409], "A feedback activity page with an item CampusPulse doesn't know (a captcha, "
             + "another plugin's item): answer it on Campus Virtual."),
+        new("campus-virtual-submission-changed", [409], "The submission isn't the version the client showed (modifiedAt), or changed while its "
+            + "files were uploaded: read it again. Nothing was sent."),
         new("campus-virtual-quiz-changed", [409], "These questions (slots) changed since the read the answers were given on (another device "
             + "or Campus Virtual in a browser saved them): read them again; nothing was sent."),
 
