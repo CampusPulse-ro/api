@@ -43,8 +43,9 @@ public sealed record SetCompletionRequest(bool Done);
 
 /// <summary>Body of <c>POST …/submission/submit-for-grading</c>: the student accepted the assignment's statement (needed
 /// when it has one), and the <see cref="ModifiedAt"/> of the submission they confirmed on: when it isn't the version there any
-/// more, nothing is submitted (409 <c>campus-virtual-submission-changed</c>). Without it, whatever is there is.</summary>
-public sealed record SubmitForGradingRequest(bool AcceptStatement = false, DateTimeOffset? ModifiedAt = null);
+/// more, nothing is submitted (409 <c>campus-virtual-submission-changed</c>). Without it, whatever is there is.
+/// <see cref="Confirm"/>: the student confirmed what can't be undone. Send true; it becomes required once every app does.</summary>
+public sealed record SubmitForGradingRequest(bool AcceptStatement = false, DateTimeOffset? ModifiedAt = null, bool? Confirm = null);
 
 /// <summary>The group a group assignment is handed in with: its <see cref="Name"/> (null when Campus Virtual doesn't give it).
 /// <see cref="IsDefault"/>: the student is in no group or in several, so they hand in together with everyone else who is (Moodle's
@@ -410,6 +411,11 @@ public static partial class CampusVirtualEndpoints
         SubmissionLocks locks, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken) =>
         UseAsync<CampusVirtualAssignmentDetail>(principal, db, configuration, connections, loggers, async open =>
         {
+            if (request.Confirm == false)
+            {
+                return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Confirm)]);
+            }
+
             using var turn = await locks.EnterAsync(open.Session.UserId, assignmentId, cancellationToken);
             var rules = await FindAssignmentAsync(moodle, open, courseId, assignmentId, cancellationToken);
             if (rules is null)
@@ -436,6 +442,11 @@ public static partial class CampusVirtualEndpoints
 
             await moodle.WriteAsync(open.Session, MoodleFunctions.SubmitForGrading,
                 Assignments.SubmitForGradingParams(rules, request.AcceptStatement), cancellationToken);
+            if (request.Confirm is null)
+            {
+                LogUnconfirmed(loggers.CreateLogger(LogCategory)); // none for a while: confirm can be required
+            }
+
             return TypedResults.Ok(await ReadDetailAsync(moodle, open, rules, files, extensions, time.GetUtcNow(), cancellationToken));
         }, cancellationToken);
 
@@ -636,6 +647,9 @@ public static partial class CampusVirtualEndpoints
     [LoggerMessage(EventId = 862, Level = LogLevel.Information,
         Message = "Campus Virtual connect refused: the token's Moodle account isn't the linked UPT account")]
     private static partial void LogWrongAccount(ILogger logger);
+
+    [LoggerMessage(EventId = 865, Level = LogLevel.Information, Message = "Submitted for grading by an app that doesn't send confirm")]
+    private static partial void LogUnconfirmed(ILogger logger);
 
     [LoggerMessage(EventId = 863, Level = LogLevel.Information, Message = "Campus Virtual refused a stored token: dropped")]
     private static partial void LogTokenRefused(ILogger logger);

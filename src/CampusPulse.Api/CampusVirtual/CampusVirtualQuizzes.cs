@@ -154,7 +154,7 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
         {
             var type = MoodleJson.String(q, "type") ?? "";
             var (text, response, feedback, rightAnswer) = QuizReviewHtml.Parse(type, MoodleJson.String(q, "html") ?? "",
-                html => files.CleanHtml(session.UserId, quiz.CourseId, html));
+                html => files.CleanHtml(session.UserId, quiz.CourseId, html, keepControls: true));
             var attachments = MoodleJson.Array(q, "responsefileareas").SelectMany(area => MoodleJson.Array(area, "files"))
                 .Select(f => MoodleJson.String(f, "fileurl") is { } url
                     ? files.Register(session.UserId, quiz.CourseId, url, MoodleJson.String(f, "filename"), MoodleJson.String(f, "mimetype"),

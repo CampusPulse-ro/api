@@ -602,6 +602,52 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
         Assert.False(changed.Submission.TextHasFormatting);
     }
 
+    /// <summary>A kept file is copied only as Campus Virtual lists it: with another length, or without its name, nothing is
+    /// saved.</summary>
+    [PostgresFact]
+    public async Task A_kept_file_is_copied_only_when_it_is_the_one_listed()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(6, 60, Course, "Lab", files: true, maxFiles: 3)]);
+        var saved = await app.Read<CampusVirtualAssignmentDetail>(await app.Save(student, Course, 6, files: [("lab.pdf", "my lab"u8.ToArray())]));
+        var keep = new[] { saved.Submission.Files.Single().FileId!.Value };
+        var path = FakeMoodle.SubmittedFilePath(6, "lab.pdf");
+        Task<HttpResponseMessage> Add() => app.Save(student, Course, 6, files: [("more.pdf", new byte[] { 1 })], keep: keep);
+
+        app.Moodle.FileBytes[path] = ("another length"u8.ToArray(), "application/pdf");
+        Assert.Equal((HttpStatusCode.BadGateway, "campus-virtual-unavailable"), await AccountsApp.Problem(await Add()));
+        app.Moodle.Override = call => call.Function == "webservice_pluginfile"
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("sixsix") }
+            : null;
+        Assert.Equal((HttpStatusCode.BadGateway, "campus-virtual-unavailable"), await AccountsApp.Problem(await Add()));
+        Assert.Single(app.Moodle.CallsOf(MoodleFunctions.SaveSubmission));
+
+        app.Moodle.Override = null;
+        app.Moodle.FileBytes[path] = ("my lab"u8.ToArray(), "application/pdf");
+        Assert.Equal(["lab.pdf", "more.pdf"], (await app.Read<CampusVirtualAssignmentDetail>(await Add())).Submission.Files.Select(f => f.Name));
+    }
+
+    /// <summary>Submitting can't be undone: refused when the client says it wasn't confirmed; apps from before <c>confirm</c> still
+    /// submit.</summary>
+    [PostgresFact]
+    public async Task Submitting_for_grading_unconfirmed_is_refused()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(4, 40, Course, "Essay", onlineText: true, drafts: true)]);
+        await app.Read<CampusVirtualAssignmentDetail>(await app.Save(student, Course, 4, text: "Done."));
+        Task<HttpResponseMessage> Post(object body) => app.Accounts.Send(HttpMethod.Post,
+            $"/me/campus-virtual/courses/{Course}/assignments/4/submission/submit-for-grading", body, student.AccessToken);
+
+        var (status, _, problem) = await CampusVirtualApp.ProblemOf(await Post(new { confirm = false }));
+        Assert.Equal((HttpStatusCode.BadRequest, "confirm"), (status, problem.GetProperty("inputProblems")[0].GetProperty("kind").GetString()));
+        Assert.Empty(app.Moodle.CallsOf(MoodleFunctions.SubmitForGrading));
+
+        var submitted = await app.Read<CampusVirtualAssignmentDetail>(await Post(new { confirm = true }));
+        Assert.Equal(CampusVirtualSubmissionStatus.Submitted, submitted.Submission.Status);
+    }
+
     [PostgresFact]
     public async Task Submitting_for_grading_needs_a_draft_and_the_statement()
     {

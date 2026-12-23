@@ -246,6 +246,21 @@ public sealed class CampusVirtualCourseRulesTests
         Assert.Equal(CampusVirtualFiles.IdOf(user, "/webservice/pluginfile.php/1/a"), CampusVirtualFiles.IdOf(user, "/webservice/pluginfile.php/1/a"));
     }
 
+    /// <summary>What is shown is content to read: no form, nothing placed over the page. A page written inside a form is still
+    /// the page.</summary>
+    [Fact]
+    public void Html_has_no_forms_and_nothing_placed_over_the_page()
+    {
+        const string page = """<form action="https://example.org/x" method="post"><fieldset><legend>Lab</legend><p style="position: fixed; top: 0; z-index: 9; color: red">Read <b>this</b></p><script>alert(1)</script><input type="text" name="a"><select><option>1</option></select><textarea>t</textarea><button formaction="https://example.org/y">Send</button></fieldset></form><p contenteditable="true">After</p>""";
+        var html = Files().CleanHtml(Guid.NewGuid(), 3, page);
+        Assert.Equal("""Lab<p style="color: rgba(255, 0, 0, 1)">Read <b>this</b></p>Send<p>After</p>""", html);
+
+        // A finished attempt's question shows its answers in disabled fields and lists: those stay, still without a form.
+        var review = Files().CleanHtml(Guid.NewGuid(), 3, """<form action="https://example.org/x"><p>Is <select disabled="disabled"><option selected="selected">four</option></select></p></form>""",
+            keepControls: true);
+        Assert.Equal("""<p>Is <select disabled="disabled"><option selected="selected">four</option></select></p>""", review);
+    }
+
     [Fact]
     public void Html_is_cleaned_and_its_files_point_at_the_proxy()
     {
@@ -663,6 +678,13 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
             : null;
         var (status, type, body) = await CampusVirtualApp.ProblemOf(await lab.App.Get(student, $"/me/campus-virtual/files/{config.FileId}"));
         Assert.Equal((HttpStatusCode.BadGateway, "campus-virtual-error", "nopermissions"), (status, type, body.GetProperty("moodleError").GetString()));
+
+        // An answer that names no file isn't the file, whatever it is.
+        lab.App.Moodle.Override = call => call.Function == "webservice_pluginfile"
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<h1>Back soon</h1>", Encoding.UTF8, "text/html") }
+            : null;
+        Assert.Equal((HttpStatusCode.BadGateway, "campus-virtual-unavailable"),
+            await AccountsApp.Problem(await lab.App.Get(student, $"/me/campus-virtual/files/{config.FileId}")));
 
         // A file gone from Campus Virtual: Moodle's 404 with its JSON error.
         lab.App.Moodle.Override = null;

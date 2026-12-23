@@ -603,7 +603,8 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
     /// as <see cref="CampusVirtualFiles"/> keeps it) with the student's token, passing <paramref name="range"/> and
     /// <paramref name="ifNoneMatch"/> through. Only after the headers arrive: the caller streams the body and disposes the
     /// answer. Campus Virtual answers a refused token with HTTP 200 and a JSON body, so a JSON answer is read as one (a
-    /// file that really is JSON is not served from here: its type says so). The token travels in the query string Moodle
+    /// file that really is JSON is not served from here: its type says so). An answer that doesn't name the file, as Moodle's always do,
+    /// isn't the file (a page of the web server's or a proxy's): Campus Virtual can't be reached. The token travels in the query string Moodle
     /// requires; this client logs no URLs (<see cref="CampusVirtualSetup"/>), and the usage line names no file.
     /// </summary>
     public async Task<HttpResponseMessage> GetFileAsync(MoodleSession session, string sitePath, string? range, string? ifNoneMatch,
@@ -695,6 +696,14 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
                 throw status is >= 400 and < 500
                     ? new MoodleErrorException(status == 404 ? "filenotfound" : $"http_{status}", null)
                     : new MoodleUnavailableException($"HTTP {status}");
+            }
+
+            // By the header's presence: a name with diacritics comes as raw bytes, which .NET doesn't parse. Only Flash files have none.
+            if (status is 200 or 206 && !response.Content.Headers.Contains("Content-Disposition")
+                && response.Content.Headers.ContentType?.MediaType is not "application/x-shockwave-flash")
+            {
+                outcome = "not-a-file";
+                throw new MoodleUnavailableException("not a file");
             }
 
             var answer = response;

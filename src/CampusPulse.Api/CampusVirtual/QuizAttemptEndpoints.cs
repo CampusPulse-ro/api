@@ -331,11 +331,7 @@ public sealed class QuizAttachmentsForm
             foreach (var file in kept)
             {
                 // A save replaces the whole set: each kept file is copied from Campus Virtual into the new draft area.
-                var stored = await campusFiles.FindAsync(open.Session.UserId, file.FileId, token) ?? throw new MoodleErrorException("filenotfound", null);
-                using var answer = await moodle.GetFileAsync(open.Session, stored.Url, null, null, token);
-                await using var bytes = await answer.Content.ReadAsStreamAsync(token);
-                await moodle.UploadDraftFileAsync(open.Session, itemId, file.Name, file.MimeType, bytes, answer.Content.Headers.ContentLength ?? file.Size ?? 0,
-                    token);
+                await SubmissionForm.CopyKeptAsync(moodle, campusFiles, open, itemId, file.FileId, file.Name, file.MimeType, file.Size ?? 0, token);
             }
 
             for (var i = 0; i < (files?.Count ?? 0); i++)
