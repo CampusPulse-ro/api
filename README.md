@@ -822,7 +822,7 @@ own). Nothing else reads a discussion's posts.
 
 | Endpoint | Answers |
 |---|---|
-| `GET /me/campus-virtual/choices/{cmid}` | `kind` (`choice`, `group`), window and `state` (`open`, `notOpen`, `closed`), `allowMultiple` and `allowUpdate` (null for a group choice: the plugin doesn't give them), options (`capacity`, `taken`, `full`, `chosen`, the group, the **`slot`** its name gives: weekday and time, English or Romanian, and **`clashes`**: the student's classes of other courses at that time in the next two weeks of their timetable), `canAnswer`, `canRemove` and `reason`; `watched`: the student asked to be told when it opens ([watches](#watches)) |
+| `GET /me/campus-virtual/choices/{cmid}` | `kind` (`choice`, `group`), window and `state` (`open`, `notOpen`, `closed`), `allowMultiple` (null for a group choice: one group is joined) and `allowUpdate` (whether the answer can be changed or withdrawn later; `null` for a group choice when Campus Virtual didn't say: treat it as "maybe final" and confirm twice, as for `false`), options (`capacity`, `taken`, `full`, `chosen`, the group, the **`slot`** its name gives: weekday and time, English or Romanian, and **`clashes`**: the student's classes of other courses at that time in the next two weeks of their timetable), `canAnswer`, `canRemove` and `reason`; `watched`: the student asked to be told when it opens ([watches](#watches)) |
 | `PUT /me/campus-virtual/choices/{cmid}/answer` | `{ optionIds }`: answers (a group choice: joins that course group), checked against a fresh read: open, the choice's options, not full, one unless multiple answers are allowed (always one for a group choice), changeable. **409** `campus-virtual-choice-full` (`optionId`) when the place went first, **409** `campus-virtual-not-allowed` (`reason`), **400** (`empty`, `tooMany`, `option`). Answers the choice |
 | `DELETE …/choices/{cmid}/answer` | withdraws the answer (leaves the group) while open and changeable |
 | `GET /me/campus-virtual/signups?course=` | the open and upcoming choices and group choices of the student's current courses, open ones first (soonest closing), with the student's answer; each with `watched` (a `signupOpens` watch of the student's) |
@@ -1256,6 +1256,16 @@ even if added to a list. The office-file converter comes in a later PR.
 parameters or Moodle's answer. All calls come from the Pi's one address, through the egress proxy (`cv.upt.ro:443` in
 [`deploy/pi/egress-allow`](deploy/pi/egress-allow)).
 
+#### Campus Virtual: a write that didn't end well
+
+A write answers with the page read again. What a client may conclude from anything else (#176):
+
+| Answer | The write | The client |
+|---|---|---|
+| 502 `campus-virtual-written` | was made; only reading the page again failed | shows it as done, never sends it again, loads the page again |
+| 502 `campus-virtual-unavailable` with `mayBeWritten: true`, a dropped connection, nginx's own 502 or 504 | not known | looks first (loads the page), sends again only when it isn't there |
+| 502 `campus-virtual-unavailable` without it, `campus-virtual-error`; 504 from the API; any 4xx | wasn't made (a hand-in's 422 with `changed: true` aside) | may send it again |
+
 #### Campus Virtual: limits and timeouts
 
 UPT's server isn't ours to load, and one student's use must not slow another's. Everything here is per process (stage and
@@ -1275,7 +1285,9 @@ per student in rotation.
 | One student's downloads at once | 3 | the fourth waits for a place |
 | Waiting for a place | 20 s | 429 `rate-limited` with `Retry-After: 5` |
 | One student's Campus Virtual requests | 60, then 30 a minute (files: 120, then 120 a minute) | 429 `rate-limited` with `Retry-After` |
-| A request | 30 s | 504: "The request took longer than 30 s" |
+| A request, until its write to Campus Virtual begins | 30 s | 504: "The request took longer than 30 s"; nothing was written |
+| A write to Campus Virtual that began | 20 s, whatever the request took or whether the client is still there | 502 `campus-virtual-unavailable` with `mayBeWritten: true` |
+| Reading the page again after a write that was made | 25 s | 502 `campus-virtual-written` |
 | A request with files to hand in or attach, each upload included | 5 min | 504, or 502 when it is Campus Virtual that doesn't finish |
 | A download, start to end | 30 min | the download breaks off; players and browsers ask for the rest |
 | A download that stands still | 60 s | the same |

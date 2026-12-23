@@ -29,6 +29,15 @@ public static class CampusVirtualProblems
     public static ProblemHttpResult Unavailable() => Problems.Of(StatusCodes.Status502BadGateway, "campus-virtual-unavailable",
         "Campus Virtual can't be reached", "Campus Virtual didn't answer, or not as Moodle does. Try again later.");
 
+    /// <summary>Campus Virtual didn't answer a write: it may have made it (<c>mayBeWritten</c>).</summary>
+    public static ProblemHttpResult WriteUnknown() => Problems.Of(StatusCodes.Status502BadGateway, "campus-virtual-unavailable",
+        "Campus Virtual can't be reached", "Campus Virtual didn't answer, so this may have been saved or not. Look before you send it again.",
+        new Dictionary<string, object?> { ["mayBeWritten"] = true });
+
+    /// <summary>The write was made; reading the page again after it failed.</summary>
+    public static ProblemHttpResult Written() => Problems.Of(StatusCodes.Status502BadGateway, "campus-virtual-written",
+        "Saved, but not read again", "Campus Virtual took it, but couldn't be read again just now. Don't send it again: load it again.");
+
     public static ProblemHttpResult Error(MoodleErrorException e) => Problems.Of(StatusCodes.Status502BadGateway, "campus-virtual-error",
         "Campus Virtual refused the request", e.MoodleMessage, new Dictionary<string, object?> { ["moodleError"] = e.ErrorCode });
 

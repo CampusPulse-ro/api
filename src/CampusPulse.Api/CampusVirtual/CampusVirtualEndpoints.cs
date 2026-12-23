@@ -454,7 +454,8 @@ public static partial class CampusVirtualEndpoints
     /// Runs <paramref name="work"/> with the student's connection, and turns Campus Virtual's failures into problems: no
     /// account 404, no key 503, no connection 409 <c>campus-virtual-not-connected</c>, a refused one 409
     /// <c>campus-virtual-reconnect</c>; a token Moodle refuses now is dropped (only that one: a token stored meanwhile
-    /// stays) and answers the same; Moodle unreachable or answering an error 502; a write it refused 422.
+    /// stays) and answers the same; Moodle unreachable or answering an error 502; a write it refused 422. After a write that was
+    /// made, any of these is 502 <c>campus-virtual-written</c> (CampusPulse-ro/api#176).
     /// </summary>
     internal static async Task<Results<Ok<T>, ProblemHttpResult>> UseAsync<T>(ClaimsPrincipal principal, CampusPulseDbContext db,
         CampusVirtualConfiguration configuration, CampusVirtualConnections connections, ILoggerFactory loggers,
@@ -482,6 +483,18 @@ public static partial class CampusVirtualEndpoints
         {
             return await work(open);
         }
+        catch (Exception e) when (open.Session.Writing.Made && e is MoodleTokenRefusedException or MoodleUnavailableException or MoodleErrorException
+            or CampusVirtualNoAccessException or CampusVirtualNotFoundException)
+        {
+            if (e is MoodleTokenRefusedException)
+            {
+                await connections.RefuseAsync(userId, open.Row.Nonce!, CancellationToken.None);
+                LogTokenRefused(loggers.CreateLogger(LogCategory));
+            }
+
+            LogWritten(loggers.CreateLogger(LogCategory), e.GetType().Name);
+            return CampusVirtualProblems.Written();
+        }
         catch (MoodleTokenRefusedException)
         {
             // Dropped even when the client went away meanwhile: the token is dead either way.
@@ -491,7 +504,7 @@ public static partial class CampusVirtualEndpoints
         }
         catch (MoodleUnavailableException)
         {
-            return CampusVirtualProblems.Unavailable();
+            return open.Session.Writing.Unknown ? CampusVirtualProblems.WriteUnknown() : CampusVirtualProblems.Unavailable();
         }
         catch (MoodleErrorException e)
         {
@@ -647,6 +660,9 @@ public static partial class CampusVirtualEndpoints
     [LoggerMessage(EventId = 862, Level = LogLevel.Information,
         Message = "Campus Virtual connect refused: the token's Moodle account isn't the linked UPT account")]
     private static partial void LogWrongAccount(ILogger logger);
+
+    [LoggerMessage(EventId = 866, Level = LogLevel.Information, Message = "Campus Virtual made a write, but the page wasn't read again: {Reason}")]
+    private static partial void LogWritten(ILogger logger, string reason);
 
     [LoggerMessage(EventId = 865, Level = LogLevel.Information, Message = "Submitted for grading by an app that doesn't send confirm")]
     private static partial void LogUnconfirmed(ILogger logger);
