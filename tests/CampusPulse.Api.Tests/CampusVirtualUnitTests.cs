@@ -529,6 +529,11 @@ public sealed class CampusVirtualRulesTests
         var closed = Parse(FakeMoodle.Assignment(6, 60, 7, "C", onlineText: true, cutoff: Now.AddDays(-1).ToUnixTimeSeconds()));
         Assert.Equal(CampusVirtualNotEditable.Closed, Assignments.Allowed(closed, State(), Now).Reason);
         Assert.True(Assignments.Allowed(closed, State(extension: Now.AddDays(1).ToUnixTimeSeconds()), Now).Edit); // an extension
+        Assert.Equal(CampusVirtualNotEditable.Closed, Assignments.Allowed(closed, State(extension: Now.AddHours(-1).ToUnixTimeSeconds()), Now).Reason);
+
+        // An extension that ended before the cut-off: Moodle takes the work until the cut-off.
+        var open = Parse(FakeMoodle.Assignment(8, 80, 7, "E", onlineText: true, cutoff: Now.AddDays(1).ToUnixTimeSeconds()));
+        Assert.True(Assignments.Allowed(open, State(extension: Now.AddDays(-1).ToUnixTimeSeconds()), Now).Edit);
 
         var nothing = Parse(FakeMoodle.Assignment(7, 70, 7, "D"));
         Assert.Equal(CampusVirtualNotEditable.NothingToSubmit, Assignments.Allowed(nothing, State(), Now).Reason);

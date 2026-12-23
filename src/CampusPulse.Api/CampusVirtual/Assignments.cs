@@ -356,8 +356,9 @@ public static class Assignments
         {
             reason = CampusVirtualNotEditable.NotOpen;
         }
-        else if (rules.CutoffAt is { } cutoff && now > (state.ExtensionDueAt ?? cutoff))
+        else if (rules.CutoffAt is { } cutoff && now > cutoff && (state.ExtensionDueAt is not { } extension || now > extension))
         {
+            // As Moodle's submissions_open: an extension moves the cut-off only when it is later.
             reason = CampusVirtualNotEditable.Closed;
         }
         else if (!state.CanEdit)
