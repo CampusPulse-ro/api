@@ -524,11 +524,35 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
 
         Assert.Equal(formatted, app.Moodle.CallsOf(MoodleFunctions.SaveSubmission).Single().Fields["plugindata[onlinetext_editor][text]"]);
         Assert.Equal((formatted, 1), (app.Moodle.Submissions[6].TextHtml, saved.Submission.Files.Count));
+    }
 
-        // A text with images pasted on the website: a save from here would drop them.
-        app.Moodle.Submissions[6].TextHtml = "<p><img src=\"@@PLUGINFILE@@/a.png\"></p>";
-        Assert.Equal((HttpStatusCode.BadRequest, "campus-virtual-invalid-input"), await AccountsApp.Problem(await app.Save(student, Course, 6, text: "new")));
-        Assert.Single(app.Moodle.CallsOf(MoodleFunctions.SaveSubmission));
+    /// <summary>Images pasted into the text on the website (CampusPulse-ro/api#153): changing the files leaves the text and its
+    /// images exactly as they were; changing the text is refused.</summary>
+    [PostgresFact]
+    public async Task Images_pasted_into_the_text_stay_when_the_files_change()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(6, 60, Course, "Lab", onlineText: true, files: true, maxFiles: 3)]);
+        const string stored = "<p>My screenshot: <img src=\"@@PLUGINFILE@@/ecran%201.png\" alt=\"s\" /></p>";
+        app.Moodle.Submissions[6] = new FakeMoodle.Submission { Status = "draft", TextHtml = stored, TextFiles = ["ecran 1.png"] };
+
+        var read = await app.Read<CampusVirtualAssignmentDetail>(await app.Get(student, $"/me/campus-virtual/courses/{Course}/assignments/6"));
+        Assert.Equal((true, "My screenshot:"), (read.Submission.TextHasEmbeddedFiles, read.Submission.Text));
+
+        // The files alone, and the files with the text as it was read.
+        var saved = await app.Read<CampusVirtualAssignmentDetail>(await app.Save(student, Course, 6, files: [("lab.pdf", new byte[] { 1 })]));
+        Assert.Equal(["lab.pdf"], saved.Submission.Files.Select(f => f.Name));
+        await app.Read<CampusVirtualAssignmentDetail>(await app.Save(student, Course, 6, text: read.Submission.Text, files: [("v2.pdf", new byte[] { 1 })]));
+        Assert.Equal(stored, app.Moodle.Submissions[6].TextHtml);
+        Assert.Equal(["ecran 1.png"], app.Moodle.Submissions[6].TextFiles);
+        Assert.Equal(2, app.Moodle.CallsOf(MoodleFunctions.SaveSubmission).Count());
+
+        var (status, type, body) = await CampusVirtualApp.ProblemOf(await app.Save(student, Course, 6, text: "new", files: [("v3.pdf", new byte[] { 1 })]));
+        Assert.Equal((HttpStatusCode.BadRequest, "campus-virtual-invalid-input", "embeddedFiles"),
+            (status, type, body.GetProperty("inputProblems")[0].GetProperty("kind").GetString()));
+        Assert.Equal(2, app.Moodle.CallsOf(MoodleFunctions.SaveSubmission).Count());
+        Assert.Equal(["v2.pdf"], app.Moodle.Submissions[6].Files.Select(f => f.Name));
     }
 
     [PostgresFact]

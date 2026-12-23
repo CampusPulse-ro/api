@@ -107,7 +107,8 @@ public sealed class SaveSubmissionForm
 /// assignment's rules (word limit; file count, size and types, which Moodle's web service doesn't check). Files only go
 /// to a private draft area, which becomes the submission only when <c>mod_assign_save_submission</c> is sent, after every
 /// file arrived with exactly its declared size. A save with files replaces the whole set; a files-only save on an
-/// assignment with an online text sends the stored text back unchanged (Moodle refuses one without it).
+/// assignment with an online text sends the stored text back unchanged, its images included (Moodle refuses one without
+/// it).
 /// </summary>
 public static partial class SubmissionForm
 {
@@ -219,12 +220,6 @@ public static partial class SubmissionForm
             return CampusVirtualProblems.NotAllowed(actions.Reason);
         }
 
-        // Images embedded in the text would be lost by any save from here.
-        if (rules.OnlineText is not null && MoodleText.HasEmbeddedFiles(before.TextHtml))
-        {
-            return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.EmbeddedFiles)]);
-        }
-
         var reader = new MultipartReader(boundary, http.Request.Body);
         string? text = null;
         bool? acceptStatement = null;
@@ -280,6 +275,8 @@ public static partial class SubmissionForm
 
         // The checks of mobile's saveSubmission, before anything is written.
         var sendsText = text is not null && rules.OnlineText is not null;
+        // The text as it is (a client that always sends it): the stored one goes back, formatting and images included.
+        var changesText = sendsText && text!.ReplaceLineEndings("\n").Trim() != before.Text;
         var sendsFiles = (files is not null || keep is not null) && rules.Files is not null;
         if (!rules.Drafts && rules.Statement is not null && acceptStatement != true)
         {
@@ -290,6 +287,11 @@ public static partial class SubmissionForm
         if (text is not null && Assignments.CheckText(text, rules) is { } textProblem)
         {
             problems.Add(textProblem);
+        }
+
+        if (changesText && before.TextHasEmbeddedFiles)
+        {
+            problems.Add(new CampusVirtualInputProblem(CampusVirtualInputProblemKind.EmbeddedFiles));
         }
 
         // The files to keep: each one of the submission's own (by the id its status gave), kept before the new ones.
@@ -324,16 +326,17 @@ public static partial class SubmissionForm
         // Nothing to save, or a save that would leave the submission with nothing in it (no file, no text): Moodle refuses
         // the latter (measured on the lab), so neither goes out.
         var filesAfter = sendsFiles ? kept.Count + (files?.Count ?? 0) : before.Files.Count;
-        var textAfter = sendsText ? text!.Trim().Length > 0 : rules.OnlineText is not null && before.Text.Trim().Length > 0;
+        var textAfter = changesText ? text!.Trim().Length > 0
+            : rules.OnlineText is not null && (before.Text.Length > 0 || before.TextHasEmbeddedFiles);
         if ((!sendsText && !sendsFiles) || (filesAfter == 0 && !textAfter))
         {
             return CampusVirtualProblems.InvalidInput([new CampusVirtualInputProblem(CampusVirtualInputProblemKind.Empty)]);
         }
 
-        // Files without a new text: the stored text goes back unchanged (formatting and all), or Moodle refuses the
+        // Files without a new text: the stored text goes back unchanged (formatting, images and all), or Moodle refuses the
         // save on an assignment with an online text (measured).
-        var textHtml = sendsText ? MoodleText.TextToHtml(text!) : sendsFiles && rules.OnlineText is not null ? before.TextHtml : null;
-        var textItemId = textHtml is not null ? await DraftItemIdAsync(moodle, open, token) : (long?)null;
+        var textHtml = rules.OnlineText is null ? null
+            : changesText ? MoodleText.TextToHtml(text!) : MoodleText.Stored(before.TextHtml, before.SubmissionId);
         long? filesItemId = null;
         if (sendsFiles)
         {
@@ -393,7 +396,7 @@ public static partial class SubmissionForm
         }
 
         await moodle.WriteAsync(open.Session, MoodleFunctions.SaveSubmission,
-            Assignments.SaveParams(rules, textHtml, textItemId, filesItemId), token);
+            Assignments.SaveParams(rules, textHtml, filesItemId), token);
         return TypedResults.Ok(await CampusVirtualEndpoints.ReadDetailAsync(moodle, open, rules, campusFiles, extensions, time.GetUtcNow(), token));
     }
 
