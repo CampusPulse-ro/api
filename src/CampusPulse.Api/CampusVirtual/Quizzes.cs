@@ -373,12 +373,11 @@ public static class QuizReviewHtml
     /// Puts the words the student dragged into their gaps. Moodle sends each gap empty with the word's number in a hidden
     /// field and moves the words there by script, so without it the review is a sentence with blanks. Each gap becomes
     /// what the review of a "select missing words" question has, a disabled select with the student's word (none: left
-    /// empty), and the words still listed below are the ones they didn't use, as on Moodle's own page.
+    /// empty). The words to choose from, a tray on Moodle's page, would only be loose words under the sentence.
     /// </summary>
     private static void ShowPlacedWords(IElement question)
     {
         var words = question.QuerySelectorAll(".answercontainer span.draghome").ToList();
-        var used = new HashSet<IElement>();
         foreach (var gap in question.QuerySelectorAll(".qtext span.drop").ToList())
         {
             var place = QuizQuestionHtml.NumberedClass(gap, "place");
@@ -388,11 +387,6 @@ public static class QuizReviewHtml
             var word = int.TryParse(placed, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
                 ? words.Find(w => QuizQuestionHtml.NumberedClass(w, "choice") == number && QuizQuestionHtml.NumberedClass(w, "group") == group)
                 : null;
-            if (word is not null && !word.ClassList.Contains("infinite"))
-            {
-                used.Add(word);
-            }
-
             if (word is not null && string.IsNullOrWhiteSpace(word.TextContent))
             {
                 // A picture or another word without text: a select's option can't hold it.
@@ -413,9 +407,9 @@ public static class QuizReviewHtml
             gap.Replace(select);
         }
 
-        foreach (var word in used)
+        foreach (var tray in question.QuerySelectorAll(".answercontainer"))
         {
-            word.Remove();
+            tray.Remove();
         }
     }
 

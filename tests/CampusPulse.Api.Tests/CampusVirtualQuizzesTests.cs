@@ -206,22 +206,16 @@ public sealed class CampusVirtualQuizRulesTests
         Assert.Contains("The <select disabled=\"disabled\"><option selected=\"selected\">slow</option></select> brown "
             + "<select disabled=\"disabled\"></select> jumped over the <select disabled=\"disabled\"><option selected=\"selected\">lazy</option></select> dog.",
             html.Replace("  ", " ", StringComparison.Ordinal), StringComparison.Ordinal);
-        // The words left are the ones they didn't use.
-        var unused = html[html.IndexOf("answercontainer", StringComparison.Ordinal)..];
-        Assert.All(new[] { "quick", "fox", "dog", "assiduous" }, word => Assert.Contains($">{word}</span>", unused, StringComparison.Ordinal));
-        Assert.All(new[] { "slow", "lazy" }, word => Assert.DoesNotContain($">{word}</span>", unused, StringComparison.Ordinal));
+        // The words to choose from don't follow the sentence.
+        Assert.DoesNotContain("assiduous", html, StringComparison.Ordinal);
 
-        // Never answered: every gap is empty, and no word is missing from the list.
+        // Never answered: every gap is empty.
         var blank = Response(System.Text.RegularExpressions.Regex.Replace(recorded, "(class=\"placeinput[^>]*value=)\"\\d+\"", "$1\"0\""));
         Assert.Equal(3, blank.Split("<select disabled=\"disabled\"></select>").Length - 1);
-        Assert.Contains(">slow</span>", blank, StringComparison.Ordinal);
 
-        // A word that can be used again stays in the list; a picture goes in as it is.
-        var infinite = Response(recorded.Replace("choice2 group1\">slow", "choice2 group1 infinite\">slow", StringComparison.Ordinal)
-            .Replace("choice1 group3\">lazy", "choice1 group3\"><img src=\"lazy.png\" alt=\"\">", StringComparison.Ordinal));
-        Assert.Contains(">slow</option>", infinite, StringComparison.Ordinal);
-        Assert.Contains(">slow</span>", infinite, StringComparison.Ordinal);
-        Assert.Equal(1, infinite.Split("lazy.png").Length - 1);
+        // A picture goes in as it is.
+        var picture = Response(recorded.Replace("choice1 group3\">lazy", "choice1 group3\"><img src=\"lazy.png\" alt=\"\">", StringComparison.Ordinal));
+        Assert.Matches("jumped over the <span[^>]*><img src=\"lazy.png\" alt=\"\"></span>", picture);
     }
 
     [Fact]
