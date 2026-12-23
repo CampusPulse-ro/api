@@ -740,6 +740,35 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
         Assert.Contains(logs.Entries, e => e.Message.Contains("webservice_pluginfile for", StringComparison.Ordinal));
     }
 
+    /// <summary>A link opens without signing in, so also by itself in a tab: a web page or an SVG that someone uploaded is no page there
+    /// (api#240).</summary>
+    [PostgresTheory]
+    [InlineData("text/html", "text/plain", "inline")]
+    [InlineData("image/svg+xml", "image/svg+xml", "attachment")]
+    [InlineData("application/pdf", "application/pdf", "inline")]
+    public async Task A_file_opened_by_itself_is_never_a_page_of_the_api(string given, string type, string disposition)
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        var file = await LecturePdf(lab, student);
+        var bytes = Encoding.UTF8.GetBytes("<html><script>alert(1)</script></html>");
+        lab.App.Moodle.FileBytes[PdfPath] = (bytes, given);
+        var link = await lab.App.Read<CampusVirtualFileLink>(
+            await lab.App.Accounts.Post($"/me/campus-virtual/files/{file.FileId}/link", new { }, student.AccessToken));
+
+        foreach (var answer in new[] { await lab.App.Accounts.Client.GetAsync(link.Url), await lab.App.Get(student, $"/me/campus-virtual/files/{file.FileId}") })
+        {
+            Assert.Equal((type, disposition), (answer.Content.Headers.ContentType?.MediaType, answer.Content.Headers.ContentDisposition?.DispositionType));
+            Assert.Equal(bytes, await answer.Content.ReadAsByteArrayAsync());
+            Assert.Equal("nosniff", answer.Headers.GetValues("X-Content-Type-Options").Single());
+            Assert.Equal(given == "application/pdf" ? "default-src 'none'; frame-ancestors 'none'" // a browser's own viewer doesn't open one in a sandbox
+                : "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; sandbox", answer.Headers.GetValues("Content-Security-Policy").Single());
+        }
+
+        var download = await lab.App.Accounts.Client.GetAsync(link.Url + "&download=true");
+        Assert.Equal((given, "attachment"), (download.Content.Headers.ContentType?.MediaType, download.Content.Headers.ContentDisposition?.DispositionType));
+    }
+
     [PostgresFact]
     public async Task A_courses_own_json_file_is_served_and_moodles_json_errors_stay_errors()
     {
