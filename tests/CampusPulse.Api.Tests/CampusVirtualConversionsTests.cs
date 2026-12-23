@@ -511,6 +511,18 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
 
             return result;
         }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (matches(command.CommandText) && Interlocked.CompareExchange(ref _armed, 0, 1) == 1)
+            {
+                Reached.TrySetResult();
+                await Release.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            }
+
+            return result;
+        }
     }
 
     /// <summary>
@@ -805,6 +817,33 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         app.Accounts.Clock.Advance(TimeSpan.FromHours(2));
         await worker.CleanAsync(CancellationToken.None);
         Assert.Equal((1, 1, 2), await Kept());
+    }
+
+    /// <summary>A student's own preview is the course's as soon as the course's file has it, never a moment later (api#223): held
+    /// right before that change, the course's file still waits.</summary>
+    [PostgresFact]
+    public async Task A_preview_is_the_courses_before_the_courses_file_has_it()
+    {
+        const string same = "/webservice/pluginfile.php/228/assignsubmission_file/submission_files/345/template.docx";
+        var hold = new HoldOneRead(sql => sql.Contains("UPDATE document_previews", StringComparison.Ordinal)
+            && sql.Contains("SET user_id", StringComparison.Ordinal));
+        var (app, _) = Lab(services: s => s.ConfigureDbContext<CampusPulseDbContext>(o => o.AddInterceptors(hold)));
+        using var __ = app;
+        var ana = await app.ConnectedStudent(moodleUserId: 3);
+        app.Moodle.FileBytes[same] = app.Moodle.FileBytes[Docx];
+        var own = await PreviewOf(app, ana, await Given(app, ana, same, app.Accounts.Clock.GetUtcNow()));
+
+        var template = (await FilesAsync(app, ana))["report template.docx"];
+        hold.Arm();
+        Assert.Equal(HttpStatusCode.Accepted, (await Send(app, ana, HttpMethod.Post, $"/me/campus-virtual/files/{template}/preview")).StatusCode);
+        await hold.Reached.Task.WaitAsync(Patience.Long);
+        var meanwhile = (await app.Get(ana, $"/me/campus-virtual/files/{template}/preview")).StatusCode;
+        hold.Release.SetResult();
+
+        Assert.Equal(HttpStatusCode.Accepted, meanwhile);
+        Assert.Equal(own, await ReadPreview(app, ana, template));
+        await using var db = factory.CreateDbContext();
+        Assert.Null((await db.DocumentPreviews.SingleAsync()).UserId);
     }
 
     private static async Task<HttpResponseMessage> UploadAsync(CampusVirtualApp app, CampusVirtualApp.Student student, string name, byte[] bytes)
