@@ -525,8 +525,10 @@ Android's settings without the others:
 
 Android shows nothing for a push to a channel the phone doesn't have. So a push names its channel only when that
 device listed it in its last registration; for an older app it names none, and arrives on `default`. Ids the API
-doesn't know are ignored. A message's push also carries `tag` and `threadId` = `conversation:<id>`: the latest one
-replaces the one shown for that conversation (Android), or is grouped with it (iOS).
+doesn't know are ignored. A message's push also carries `tag` and `threadId` = `conversation:<id>`. `tag` (Android)
+makes the latest one replace the one shown for that conversation. `threadId` stacks the notifications that share it:
+on iOS, where nothing is replaced, a conversation's messages; on Android (from `expo-notifications` 58.1.1) it changes
+nothing, since `tag` leaves at most one per conversation.
 
 **Sending, tickets and receipts:**
 - Messages go to Expo in batches of 100, through a typed HttpClient with a 15 s timeout.
