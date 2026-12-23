@@ -23,7 +23,7 @@ public sealed class ChatStaffNotBlockableException() : Exception("Teaching staff
 /// conversation takes messages, the person may be messaged or asked, a request exists to answer), and every function
 /// acting as a user is pinned to the student's own (<see cref="MoodleFunctions.ActingUser"/>).
 /// </summary>
-public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualFiles files, StaffDirectory directory)
+public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualCourseLists lists, CampusVirtualFiles files, StaffDirectory directory)
 {
     public const int PageSize = 50;
     public const int MessagePageSize = 20;
@@ -63,24 +63,15 @@ public sealed class CampusVirtualChat(MoodleClient moodle, CampusVirtualFiles fi
             return _staff;
         }
 
-        var enrolled = await moodle.ReadAsync(open.Session, MoodleFunctions.UsersCourses, Me(open), cancellationToken);
-        var ids = (enrolled.ValueKind == JsonValueKind.Array ? enrolled.EnumerateArray() : Enumerable.Empty<JsonElement>())
-            .Select(c => MoodleJson.Number(c, "id")).OfType<long>().ToList();
         var byPerson = new Dictionary<long, List<string>>();
         var courses = new List<Course>();
-        if (ids.Count > 0)
+        foreach (var c in (await lists.DetailsAsync(open, fresh: false, cancellationToken)).Courses)
         {
-            var body = await moodle.ReadAsync(open.Session, MoodleFunctions.CoursesByField, new MoodleParams().Add("field", "ids")
-                .Add("value", string.Join(',', ids)), cancellationToken);
-            foreach (var c in MoodleJson.Array(body, "courses"))
+            var course = new Course(c.Id, c.ShortName, c.FullName, c.Summary);
+            courses.Add(course);
+            foreach (var contact in c.Contacts.Select(x => x.Id).Distinct())
             {
-                var course = new Course(MoodleJson.Number(c, "id") ?? 0, MoodleJson.String(c, "shortname") ?? "",
-                    MoodleText.Formatted(MoodleJson.String(c, "fullname") ?? ""), MoodleJson.String(c, "summary"));
-                courses.Add(course);
-                foreach (var contact in MoodleJson.Array(c, "contacts").Select(x => MoodleJson.Number(x, "id")).OfType<long>().Distinct())
-                {
-                    (byPerson.TryGetValue(contact, out var list) ? list : byPerson[contact] = []).Add(course.ShortName);
-                }
+                (byPerson.TryGetValue(contact, out var list) ? list : byPerson[contact] = []).Add(course.ShortName);
             }
         }
 

@@ -35,7 +35,7 @@ public sealed record OpenConnection(MoodleSession Session, CampusVirtualConnecti
 /// (<see cref="CampusVirtualConnection.RefusedAt"/>). Changes that race (another device connecting at the same moment) are
 /// written only to the row they were read from, by its nonce.
 /// </summary>
-public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, CampusVirtualConfiguration configuration, TimeProvider time,
+public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualKept kept, TimeProvider time,
     IOptions<CampusVirtualOptions> options, ILogger<CampusVirtualConnections> logger)
 {
     private CampusVirtualKeyRing Keys => configuration.Keys ?? throw new InvalidOperationException("Campus Virtual isn't configured.");
@@ -116,8 +116,12 @@ public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, Ca
 
     /// <summary>Forgets the student's connection, token or refusal mark alike (the student disconnected). True when there
     /// was one.</summary>
-    public async Task<bool> DisconnectAsync(Guid userId, CancellationToken cancellationToken) =>
-        await db.CampusVirtualConnections.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken) > 0;
+    public async Task<bool> DisconnectAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var had = await db.CampusVirtualConnections.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken) > 0;
+        kept.Forget(userId);
+        return had;
+    }
 
     /// <summary>
     /// Stores <paramref name="token"/> (already checked with Moodle) as the student's connection. The same token again
@@ -150,6 +154,7 @@ public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, Ca
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                kept.Forget(userId);
                 return row;
             }
             catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })

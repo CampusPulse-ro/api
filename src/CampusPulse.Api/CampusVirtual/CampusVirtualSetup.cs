@@ -148,6 +148,8 @@ public static partial class CampusVirtualSetup
             .ValidateOnStart();
         builder.Services.AddScoped<CampusVirtualWatches>();
         builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<CampusVirtualKept>();
+        builder.Services.AddScoped<CampusVirtualCourseLists>();
         builder.Services.AddSingleton<SubmissionLocks>();
         // The office-file converter (DocumentConverterOptions): off unless its endpoint and cache are set.
         builder.Services.AddOptions<DocumentConverterOptions>().Bind(builder.Configuration.GetSection(DocumentConverterOptions.Section))

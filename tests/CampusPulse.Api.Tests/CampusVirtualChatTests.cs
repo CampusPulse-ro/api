@@ -336,6 +336,7 @@ public sealed class CampusVirtualChatApiTests(PostgresAppFactory factory) : ICla
             all["courses"]![0]!["summary"] = "<p>Titular: Prof. dr. Teodora TESTESCU — teodora.testescu@example.invalid</p>";
             return all;
         };
+        lab.App.Accounts.App.Services.GetRequiredService<CampusVirtualKept>().Forget(student.Id); // a course's text is kept for ten minutes
         var teacher = await lab.App.Read<ChatPersonDetail>(await lab.App.Get(student, "/me/campus-virtual/people/5"));
         var noEmail = await lab.App.Read<ChatPersonDetail>(await lab.App.Get(student, "/me/campus-virtual/people/6"));
         Assert.Equal(("teodora.testescu@example.invalid", (ChatEmailSource?)ChatEmailSource.CourseText), (teacher.Email, teacher.EmailSource));
