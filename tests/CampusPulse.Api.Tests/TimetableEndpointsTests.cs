@@ -181,7 +181,7 @@ public sealed class TimetableEndpointsTests(ImportedTimetable timetable) : IClas
         var client = App().CreateClient();
         var group = await Group(client, "ALFA", 1, "X", "1.2");
         var oid = await Student(client, group.Id);
-        var choice = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid));
+        var choice = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid), s => s.Choice != SubjectChoice.Fixed);
         Assert.Equal(("Pedagogia jocului", SubjectChoice.Optional), (choice.Name, choice.Choice));
         var offer = Assert.Single(choice.Offers);
         Assert.Equal((DayOfWeek.Monday, new TimeOnly(14, 0), "Q202"), (offer.Weekday, offer.StartsAt, offer.Room));
@@ -199,6 +199,24 @@ public sealed class TimetableEndpointsTests(ImportedTimetable timetable) : IClas
     }
 
     [PostgresFact]
+    public async Task A_groups_subjects_list_its_own_fixed_ones_too_without_offers()
+    {
+        var client = App().CreateClient();
+        var group = await Group(client, "ALFA", 1, "X", "1.2");
+        var oid = await Student(client, group.Id);
+
+        var subjects = await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid);
+        var week = await Get<TimetableResponse>(client, $"/timetable/groups/{group.Id}?from=2030-09-30&to=2030-10-06", oid);
+
+        var fixedOnes = subjects.Where(s => s.Choice == SubjectChoice.Fixed).ToList();
+        Assert.Contains(fixedOnes, s => s.Name == "Geometria fractalilor");
+        Assert.All(fixedOnes, s => Assert.Empty(s.Offers));
+        // Every subject on the group's timetable is in the list, once, and so has its place in it.
+        Assert.All(week.Occurrences, o => Assert.Single(subjects, s => s.Id == o.SubjectId));
+        Assert.Equal(subjects.Select(s => s.Name).Order(StringComparer.InvariantCulture), subjects.Select(s => s.Name));
+    }
+
+    [PostgresFact]
     public async Task Every_class_and_subject_links_to_its_Campus_Virtual_course_where_it_has_one()
     {
         const string Geometry = "https://cv.upt.ro/course/view.php?id=4101";
@@ -207,7 +225,7 @@ public sealed class TimetableEndpointsTests(ImportedTimetable timetable) : IClas
         var group = await Group(client, "ALFA", 1, "X", "1.2");
         var oid = await Student(client, group.Id);
 
-        var choice = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid));
+        var choice = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid), s => s.Choice != SubjectChoice.Fixed);
         Assert.Equal(Pedagogy, choice.CampusVirtualUrl);
         var picked = await Send(client, HttpMethod.Put, $"/me/subjects/{choice.Id}", oid, new { offeredSlotId = choice.Offers[0].Id });
         Assert.Equal(Pedagogy, (await picked.Content.ReadFromJsonAsync<StudentSubjectResponse>(Json))!.CampusVirtualUrl);
@@ -234,9 +252,10 @@ public sealed class TimetableEndpointsTests(ImportedTimetable timetable) : IClas
         var oid = await Student(client, group.Id);
         var geometry = (await Get<TimetableResponse>(client, $"/timetable/groups/{group.Id}?from=2030-09-30", oid)).Occurrences
             .First(o => o.Subject == "Geometria fractalilor").SubjectId;
-        var facultative = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid));
+        var facultative = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid), s => s.Choice != SubjectChoice.Fixed);
         var master = await Group(client, "MDATA", 1, "", "1");
-        var foreignOffer = (await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{master.Id}/choices", oid)).Single().Offers[0].Id;
+        var foreignOffer = (await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{master.Id}/choices", oid))
+            .Single(s => s.Choice != SubjectChoice.Fixed).Offers[0].Id;
 
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, HttpMethod.Put, $"/me/subjects/{geometry}", oid, new { offeredSlotId = (Guid?)null })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, HttpMethod.Put, $"/me/subjects/{facultative.Id}", oid, new { offeredSlotId = foreignOffer })).StatusCode);
@@ -305,7 +324,7 @@ public sealed class TimetableEndpointsTests(ImportedTimetable timetable) : IClas
         var client = App().CreateClient();
         var group = await Group(client, "MDATA", 1, "", "1");
         var oid = await Student(client, group.Id);
-        var choice = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid));
+        var choice = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid), s => s.Choice != SubjectChoice.Fixed);
         Assert.Equal(SubjectChoice.PickSlot, choice.Choice);
 
         Assert.Equal("10-04 10:00 Fundamente de orbitare", Lines(await Get<TimetableResponse>(client, "/me/timetable?from=2030-10-04", oid)));
@@ -353,7 +372,7 @@ public sealed class TimetableEndpointsTests(ImportedTimetable timetable) : IClas
         var client = App().CreateClient();
         var group = await Group(client, "ALFA", 1, "X", "1.2");
         var oid = await Student(client, group.Id);
-        var choice = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid));
+        var choice = Assert.Single(await Get<List<ChoiceSubjectResponse>>(client, $"/timetable/groups/{group.Id}/choices", oid), s => s.Choice != SubjectChoice.Fixed);
         await Send(client, HttpMethod.Put, $"/me/subjects/{choice.Id}", oid, new { offeredSlotId = choice.Offers[0].Id });
         Guid userId;
         await using (var db = timetable.Factory.CreateDbContext())

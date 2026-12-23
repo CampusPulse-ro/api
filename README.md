@@ -1247,8 +1247,9 @@ week parity. What is the same for everyone comes from memory and is reloaded aft
 - `GET /timetable/programmes`: programmes → years → study groups, to pick a group from.
 - `GET /me/settings` / `PUT /me/settings` `{ studyGroupId }` (null clears it): the student's group.
   400 for a group that doesn't exist, 404 without an account.
-- `GET /timetable/groups/{id}/choices`: the subjects of that group's year a student chooses, each
-  with the slots it's offered at:
+- `GET /timetable/groups/{id}/choices`: the group's subjects, by name, each with the slots it's offered
+  at. All of them, so a client can give each of a student's subjects its own colour:
+  - `fixed` (everyone in the group has it: nothing to choose, no slots);
   - `optional` (opt in, then pick a slot);
   - `pickSlot` (everyone has it, at a time they pick: most master labs).
 - `GET /me/subjects`, `PUT /me/subjects/{subjectId}` `{ offeredSlotId }` (null: taking it, no slot

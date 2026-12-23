@@ -76,9 +76,9 @@ public sealed class TimetableSnapshot
                     [.. s.Where(g => g.ProgrammeId == p.Id).GroupBy(g => g.Year).OrderBy(y => y.Key).Select(y => new ProgrammeYearResponse(y.Key,
                         [.. y.OrderBy(g => g.Series, StringComparer.Ordinal).ThenBy(g => g.Group).ThenBy(g => g.Subgroup).Select(g => _groupResponses[g.Id])]))]))]);
 
-        // GET /timetable/groups/{id}/choices: the optional and pick-a-time subjects of a year, with their offers.
+        // GET /timetable/groups/{id}/choices: the subjects of a year, with their offers (a fixed one has none).
         var offersBySubject = offers.ToLookup(o => o.SubjectId);
-        _choices = subjects.Where(s => s.Choice != SubjectChoice.Fixed && s.RetiredAt == null)
+        _choices = subjects.Where(s => s.RetiredAt == null)
             .GroupBy(s => (s.SemesterId, s.ProgrammeId, s.Year))
             .ToDictionary(y => y.Key, y => (IReadOnlyList<ChoiceSubjectResponse>)[.. y.OrderBy(s => s.Name, StringComparer.InvariantCulture)
                 .Select(s => new ChoiceSubjectResponse(s.Id, s.Name, s.ShortName, CampusVirtual.CourseUrl(s.CampusVirtualCourseId), s.Choice,
@@ -175,9 +175,14 @@ public sealed class TimetableSnapshot
     /// <summary>The semester's offered programmes, years and groups (<c>GET /timetable/programmes</c>).</summary>
     public IReadOnlyList<ProgrammeResponse> Programmes(Guid semesterId) => _programmesBySemester.GetValueOrDefault(semesterId) ?? [];
 
-    /// <summary>The optional and pick-a-time subjects of <paramref name="group"/>'s year, with their offers.</summary>
-    public IReadOnlyList<ChoiceSubjectResponse> Choices(StudyGroup group) =>
-        _choices.GetValueOrDefault((group.SemesterId, group.ProgrammeId, group.Year)) ?? [];
+    /// <summary>The subjects of <paramref name="group"/>, by name: its own fixed ones (no offers), and its year's optional and
+    /// pick-a-time ones, with their offers. All of them, so that an app can give each of a student's subjects a look of its own.</summary>
+    public IReadOnlyList<ChoiceSubjectResponse> Choices(StudyGroup group)
+    {
+        var own = (_weekByGroup.GetValueOrDefault(group.Id) ?? []).Select(c => c.Subject.Id).ToHashSet();
+        return [.. (_choices.GetValueOrDefault((group.SemesterId, group.ProgrammeId, group.Year)) ?? [])
+            .Where(s => s.Choice != SubjectChoice.Fixed || own.Contains(s.Id))];
+    }
 
     /// <summary>The notes of <paramref name="group"/>'s year (sport, tutoring hours, rotas written out); none without a group.</summary>
     public IReadOnlyList<TimetableNoteResponse> Notes(Guid? groupId) =>
