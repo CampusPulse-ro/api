@@ -215,7 +215,7 @@ public sealed class LabAttempts
         if (fields["timeup"] == "1" && fields["finishattempt"] == "0" && overdueGrace)
         {
             attempt["state"] = "overdue";
-            attempt["timecheckstate"] = (long)attempt["timecheckstate"]! + 600;
+            attempt["timecheckstate"] = _moodle.Now().ToUnixTimeSeconds(); // as Moodle: the moment, not the grace period's end
         }
         else if (fields["finishattempt"] == "1")
         {
@@ -975,8 +975,8 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         };
         var student = await app.ConnectedStudent(moodleUserId: 3);
         await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts", Confirmed));
-        lab.Open(103)["timecheckstate"] = app.Accounts.Clock.GetUtcNow().AddSeconds(-1).ToUnixTimeSeconds();
-        lab.Open(103)["overdue"] = "graceperiod";
+        var ended = app.Accounts.Clock.GetUtcNow().AddSeconds(-1).ToUnixTimeSeconds();
+        (lab.Open(103)["timestart"], lab.Open(103)["timecheckstate"], lab.Open(103)["overdue"]) = (ended - 300, ended, "graceperiod"); // a limit of 5 minutes
 
         var timeUp = await app.Read<CampusVirtualQuizAttemptFinish>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts/103/finish", new { timeUp = true }));
         Assert.Equal(CampusVirtualQuizAttemptState.Overdue, timeUp.State);
@@ -985,7 +985,8 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
 
         var page = await app.Read<CampusVirtualQuizAttemptPage>(await app.Get(student, $"{Base}/112/attempts/103"));
         Assert.Equal((CampusVirtualQuizAttemptState.Overdue, 0), (page.Attempt.State, page.Questions.Count));
-        Assert.NotNull(page.Attempt.GraceEndsAt);
+        // Moodle still has the moment the attempt went overdue as its next check: the grace period ends later (CampusPulse-ro/api#214).
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(ended + 600), page.Attempt.GraceEndsAt);
         Assert.Equal("overdue", (await Problem(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts/103/finish",
             new { confirm = true, answers = new[] { new { slot = 1, sequenceCheck = 1, choice = "0" } } }))).Refusal);
         Assert.Equal(CampusVirtualQuizAttemptState.Finished, (await app.Read<CampusVirtualQuizAttemptFinish>(await Send(app, student, HttpMethod.Post,

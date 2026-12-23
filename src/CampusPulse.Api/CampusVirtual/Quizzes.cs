@@ -229,6 +229,12 @@ public static class QuizRules
         return limit is { } l && close is { } c ? (l < c ? l : c) : limit ?? close;
     }
 
+    /// <summary>When an overdue attempt's grace period ends: <see cref="EndOf"/> plus the quiz's grace period, or Moodle's own next check
+    /// of it (<paramref name="check"/>, <c>timecheckstate</c>) when that is later. Moodle puts the time of the read that made the attempt
+    /// overdue there, and the grace period's end only at a later read (CampusPulse-ro/api#214).</summary>
+    public static DateTimeOffset? GraceEndOf(JsonElement quiz, DateTimeOffset? started, DateTimeOffset? check) =>
+        EndOf(quiz, started)?.AddSeconds(MoodleJson.Number(quiz, "graceperiod") ?? 0) is { } end && !(check > end) ? end : check;
+
     // Moodle's review option bits (mod/quiz display_options): when each review setting applies.
     public const int During = 0x10000;
     public const int ImmediatelyAfter = 0x01000;
