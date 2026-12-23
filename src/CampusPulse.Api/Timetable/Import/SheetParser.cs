@@ -28,7 +28,7 @@ public sealed partial class SheetParser(ImportOverrides overrides)
     /// <summary>Bump when a change would read the same file differently: a workbook is only imported again
     /// when its contents, the overrides or this version change. A test pins it to what the parser reads
     /// from the test workbook, so a change in what it reads fails until this is bumped.</summary>
-    public const int Version = 3; // 3: rooms written with their building keep their own code (#66)
+    public const int Version = 4; // 4: even weeks after a week list (#190); 3: rooms written with their building keep their own code (#66)
 
     private readonly int _weekCount = overrides.Calendar.Weeks;
     private readonly HashSet<string> _usedCells = [];
@@ -123,6 +123,14 @@ public sealed partial class SheetParser(ImportOverrides overrides)
         private string Name => sheet.Name;
 
         private void Warn(string message) => result.Warnings.Add($"{Name}: {message}");
+
+        private void WarnUnreadEven(GridCell cell, string text)
+        {
+            if (CellText.HasUnreadEven(text))
+            {
+                Warn(cell, $"names even weeks in a way that isn't read (\"{Shorten(CellText.Collapse(text))}\"); if it means them, set weeks in cells.\"{cell.Key(Name)}\"");
+            }
+        }
 
         private void Warn(GridCell cell, string message) => result.Warnings.Add($"{cell.Address(Name)}: {message}");
 
@@ -504,6 +512,11 @@ public sealed partial class SheetParser(ImportOverrides overrides)
             var weeks = cellOverride?.Weeks is { } w
                 ? OverrideWeeks(w, cell)
                 : CellText.Weeks(activity.FullText, WeekCount) ?? WeekSet.All(WeekCount);
+            if (cellOverride?.Weeks is null)
+            {
+                WarnUnreadEven(cell, activity.FullText);
+            }
+
             var room = cellOverride?.Room is { } r ? CellText.NormalizeRoom(r) : CellText.Room(activity.AfterMark);
             var teacher = cellOverride?.Teacher ?? CellText.Teacher(activity.AfterMark);
             var note = cellOverride?.Note;
@@ -636,6 +649,7 @@ public sealed partial class SheetParser(ImportOverrides overrides)
             var after = string.Join("\n", [header.Text[(mark.Index + mark.Length)..], .. continuation.Select(c => c.Text)]);
             var raw = string.Join("\n", [header.Text, .. continuation.Select(c => c.Text)]);
             var defaultWeeks = CellText.Weeks(CellText.Collapse(after), WeekCount) ?? WeekSet.All(WeekCount);
+            WarnUnreadEven(header, after);
             var written = CellText.Offers(after, null, WeekCount, defaultWeeks);
             if (name.Length > 0 && written.Count == 0 && role != ColumnRole.PickSlot && _dayOfRow.ContainsKey(header.Row))
             {

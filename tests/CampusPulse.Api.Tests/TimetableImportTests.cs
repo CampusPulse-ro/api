@@ -21,12 +21,21 @@ namespace CampusPulse.Api.Tests;
 /// the workbooks is invented.</summary>
 public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFixture<PostgresAppFactory>
 {
+    /// <summary>The overrides for another academic year: its first semester begins on the Monday from 28 September on, with its break and
+    /// day off as many days later; with <paramref name="firstWeek"/>, only the first week moves.</summary>
     private static string OverridesFor(string academicYear, string? firstWeek = null, string? renameSource = null)
     {
         var yaml = TimetableParserTests.Overrides.Replace("academicYear: \"2030-2031\"", $"academicYear: \"{academicYear}\"");
-        if (firstWeek is not null)
+        var monday = new DateOnly(int.Parse(academicYear[..4], System.Globalization.CultureInfo.InvariantCulture), 9, 28);
+        while (monday.DayOfWeek != DayOfWeek.Monday)
         {
-            yaml = yaml.Replace("firstWeekStartsOn: \"2030-09-30\"", $"firstWeekStartsOn: \"{firstWeek}\"");
+            monday = monday.AddDays(1);
+        }
+
+        var later = monday.DayNumber - new DateOnly(2030, 9, 30).DayNumber;
+        foreach (var date in firstWeek is null ? (string[])["2030-09-30", "2030-12-02", "2030-12-23", "2031-01-05"] : ["2030-09-30"])
+        {
+            yaml = yaml.Replace($"\"{date}\"", $"\"{firstWeek ?? DateOnly.Parse(date, null).AddDays(later).ToString("yyyy-MM-dd", null)}\"");
         }
 
         return renameSource is null ? yaml : yaml.Replace("orar: { sheets:", $"{renameSource}: {{ sheets:");
@@ -112,10 +121,10 @@ public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFix
         {
             var semester = await db.Semesters.Include(s => s.Weeks).Include(s => s.NonTeachingDays).Include(s => s.Breaks)
                 .SingleAsync(s => s.Id == counts.Semester);
-            Assert.Equal((14, new DateOnly(2031, 1, 6)), (semester.WeekCount, semester.Weeks.Single(w => w.Number == 13).StartsOn));
+            Assert.Equal((14, new DateOnly(2032, 1, 5)), (semester.WeekCount, semester.Weeks.Single(w => w.Number == 13).StartsOn));
             Assert.Equal(new CalendarName("Zi libera", "Day off"), Assert.Single(semester.NonTeachingDays).Reason);
             var winter = Assert.Single(semester.Breaks);
-            Assert.Equal((new DateOnly(2030, 12, 23), new DateOnly(2031, 1, 5), new CalendarName("Vacanta de iarna", "Winter break")),
+            Assert.Equal((new DateOnly(2031, 12, 22), new DateOnly(2032, 1, 4), new CalendarName("Vacanta de iarna", "Winter break")),
                 (winter.From, winter.To, winter.Name));
             var run = await db.TimetableImportRuns.SingleAsync(r => r.SemesterId == counts.Semester);
             Assert.Equal(("orar", "orar.xlsx", SheetParser.Version), (run.Source, run.FileName, run.ParserVersion));
@@ -373,6 +382,54 @@ public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFix
         }
     }
 
+    /// <summary>A workbook that lost a whole day still has its groups, so nothing else notices: refused, with the groups that have
+    /// students and what they lose; forced, it's written.</summary>
+    [PostgresFact]
+    public async Task A_workbook_that_lost_a_day_is_refused_for_the_groups_with_students()
+    {
+        using (var first = TimetableParserTests.Workbook())
+        {
+            Assert.Equal(ImportExit.Done, (await Import("2043-2044", first)).Exit);
+        }
+
+        var semesterId = (await Counts("2043-2044")).Semester;
+        using var second = TimetableParserTests.Workbook(withThursday: false);
+        var nobody = await Import("2043-2044", second, dryRun: true);
+        Assert.Contains("0 groups with students that lose much of their week", nobody.Output);
+
+        await using (var db = factory.CreateDbContext())
+        {
+            await Student((await db.StudyGroups.Where(g => g.SemesterId == semesterId).ToListAsync()).Single(g => g.Series == "X" && g.Label == "1.2").Id);
+        }
+
+        var slots = (await Counts("2043-2044")).Slots;
+        var refused = await Import("2043-2044", second);
+        Assert.Equal(ImportExit.Refused, refused.Exit);
+        Assert.Contains("1 groups with students that lose much of their week", refused.Output);
+        Assert.Contains("ALFA y1 X 1.2 (1 student): ", refused.Output);
+        Assert.Contains("; none left on Thursday", refused.Output);
+        Assert.DoesNotContain("ALFA y1 X 1.1 (", refused.Output);
+        Assert.Equal(slots, (await Counts("2043-2044")).Slots);
+
+        Assert.Equal(ImportExit.Done, (await Import("2043-2044", second, force: true)).Exit);
+        Assert.True((await Counts("2043-2044")).Slots < slots);
+    }
+
+    [Theory]
+    [InlineData("Mon14 Tue14 Wed14", "Mon14 Tue14 Wed14", null)]
+    [InlineData("Mon14 Mon14 Mon14 Tue14 Tue14", "Mon14 Mon14 Tue14 Tue14", null)] // a fifth gone, no more
+    [InlineData("Mon14 Mon14 Mon14 Tue14 Tue14", "Mon14 Mon14 Tue14 Tue10", "70 classes in the semester before, 52 after")]
+    [InlineData("Mon14 Tue14 Wed14", "Mon14 Mon14 Tue14", null)] // moved to another day
+    [InlineData("Mon14 Mon14 Mon14 Mon14 Mon14 Tue7", "Mon14 Mon14 Mon14 Mon14 Mon14", "77 classes in the semester before, 70 after; none left on Tuesday")]
+    [InlineData("Mon14", "", "14 classes in the semester before, 0 after; none left on Monday")]
+    [InlineData("", "Mon14", null)]
+    public void Losing_much_of_the_week_is_a_fifth_of_it_or_a_whole_day(string before, string after, string? lost)
+    {
+        static IEnumerable<(DayOfWeek, int)> Classes(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(c => (Enum.GetValues<DayOfWeek>().Single(d => $"{d}".StartsWith(c[..3], StringComparison.Ordinal)), int.Parse(c[3..], null)));
+        Assert.Equal(lost, TimetableImporter.LostClasses(Classes(before), Classes(after)));
+    }
+
     [PostgresFact]
     public async Task Two_workbooks_in_one_run_share_their_groups_and_subjects()
     {
@@ -502,6 +559,26 @@ public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFix
             await using var db = factory.CreateDbContext();
             Assert.Equal(current.Id, (await db.StudyGroups.SingleAsync(g => g.Id == hers.StudyGroup.Id)).SemesterId); // whose choices the app shows
         }
+    }
+
+    /// <summary>A calendar left over from another semester would give every student two semesters' classes on the same days: refused, also with
+    /// --force, and nothing is written.</summary>
+    [PostgresFact]
+    public async Task A_calendar_that_overlaps_another_semester_is_refused()
+    {
+        using var workbook = TimetableParserTests.Workbook();
+        Assert.Equal(ImportExit.Done, (await Import(OverridesFor("2080-2081", firstWeek: "2080-12-30"), [(workbook, "orar.xlsx")])).Exit);
+
+        var late = OverridesFor("2080-2081", firstWeek: "2081-04-07").Replace("number: 1 }", "number: 2 }"); // semester 1 ends on 6 April
+        var early = OverridesFor("2080-2081", firstWeek: "2081-03-31").Replace("number: 1 }", "number: 2 }");
+        var (exit, output) = await Import(early, [(workbook, "orar.xlsx")], force: true);
+        Assert.Equal(ImportExit.Failed, exit);
+        Assert.Contains("ERROR semester 2 of 2080-2081 (2081-03-31 to 2081-07-06) overlaps semester 1 of 2080-2081 (2080-12-30 to 2081-04-06)", output);
+        await using var db = factory.CreateDbContext();
+        Assert.False(await db.Semesters.AnyAsync(s => s.AcademicYear == "2080-2081" && s.Number == 2));
+
+        Assert.Equal(ImportExit.Done, (await Import(late, [(workbook, "orar.xlsx")])).Exit);
+        Assert.Equal(ImportExit.Done, (await Import(late, [(workbook, "orar.xlsx")], force: true)).Exit); // its own calendar is no other's
     }
 
     /// <summary>In a new academic year everyone picks again, and gets the likely group offered: theirs, a year of study up; never one
@@ -717,6 +794,11 @@ public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFix
             var then = await Get<TimetableResponse>(client, Week("2061-02-28"), gil.Oid);
             Assert.Equal((pick, false), (then.StudyGroup, then.PickGroupAgain));
             Assert.NotEmpty(then.Occurrences);
+
+            // Another group for this semester: the one picked for the next stays.
+            await Send(client, HttpMethod.Put, "/me/settings", gil.Oid, new { studyGroupId = (await GroupOf(first.Id, "ALFA", 1, "Y", "1.2")).Id });
+            settings = await Get<StudentSettingsResponse>(client, "/me/settings", gil.Oid);
+            Assert.Equal(("Y", "1.2", pick), (settings.StudyGroup!.Series, settings.StudyGroup.Label, settings.NextSemester!.StudyGroup));
         }
 
         await Tell("2061-02-14T08:00");

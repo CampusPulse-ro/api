@@ -53,12 +53,23 @@ public sealed class ImportOverrides
 
     private void Validate()
     {
-        if (string.IsNullOrWhiteSpace(Semester.AcademicYear) || Semester.Number is not (1 or 2))
+        // Written another way ("2026-27") it would be another academic year, and nobody's group would be in it.
+        if (Semester.AcademicYear is not { Length: 9 } written || written[4] != '-'
+            || !int.TryParse(written.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var year)
+            || !int.TryParse(written.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out var next) || next != year + 1
+            || Semester.Number is not (1 or 2))
         {
-            throw new FormatException("overrides: semester.academicYear (e.g. 2026-2027) and semester.number (1 or 2) are required.");
+            throw new FormatException("overrides: semester.academicYear (two years in a row, as 2026-2027) and semester.number (1 or 2) are required.");
         }
 
-        _ = Calendar.WeekStarts();
+        var starts = Calendar.WeekStarts()[0];
+        var (from, to) = Semester.Number == 1 ? (new DateOnly(year, 8, 1), new DateOnly(year, 12, 31)) : (new DateOnly(next, 1, 1), new DateOnly(next, 7, 31));
+        if (starts < from || starts > to)
+        {
+            throw new FormatException($"overrides: calendar.firstWeekStartsOn is {starts:yyyy-MM-dd}, but semester {Semester.Number} of {Semester.AcademicYear} begins between "
+                + $"{from:yyyy-MM-dd} and {to:yyyy-MM-dd}. Is the calendar still another semester's?");
+        }
+
         Calendar.ValidateNames();
         if (Sources.Count == 0)
         {

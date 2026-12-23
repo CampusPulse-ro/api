@@ -107,12 +107,27 @@ public sealed class CellTextTests
     [InlineData("XT (s) s. 1-7 s. para, sala Q110", "2, 4, 6")]
     [InlineData("TPX (p) R027B, s. impara", "1, 3, 5, 7, 9, 11, 13")]
     [InlineData("SX I (l)  Sapt. para R019", "2, 4, 6, 8, 10, 12, 14")]
+    [InlineData("SX I (l) sapt 2-14 pare R019", "2, 4, 6, 8, 10, 12, 14")]
+    [InlineData("SX I (l) (saptamanile 2-14, pare) sala R019", "2, 4, 6, 8, 10, 12, 14")]
+    [InlineData("SX I (l) săpt. 8-14 par", "8, 10, 12, 14")]
+    [InlineData("SX I (l) sapt 1-7 (para), R019", "2, 4, 6")]
+    [InlineData("SX I (l) sapt 1-7 impare", "1, 3, 5, 7")]
+    [InlineData("SX I (l) sapt 1-7, sala Parter", "1-7")]
     [InlineData("room AULA - odd weeks", "1, 3, 5, 7, 9, 11, 13")]
     [InlineData("A. Testescu, even weeks - room AULA", "2, 4, 6, 8, 10, 12, 14")]
     [InlineData("sala L2 Est, începand cu a 2-a săptămână", "2-14")]
     [InlineData("sala 707CP 2h/12sapt", "1-12")]
     [InlineData("Cromodinamica (c) N. Fabulosu, sapt. 1- 4, sala AULA", "1-4")]
     public void Week_expressions_become_weeks(string text, string weeks) => Assert.Equal(weeks, CellText.Weeks(text, 14)?.ToString());
+
+    /// <summary>"par" can be another word, so where it isn't next to the weeks it's said, not guessed.</summary>
+    [Theory]
+    [InlineData("SX I (l) R019 (pare)", true)]
+    [InlineData("SX I (l) sapt 2-14 R019, pare", true)]
+    [InlineData("SX I (l) sapt 2-14 pare", false)]
+    [InlineData("SX I (l) s. para", false)]
+    [InlineData("SX I (l) impare, sala Parter", false)]
+    public void An_even_word_that_isnt_read_is_noticed(string text, bool unread) => Assert.Equal(unread, CellText.HasUnreadEven(text));
 
     [Theory]
     [InlineData("Geometria fractalilor (c) A. Testescu")]
@@ -247,7 +262,7 @@ public sealed class TimetableParserTests
     /// <param name="facultativeName">the facultative subject's name.</param>
     /// <param name="withAn2">false leaves the "An 2" sheet out, as a thinner file might.</param>
     internal static TimetableWorkbook Workbook(bool withSeries2 = true, string facultativeTimes = "Luni 14-16 Q202",
-        string facultativeName = "Pedagogia jocului", bool withAn2 = true)
+        string facultativeName = "Pedagogia jocului", bool withAn2 = true, bool withThursday = true)
     {
         var workbook = new TimetableWorkbook();
 
@@ -275,7 +290,11 @@ public sealed class TimetableParserTests
         // Seminar every other week, for a whole group.
         an1.Activity(2, 12, "G", "LSV (s) s. 1-7 s. impara, sala Q110", lastColumn: "H");
         // A course whose override's text guard doesn't match: the override is ignored.
-        an1.Activity(3, 8, "C", "Cromodinamica cuantica (c) C. Exemplaru\nsala AULA", lastColumn: "H");
+        if (withThursday)
+        {
+            an1.Activity(3, 8, "C", "Cromodinamica cuantica (c) C. Exemplaru\nsala AULA", lastColumn: "H");
+        }
+
         // Weeks that come to none.
         an1.Activity(3, 14, "C", "Termodinamica (c) sapt 15-16", lastColumn: "H");
         if (withSeries2)
@@ -708,6 +727,20 @@ public sealed class TimetableParserTests
     }
 
     [Theory]
+    [InlineData("""academicYear: "2030-2031", number: 1""", """academicYear: "2030-31", number: 1""", "two years in a row, as 2026-2027")]
+    [InlineData("""academicYear: "2030-2031", number: 1""", """academicYear: "2030/2031", number: 1""", "two years in a row, as 2026-2027")]
+    [InlineData("""academicYear: "2030-2031", number: 1""", """academicYear: "2030-2032", number: 1""", "two years in a row, as 2026-2027")]
+    [InlineData("""academicYear: "2030-2031", number: 1""", """academicYear: "2030-2031", number: 3""", "semester.number (1 or 2)")]
+    [InlineData("""academicYear: "2030-2031", number: 1""", """academicYear: "2030-2031", number: 2""", "firstWeekStartsOn is 2030-09-30, but semester 2 of 2030-2031 begins between 2031-01-01 and 2031-07-31")]
+    [InlineData("""academicYear: "2030-2031", number: 1""", """academicYear: "2031-2032", number: 1""", "but semester 1 of 2031-2032 begins between 2031-08-01 and 2031-12-31")]
+    public void A_semester_written_another_way_or_with_another_ones_calendar_is_refused(string from, string to, string message)
+    {
+        Assert.Contains(from, Overrides);
+        var error = Assert.Throws<FormatException>(() => ImportOverrides.Parse(Overrides.Replace(from, to)));
+        Assert.Contains(message, error.Message);
+    }
+
+    [Theory]
     [InlineData("""reason: { ro: "Zi libera", fr: "Jour" }""")]
     [InlineData("""reason: { ro: [ "Zi libera" ] }""")]
     public void A_calendar_name_with_another_key_or_shape_is_refused(string reason) =>
@@ -807,8 +840,8 @@ public sealed class TimetableParserTests
         TimetableImporter.PrintDiff(TimetableImporter.Snapshot.Empty, new ImportFile("orar", "orar.xlsx", "-", Parse(workbook: workbook)), output);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(output.ToString().ReplaceLineEndings("\n"))));
 
-        const string ReadByVersion3 = "1d30a6b8057aa275477ec557e656f4910e0fb4f2c387815d5e2f494fa1767cd1";
-        Assert.True(SheetParser.Version == 3 && hash == ReadByVersion3,
+        const string ReadByVersion4 = "1d30a6b8057aa275477ec557e656f4910e0fb4f2c387815d5e2f494fa1767cd1";
+        Assert.True(SheetParser.Version == 4 && hash == ReadByVersion4,
             $"The parser now reads the test workbook differently (sha256 {hash}). Bump SheetParser.Version and pin the new hash here.");
     }
 }

@@ -34,7 +34,9 @@ Environment=Converter__CacheDirectory=/var/cache/campuspulse-prod
 # Re-apply the guard on every start (as root, '+'), so a flushed ruleset can't leave the app unguarded.
 ExecStartPre=+/usr/sbin/nft -f /etc/campuspulse/netguard.nft
 ExecStart=/opt/dotnet/dotnet /srv/campuspulse/apps/api-prod/current/CampusPulse.Api.dll
-Restart=on-failure
+# Always, not on-failure: an error that escapes a background service stops the app cleanly (exit 0), which on-failure leaves
+# stopped. `systemctl stop` still stops it.
+Restart=always
 RestartSec=5
 
 NoNewPrivileges=true

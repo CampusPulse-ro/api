@@ -75,7 +75,10 @@ Per source, importing a new version:
 Before writing, it counts what students would lose:
 - how many students' groups are no longer offered;
 - how many chosen subjects are no longer offered;
-- how many picks would be cleared.
+- how many picks would be cleared;
+- which groups with students would lose much of their week: more than a fifth of their classes in the semester, or every class on
+  a day without as many elsewhere. Students of the academic year's other semester count too, since they see their group's place in
+  both. A workbook saved without its merged cells, or without a day, still has all its groups: only this notices.
 
 If any count is above zero, or a sheet its source lists is missing from the workbook, the run is
 **refused** (exit 2, nothing written) until it's run again with `--force`. A renamed subject counts too:
@@ -101,8 +104,9 @@ The grid is the same on every sheet the faculty publishes:
   - teacher: initials and a surname (`A. Testescu`);
   - room: after `sala`/`room`, or anything shaped like a room code (`R418a`, `707CP`);
   - weeks: `sapt 1-10`, `(saptamanile 3, 5, 7, 9)`, `weeks 5-14`, `weeks 2 & 4`, `s. 1-7 s. impara`,
-    `odd weeks`, `începand cu a 2-a săptămână`, `2h/12sapt`. Without any, every week. Weeks that come to
-    none (`sapt 15-16` in a 14-week semester) skip the activity, with a warning.
+    `odd weeks`, `sapt 2-14 pare`, `începand cu a 2-a săptămână`, `2h/12sapt`. Without any, every week. Weeks that come to
+    none (`sapt 15-16` in a 14-week semester) skip the activity, with a warning. `par`, `para` or `pare` away from the weeks
+    (`(pare)` alone) isn't read, with a warning: set `weeks` in `cells` if it means even weeks.
 
   The text is often split over a second cell just below with the same width (the room and weeks): that
   cell continues the first.
@@ -150,8 +154,11 @@ YAML. Unknown keys are refused, so a typo fails the run instead of being ignored
 values invented):
 
 ```yaml
+# Two years in a row, written in full. Written another way it would be another academic year.
 semester: { academicYear: "2030-2031", number: 1 }
 
+# Semester 1 begins between August and December, semester 2 between January and July, and its weeks may not
+# overlap another semester's: a calendar copied from the semester before is refused, also with --force.
 # Week 1 starts on a Monday; each following Monday starts the next week, except whole weeks
 # (Monday-Friday) inside a break. A break covering part of a week makes those days non-teaching.
 # Names are { ro: ..., en: ... }; a plain string is Romanian only (warned: the English UI shows it).
