@@ -110,7 +110,7 @@ public static class LabFixtures
         moodle.Answers["gradereport_user_get_grade_items"] = fields => fields["courseid"] == "3"
             ? Response("gradereport_user_get_grade_items", "c1")
             : new JsonObject { ["exception"] = "moodle_exception", ["errorcode"] = "nopermissiontoviewgrades", ["message"] = "Nu se pot vizualiza notele." };
-        moodle.Answers["core_grades_get_gradeitems"] = _ => Response("core_grades_get_gradeitems");
+        moodle.Answers["gradereport_user_get_grades_table"] = _ => Response("gradereport_user_get_grades_table");
         moodle.Answers["mod_page_get_pages_by_courses"] = _ => Response("mod_page_get_pages_by_courses");
         moodle.Answers["mod_forum_get_forums_by_courses"] = fields => new JsonArray([.. Response("mod_forum_get_forums_by_courses").AsArray()
             .Where(f => fields.Any(p => p.Key.StartsWith("courseids[", StringComparison.Ordinal) && p.Value == f!["course"]!.ToString()))
@@ -372,6 +372,56 @@ public sealed class CampusVirtualCourseRulesTests
         Assert.Equal(CampusVirtualContentsMode.Parts, c3.Mode);
     }
 
+    private static JsonElement Table(string rowId, string? content) => JsonSerializer.SerializeToElement(new
+    {
+        tables = new[] { new { tabledata = new object[] { new { leader = new { rowspan = 2 } }, new { itemname = new { id = rowId, content } } } } },
+    });
+
+    /// <summary>The names as Moodle's grade table has them (recorded on the lab, 5.2.3: a category in the course's own, one in that
+    /// one): text, by category.</summary>
+    [Fact]
+    public void Category_names_come_from_the_grade_table()
+    {
+        var names = Grades.CategoryNames(LabFixtures.Element("gradereport_user_get_grades_table"));
+        Assert.Equal([(7, "API speed course 5"), (8, "Laborator & teme"), (9, "Teste")], names.OrderBy(n => n.Key).Select(n => (n.Key, n.Value)));
+    }
+
+    /// <summary>The table is HTML made for people. A row that isn't as known gives no name, never a wrong one, and a name is only
+    /// ever text.</summary>
+    [Theory]
+    [InlineData("cat_8_14", """<div><a data-categoryid=8 href="#"><span>Derulează</span></a> <span>Teme</span></div>""", "Teme")]
+    [InlineData("cat_8_14", """<div><a data-categoryid=8></a><span> <b onclick="x()">Teme</b> &lt;i&gt; </span></div>""", "Teme <i>")]
+    [InlineData("cat_8_14", """<div><a data-categoryid=9></a><span>Teme</span></div>""", null)] // two ids
+    [InlineData("row_8_14", """<div><a data-categoryid=8></a><span>Teme</span></div>""", null)] // not a category's row
+    [InlineData("cat_8_14", """<div><a data-categoryid=8></a><span>Teme</span><span>Total</span></div>""", null)] // which one?
+    [InlineData("cat_8_14", """<div><a data-categoryid=8></a><a data-categoryid=8></a><span>Teme</span></div>""", null)]
+    [InlineData("cat_8_14", """<div><a data-categoryid=8><span>Derulează</span></a>Teme</div>""", null)] // the button's text isn't the name
+    [InlineData("cat_8_14", """<div><a data-categoryid=8></a><span> </span></div>""", null)]
+    [InlineData("cat_8_14", "<h1>Teme</h1>", null)]
+    [InlineData("cat_8_14", "", null)]
+    [InlineData("cat_8_14", null, null)]
+    [InlineData("cat_99999999999999999999_14", """<div><a data-categoryid=99999999999999999999></a><span>Teme</span></div>""", null)]
+    public void A_row_of_the_grade_table_gives_its_name_or_none(string rowId, string? content, string? name) =>
+        Assert.Equal(name, Grades.CategoryNames(Table(rowId, content)).Values.SingleOrDefault());
+
+    [Fact]
+    public void Two_names_for_one_category_are_none_and_so_is_a_table_that_isnt_one()
+    {
+        var table = LabFixtures.Response("gradereport_user_get_grades_table");
+        var rows = table["tables"]![0]!["tabledata"]!.AsArray();
+        var again = rows.Single(r => (string?)r!["itemname"]?["id"] == "cat_8_14")!.DeepClone();
+        rows.Add(again.DeepClone()); // the same row twice says the same
+        Assert.Equal("Laborator & teme", Grades.CategoryNames(JsonSerializer.SerializeToElement(table))[8]);
+        again["itemname"]!["content"] = ((string)again["itemname"]!["content"]!).Replace("Laborator", "Curs", StringComparison.Ordinal);
+        rows.Add(again);
+        Assert.Equal([7, 9], Grades.CategoryNames(JsonSerializer.SerializeToElement(table)).Keys.Order());
+
+        foreach (var other in new[] { "[]", "null", "\"x\"", "{}", """{ "tables": [ [] ] }""", """{ "tables": [ { "tabledata": [ [], null, 1, { "itemname": [] } ] } ] }""" })
+        {
+            Assert.Empty(Grades.CategoryNames(JsonDocument.Parse(other).RootElement));
+        }
+    }
+
     /// <summary>Where the names aren't asked for, they would have changed nothing.</summary>
     [Theory]
     [InlineData(7L, false)] // the course's own category
@@ -385,14 +435,13 @@ public sealed class CampusVirtualCourseRulesTests
             Grades.Build(Guid.Empty, 3, report.RootElement, names, Files(), null, null, DateTimeOffset.UnixEpoch).Grades);
 
         Assert.Equal(shown, Grades.ShowsCategoryNames(report.RootElement));
-        Assert.Equal(shown, Json([]) != Json(new() { [134] = "Laborator" }));
+        Assert.Equal(shown, Json([]) != Json(new() { [8] = "Laborator" }));
     }
 
     [Fact]
     public void Grades_come_as_numbers_by_category_with_the_course_total_apart()
     {
-        var names = LabFixtures.Response("core_grades_get_gradeitems")["gradeItems"]!.AsArray()
-            .ToDictionary(i => long.Parse((string)i!["id"]!), i => (string)i!["category"]!);
+        var names = new Dictionary<long, string> { [2] = "Distributed systems and algorithms" };
         var (grades, seen) = Grades.Build(Guid.NewGuid(), 3, LabFixtures.Element("gradereport_user_get_grade_items", "c1"), names, Files(), null, null,
             DateTimeOffset.UtcNow);
 
@@ -803,38 +852,40 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
     }
 
     /// <summary>The categories' names are asked for only when a heading shows one: a graded item in a category below the course's own
-    /// (api#230).</summary>
+    /// (api#230). They come from the student's own grade table (api#232); without an answer there, the grades come all the same.</summary>
     [PostgresFact]
     public async Task Category_names_are_asked_for_only_where_a_heading_shows_one()
     {
+        const string table = "gradereport_user_get_grades_table";
         using var lab = new LabApp(factory);
         var student = await lab.App.ConnectedStudent(moodleUserId: 3);
-        var answer = LabFixtures.Response("gradereport_user_get_grade_items", "c1");
+        var answer = LabFixtures.Response("gradereport_user_get_grade_items", "categories");
         lab.App.Moodle.Answers["gradereport_user_get_grade_items"] = _ => answer.DeepClone();
-        var homework2 = answer["usergrades"]![0]!["gradeitems"]!.AsArray().Single(i => (long)i!["id"]! == 45)!;
-        lab.App.Moodle.Answers["core_grades_get_gradeitems"] = _ => new JsonObject
-        {
-            // As the lab answered for a category "Laborator & teme" (2026-12-23).
-            ["gradeItems"] = new JsonArray(new JsonObject { ["id"] = "45", ["itemname"] = "Homework 2", ["category"] = "Laborator &amp; teme" }),
-            ["warnings"] = new JsonArray(),
-        };
+        JsonNode Item(string name) => answer["usergrades"]![0]!["gradeitems"]!.AsArray().Single(i => (string?)i!["itemname"] == name)!;
         async Task<(IEnumerable<string?> Headings, int Asked)> Read()
         {
             var grades = await lab.App.Read<CampusVirtualGrades>(await lab.App.Get(student, "/me/campus-virtual/courses/3/grades"));
-            Assert.Contains(grades.Categories.SelectMany(c => c.Items), i => i.Cmid == 85);
-            return (grades.Categories.Select(c => c.Name).ToList(), lab.App.Moodle.CallsOf("core_grades_get_gradeitems").Count());
+            Assert.Contains(grades.Categories.SelectMany(c => c.Items), i => i.Name == "Prezenta");
+            return (grades.Categories.Select(c => c.Name).ToList(), lab.App.Moodle.CallsOf(table).Count());
         }
 
-        var (headings, asked) = await Read(); // everything in the course's own category
-        Assert.Equal(([null], 0), (headings, asked), HeadingsAndAsked);
+        var (headings, asked) = await Read();
+        Assert.Equal(([null, "Teste", "Laborator & teme"], 1), (headings, asked), HeadingsAndAsked);
+        Assert.Equal(("3", "3"), (lab.App.Moodle.CallsOf(table).Single().Fields["courseid"], lab.App.Moodle.CallsOf(table).Single().Fields["userid"])); // the student's own
 
-        homework2["categoryid"] = 8;
+        var names = lab.App.Moodle.Answers[table];
+        lab.App.Moodle.Answers[table] = _ => new JsonObject { ["exception"] = "required_capability_exception", ["errorcode"] = "nopermissions", ["message"] = "Nu aveți permisiunea" };
         (headings, asked) = await Read();
-        Assert.Equal(([null, "Laborator & teme"], 1), (headings, asked), HeadingsAndAsked);
+        Assert.Equal(([null, null, null], 2), (headings, asked), HeadingsAndAsked);
+        lab.App.Moodle.Answers[table] = names;
 
-        homework2["gradeishidden"] = true; // not shown, nor is its category
+        Item("Test 1")["gradeishidden"] = true; // not shown, nor is its category
         (headings, asked) = await Read();
-        Assert.Equal(([null], 1), (headings, asked), HeadingsAndAsked);
+        Assert.Equal(([null, "Laborator & teme"], 3), (headings, asked), HeadingsAndAsked);
+
+        Item("Tema 1")["categoryid"] = 7; // the course's own
+        (headings, asked) = await Read();
+        Assert.Equal(([null], 3), (headings, asked), HeadingsAndAsked);
     }
 
     private static bool HeadingsAndAsked((IEnumerable<string?> Headings, int Asked) a, (IEnumerable<string?> Headings, int Asked) b) =>

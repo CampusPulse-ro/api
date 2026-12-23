@@ -64,8 +64,9 @@ public static partial class MoodleFunctions
     /// <summary>The student's own grades in a course (raw values, ranges, feedback).</summary>
     public const string GradeItems = "gradereport_user_get_grade_items";
 
-    /// <summary>A course's grade items with their category names (the headings of the grades view).</summary>
-    public const string GradeItemCategories = "core_grades_get_gradeitems";
+    /// <summary>The student's own grade report as Moodle's page shows it, HTML: read for the categories' names only (the headings of
+    /// the grades view). <c>core_grades_get_gradeitems</c> has them too, but since MDL-89455 not for students (api#232).</summary>
+    public const string GradesTable = "gradereport_user_get_grades_table";
 
     /// <summary>A page activity's content (pages are HTML the course page opens in place).</summary>
     public const string Pages = "mod_page_get_pages_by_courses";
@@ -344,12 +345,13 @@ public static partial class MoodleFunctions
     /// student's request with its confirmation, after a fresh read). Never with a <c>userid</c>, nor a teacher's fields.</summary>
     public const string MobileContent = "tool_mobile_get_content";
 
-    /// <summary>Functions that act as a user or answer about one (messaging, groups), and the parameter that names them: <see cref="MoodleClient"/> sends
+    /// <summary>Functions that act as a user or answer about one (messaging, groups, the grade table), and the parameter that names them: <see cref="MoodleClient"/> sends
     /// it only as the token's own Moodle user (the session's), so no call can act for, or read the list of, someone
     /// else.</summary>
     public static readonly IReadOnlyDictionary<string, string> ActingUser = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [UserGroups] = "userid",
+        [GradesTable] = "userid",
         [Conversations] = "userid",
         [Conversation] = "userid",
         [ConversationMessages] = "currentuserid",
@@ -396,7 +398,7 @@ public static partial class MoodleFunctions
         CourseModule,
         MemberInfo,
         GradeItems,
-        GradeItemCategories,
+        GradesTable,
         Pages,
         FileDownload,
         ForumsByCourses,
