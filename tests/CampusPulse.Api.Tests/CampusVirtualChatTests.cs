@@ -455,6 +455,7 @@ public sealed class CampusVirtualChatApiTests(PostgresAppFactory factory) : ICla
         var student = await lab.App.ConnectedStudent(moodleUserId: 3);
         lab.App.Moodle.Answers["core_message_get_unread_conversation_counts"] = _ =>
             new JsonObject { ["favourites"] = 1, ["types"] = new JsonObject { ["1"] = 0, ["2"] = 1, ["3"] = 0 } };
+        lab.App.Moodle.Answers["core_message_get_conversations"] = _ => new JsonObject { ["conversations"] = new JsonArray() }; // the counts alone say so
         await using (var scope = lab.App.Accounts.App.Services.CreateAsyncScope())
         {
             await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(student.Id, PollChecks.Messages, CancellationToken.None);

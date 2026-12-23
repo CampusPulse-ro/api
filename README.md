@@ -1160,12 +1160,14 @@ through the Expo setup above (the devices of `POST /me/devices`):
 | `GET /me/notifications?before=` | `{ items, unread, more }`: 50 a page, newest first (`before` = the last item's `id` for the next page). An item: `id`, `kind` (`message`, `grade`, `announcement`, `campusVirtual`, `quizOpens`, `signupOpens`), `courseId`, `title`, `body`, `target` (what it opens: `conversation:<id>`, `grades:<courseId>`, `discussion:<id>`, `quiz:<cmid>` and `choice:<cmid>` (the activity's panel), `connect` (the screen to connect Campus Virtual), `group` (the one to pick the study group), `subjects` (the current or coming semester's subjects step), or a Campus Virtual address for `campusVirtual`), `createdAt`, `read` |
 | `POST /me/notifications/read` | `{ "ids": [ … ] }` (1 to 500 of the student's own; others' are ignored) or `{ "all": true }` → **204**; **400** for neither |
 | `GET`/`PUT /me/notification-settings` | `{ messages, grades, announcements, campusVirtual, reminders }`, all `true` until changed: which kinds are **pushed**; the inbox keeps every kind. `reminders`: the watched openings (`quizOpens`, `signupOpens`); a `PUT` without it leaves it as it was |
-| `GET /me/campus-virtual/unread` | `{ messages, notifications, polledAt }`: Campus Virtual's own count of unread conversations (`core_message_get_unread_conversation_counts`: the conversation list's `unread` counts, private + group + self) at the last poll, and at once after `POST …/conversations/{id}/read`; unread inbox items. No call to Campus Virtual |
+| `GET /me/campus-virtual/unread` | `{ messages, notifications, polledAt }`: Campus Virtual's own count of unread conversations (`core_message_get_unread_conversation_counts`: the conversation list's `unread` counts, private + group + self + starred) at the last poll, and at once after `POST …/conversations/{id}/read`; unread inbox items. No call to Campus Virtual |
 
 What it finds, each once (a unique source key per student):
 - **message**: a conversation whose last message, from someone else, came after the last poll and is unread, not
   muted. Title: the sender (and the group's name); the push's body is the message's text (≤ 180 characters), which is
-  **never stored**: the item keeps who and where only. Pushed with high priority.
+  **never stored**: the item keeps who and where only. Pushed with high priority. The check asks for the unread counts and,
+  only when something is unread, for the conversations (#228): Moodle counts both with the same conditions, so with nothing
+  unread there is nothing to tell.
 - **announcement**: a news-forum discussion posted since the last poll (the announcements feed, which never reads the
   posts, so nothing is marked read). Title: the course; body: the subject; the push adds the author and an excerpt.
 - **grade**: a grade item that got a grade or a new one since the poller last read that course's grade report (the same

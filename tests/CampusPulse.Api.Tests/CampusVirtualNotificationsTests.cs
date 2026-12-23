@@ -278,6 +278,32 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
             c["ismuted"] = muted;
         }
 
+        /// <summary>Every conversation read.</summary>
+        public void ReadAll()
+        {
+            foreach (var c in Conversations["conversations"]!.AsArray())
+            {
+                c!["unreadcount"] = null;
+            }
+        }
+
+        /// <summary>One check of the messages, two minutes after the last: the calls it made, in order (counts, list), and the
+        /// messages told so far.</summary>
+        public async Task<(string Calls, IEnumerable<string?> Told, int Badge)> CheckMessages(CampusVirtualApp.Student student)
+        {
+            Clock.Advance(TimeSpan.FromMinutes(2));
+            var before = App.Moodle.Calls.Count;
+            Assert.Equal(PollChecks.Messages, await Poll(student.Id, PollChecks.Messages));
+            var calls = App.Moodle.Calls.Skip(before).Select(c => c.Function switch
+            {
+                "core_message_get_unread_conversation_counts" => "counts",
+                "core_message_get_conversations" => "list",
+                var other => other,
+            });
+            return (string.Join(", ", calls), (await Inbox(App, student)).Items.Select(i => i.Target).Reverse().ToList(),
+                (await App.Read<CampusVirtualUnread>(await App.Get(student, "/me/campus-virtual/unread"))).Messages);
+        }
+
         public void Dispose() => App.Dispose();
     }
 
@@ -703,6 +729,110 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         lab.Message(9, 123, from: 4, "<p>Doi</p>");
         await lab.Poll(student.Id, PollChecks.Messages);
         Assert.Equal(["Doi"], PushedMessages(app).Select(p => p.GetProperty("body").GetString()));
+    }
+
+    /// <summary>The unread counts say when the conversations can't hold anything to tell (api#228): with nothing unread they
+    /// aren't asked for, and the next message is told as before.</summary>
+    [PostgresFact]
+    public async Task With_nothing_unread_the_counts_alone_are_asked()
+    {
+        using var lab = new Lab(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        lab.ReadAll();
+
+        for (var i = 0; i < 3; i++)
+        {
+            Check(("counts", [], 0), await lab.CheckMessages(student));
+        }
+
+        lab.Message(9, 121, from: 4, "<p>Unu</p>");
+        Check(("counts, list", ["conversation:9"], 1), await lab.CheckMessages(student));
+        lab.ReadAll();
+        Check(("counts", ["conversation:9"], 0), await lab.CheckMessages(student));
+        lab.Message(9, 122, from: 4, "<p>Doi</p>");
+        Check(("counts, list", ["conversation:9", "conversation:9"], 1), await lab.CheckMessages(student));
+    }
+
+    private static void Check((string Calls, string[] Told, int Badge) expected, (string Calls, IEnumerable<string?> Told, int Badge) actual)
+    {
+        Assert.Equal((expected.Calls, expected.Badge), (actual.Calls, actual.Badge));
+        Assert.Equal(expected.Told, actual.Told);
+    }
+
+    [PostgresFact]
+    public async Task Only_a_muted_conversation_unread_is_on_the_badge_and_not_told()
+    {
+        using var lab = new Lab(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        lab.ReadAll();
+        lab.Message(5, 121, from: 6, "<p>In the muted group</p>", muted: true);
+
+        Check(("counts, list", [], 1), await lab.CheckMessages(student));
+        lab.Message(9, 122, from: 4, "<p>Unu</p>");
+        Check(("counts, list", ["conversation:9"], 2), await lab.CheckMessages(student));
+    }
+
+    /// <summary>A starred conversation is in the counts as starred only, by no kind.</summary>
+    [PostgresFact]
+    public async Task Only_a_starred_conversation_unread_is_told()
+    {
+        using var lab = new Lab(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        lab.ReadAll();
+        Assert.True((bool)lab.Conversations["conversations"]!.AsArray().Single(c => (long)c!["id"]! == 8)!["isfavourite"]!);
+        lab.Message(8, 121, from: 4, "<p>Unu</p>");
+
+        Check(("counts, list", ["conversation:8"], 1), await lab.CheckMessages(student));
+    }
+
+    /// <summary>A message that arrives after the counts were answered: with nothing unread before it, the next check tells it; with
+    /// something unread, this one does, and the badge has it. Once either way.</summary>
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_message_between_the_counts_and_the_conversations_is_told_once(bool unreadBefore)
+    {
+        using var lab = new Lab(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        lab.ReadAll();
+        if (unreadBefore)
+        {
+            lab.Message(7, 121, from: 5, "<p>Mai demult</p>");
+            Check(("counts, list", ["conversation:7"], 1), await lab.CheckMessages(student));
+        }
+
+        string[] before = unreadBefore ? ["conversation:7"] : [];
+        var counts = lab.App.Moodle.Answers["core_message_get_unread_conversation_counts"];
+        lab.App.Moodle.Answers["core_message_get_unread_conversation_counts"] = fields =>
+        {
+            var answer = counts(fields);
+            lab.App.Moodle.Answers["core_message_get_unread_conversation_counts"] = counts;
+            lab.Message(9, 122, from: 4, "<p>Unu</p>");
+            return answer;
+        };
+
+        Check(unreadBefore ? ("counts, list", [.. before, "conversation:9"], 2) : ("counts", [], 0), await lab.CheckMessages(student));
+        for (var i = 0; i < 2; i++)
+        {
+            Check(("counts, list", [.. before, "conversation:9"], unreadBefore ? 2 : 1), await lab.CheckMessages(student));
+        }
+    }
+
+    [PostgresFact]
+    public async Task Old_messages_left_unread_are_never_told_again()
+    {
+        using var lab = new Lab(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3); // conversations 7, 5 and 9 have unread messages from before
+        for (var i = 0; i < 3; i++)
+        {
+            Check(("counts, list", [], 3), await lab.CheckMessages(student));
+        }
+
+        lab.Message(9, 121, from: 4, "<p>Unu</p>");
+        for (var i = 0; i < 3; i++)
+        {
+            Check(("counts, list", ["conversation:9"], 3), await lab.CheckMessages(student));
+        }
     }
 
     /// <summary>Android shows nothing on a channel the phone doesn't have: a push names one only when the phone's last
