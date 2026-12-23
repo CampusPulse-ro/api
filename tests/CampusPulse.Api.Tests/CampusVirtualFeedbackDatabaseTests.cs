@@ -94,6 +94,21 @@ public sealed class CampusVirtualFeedbackActivityUnitTests
     }
 
     [Fact]
+    public void A_text_left_out_goes_as_empty()
+    {
+        var second = LabFeedbackDatabase.Page("full, page 1");
+        var (fields, problems) = FeedbackActivities.Fields(second, [new(18, Value: "2"), new(19, Value: "12,5")], requireAll: true);
+        Assert.Empty(problems);
+        // Moodle answers "still on this page" without them; the checkboxes (17) it fills in itself.
+        Assert.Equal([new("multichoicerated_18", "2"), new("numeric_19", "12.5"), new("textfield_20", ""), new("textarea_21", "")], fields);
+
+        // Going back clears what the student emptied, and a required number left out is still named when moving on.
+        Assert.Contains(new KeyValuePair<string, string>("numeric_19", ""), FeedbackActivities.Fields(second, [], requireAll: false).Fields);
+        Assert.Contains(FeedbackActivities.Fields(second, [new(18, Value: "2")], requireAll: true).Problems,
+            p => p is { Kind: CampusVirtualInputProblemKind.Required, QuestionId: 19 });
+    }
+
+    [Fact]
     public void Answers_moodle_would_refuse_without_a_word_are_named_first()
     {
         var first = LabFeedbackDatabase.Page("full, page 0");

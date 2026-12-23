@@ -181,7 +181,9 @@ public static partial class FeedbackActivities
     /// <summary>
     /// The page's answers as <c>mod_feedback_process_page</c> fields, or what's wrong with them (each with its
     /// <c>questionId</c>: the item's id). <paramref name="requireAll"/>: moving on or submitting needs every required item
-    /// answered, as Moodle's own check does; going back doesn't. The page's answers replace what was saved on it.
+    /// answered, as Moodle's own check does; going back doesn't. The page's answers replace what was saved on it: a text or a
+    /// number left out goes as empty, as the website's form sends it. Without it Moodle keeps the page as unfinished and never
+    /// submits the feedback (choices left out it fills in itself).
     /// </summary>
     public static (IReadOnlyList<KeyValuePair<string, string>> Fields, IReadOnlyList<CampusVirtualInputProblem> Problems) Fields(
         IReadOnlyList<FeedbackItemForm> page, IReadOnlyList<CampusVirtualFeedbackAnswer> answers, bool requireAll)
@@ -274,6 +276,11 @@ public static partial class FeedbackActivities
                 answered.Add(item.Id);
             }
         }
+
+        fields.AddRange(page
+            .Where(f => f.Item.Kind is CampusVirtualFeedbackKind.Number or CampusVirtualFeedbackKind.Text or CampusVirtualFeedbackKind.TextArea
+                && !answered.Contains(f.Item.Id))
+            .Select(f => new KeyValuePair<string, string>($"{f.Type}_{f.Item.Id}", "")));
 
         if (requireAll)
         {
