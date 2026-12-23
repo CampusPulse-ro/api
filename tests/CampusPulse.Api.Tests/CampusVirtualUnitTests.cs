@@ -375,9 +375,6 @@ public sealed class MoodleClientTests
         moodle.Tokens.Clear();
         await Assert.ThrowsAsync<MoodleTokenRefusedException>(() => client.ReadAsync(Session, MoodleFunctions.SiteInfo, null, CancellationToken.None));
 
-        moodle.Override = _ => FakeMoodle.Json(new { exception = "webservice_access_exception", errorcode = "accessexception", message = "Access control exception" });
-        await Assert.ThrowsAsync<MoodleTokenRefusedException>(() => client.ReadAsync(Session, MoodleFunctions.SiteInfo, null, CancellationToken.None));
-
         moodle.Override = _ => FakeMoodle.Json(new { exception = "require_login_exception", errorcode = "requireloginerror", message = "Course or activity not accessible. (Not enrolled)" });
         var error = await Assert.ThrowsAsync<MoodleErrorException>(() =>
             client.ReadAsync(Session, MoodleFunctions.CompletionStatus, new MoodleParams().Add("courseid", 9), CancellationToken.None));
@@ -389,6 +386,45 @@ public sealed class MoodleClientTests
 
         moodle.Override = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>maintenance</html>") };
         await Assert.ThrowsAsync<MoodleUnavailableException>(() => client.ReadAsync(Session, MoodleFunctions.SiteInfo, null, CancellationToken.None));
+    }
+
+    /// <summary>Moodle answers <c>accessexception</c> to an expired token (and deletes it: the next call says
+    /// <c>invalidtoken</c>), but also when the web service is off or lacks the function: only the first is a dead token
+    /// (api#157). For a read, a write, an upload and a download.</summary>
+    [Theory]
+    [InlineData("read")]
+    [InlineData("write")]
+    [InlineData("upload")]
+    [InlineData("download")]
+    public async Task An_access_exception_means_a_dead_token_only_when_Moodle_no_longer_knows_it(string kind)
+    {
+        var (client, moodle, _) = Make();
+        static HttpResponseMessage Refusal(string code) => FakeMoodle.Json(new { exception = "webservice_access_exception", errorcode = code, message = "Access control exception" });
+        Task Call() => kind switch
+        {
+            "read" => client.ReadAsync(Session, MoodleFunctions.CompletionStatus, new MoodleParams().Add("courseid", 9), CancellationToken.None),
+            "write" => client.WriteAsync(Session, MoodleFunctions.SaveSubmission, new MoodleParams().Add("assignmentid", 4), CancellationToken.None),
+            "upload" => client.UploadDraftFileAsync(Session, 77, "a.txt", null, new MemoryStream([1]), 1, CancellationToken.None),
+            _ => client.GetFileAsync(Session, "/webservice/pluginfile.php/5/mod_resource/content/0/a.pdf", null, null, CancellationToken.None),
+        };
+        int Asked() => moodle.CallsOf(MoodleFunctions.SiteInfo).Count();
+
+        // The token works: this function isn't in the service.
+        moodle.Override = call => call.Function == MoodleFunctions.SiteInfo ? null : Refusal("accessexception");
+        Assert.Equal("accessexception", (await Assert.ThrowsAsync<MoodleErrorException>(Call)).ErrorCode);
+        Assert.Equal(1, Asked());
+
+        // The web service is off: nothing answers, the token included.
+        moodle.Override = _ => Refusal("accessexception");
+        await Assert.ThrowsAsync<MoodleUnavailableException>(Call);
+        Assert.Equal(2, Asked()); // once, not again and again
+
+        moodle.Override = call => call.Function == MoodleFunctions.SiteInfo ? new HttpResponseMessage(HttpStatusCode.BadGateway) : Refusal("accessexception");
+        await Assert.ThrowsAsync<MoodleUnavailableException>(Call);
+
+        // It expired: deleted by the first call.
+        moodle.Override = call => Refusal(call.Function == MoodleFunctions.SiteInfo ? "invalidtoken" : "accessexception");
+        await Assert.ThrowsAsync<MoodleTokenRefusedException>(Call);
     }
 
     [Fact]

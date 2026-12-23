@@ -1155,8 +1155,10 @@ student, which the clients put behind a confirmation naming what changes.
 
 **When it can't be used:** **409** `campus-virtual-not-connected` when there is no connection (never made, or the student
 disconnected it or unlinked UPT): offer "Connect". **409** `campus-virtual-reconnect` when Campus Virtual refused the token
-(`invalidtoken`, or `accessexception` on the first call after it expired), on this call or before: the token is dropped and
-the refusal kept until the student connects again; offer "Your access expired, connect again". Either way: run the launch
+(`invalidtoken`), on this call or before: the token is dropped and the refusal kept until the student connects again; offer
+"Your access expired, connect again". Moodle's `accessexception` is its answer to a token that just expired, but also when
+the web service is off or lacks a function, so the API asks who the token is once more before it drops anything: a change of
+the site's settings answers 502 (below) and costs nobody their connection. Either way: run the launch
 flow and `PUT` again. **502** `campus-virtual-unavailable` (no answer, or
 not Moodle's), **502** `campus-virtual-error` (Moodle answered with an error: its code in `moodleError`, its message as the
 detail). **503** `campus-virtual-not-configured` without a key.
