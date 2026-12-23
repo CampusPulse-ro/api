@@ -1,5 +1,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -8,14 +11,32 @@ namespace CampusPulse.Api.CampusVirtual;
 /// student's language; <see cref="SubmittedAt"/>: the instant, when that text can be read).</summary>
 public sealed record CampusVirtualQuestionnaireSubmission(long Id, string Submitted, DateTimeOffset? SubmittedAt);
 
+/// <summary>Whether a response was sent: only <see cref="Sent"/> says that it was.</summary>
+public enum CampusVirtualQuestionnaireStatus
+{
+    /// <summary>Saved and not sent, also when the questionnaire has closed since.</summary>
+    Begun,
+
+    /// <summary>Sent, for sure.</summary>
+    Sent,
+
+    /// <summary>Campus Virtual doesn't say, and CampusPulse didn't see it: never to be told as sent.</summary>
+    Unknown,
+}
+
+/// <summary>The student's most recent response: Moodle's id (null when it didn't say), whether it was sent, and when that was (when it
+/// was last saved, for one begun).</summary>
+public sealed record CampusVirtualQuestionnaireLatest(long? Id, CampusVirtualQuestionnaireStatus Status, DateTimeOffset? At);
+
 /// <summary>
 /// A questionnaire: its name and intro, whether the student may answer now (<see cref="CanAnswer"/>; <see cref="Notice"/>:
-/// Moodle's reason when not, such as "closed on …", "already filled"), whether a response is in progress
-/// (<see cref="InProgress"/>: answering continues it), and the responses they submitted (<see cref="Submissions"/>: listed
-/// only when the questionnaire lets students read their own back). <see cref="CvUrl"/>: the activity on Campus Virtual.
+/// Moodle's reason when not, such as "closed on …", "already filled"), their most recent response (<see cref="Latest"/>; null: none
+/// that is known of), whether it is one begun and not sent (<see cref="InProgress"/>: answering continues it, while
+/// <see cref="CanAnswer"/>), and the responses known to be sent (<see cref="Submissions"/>: listed only when the questionnaire lets
+/// students read their own back). <see cref="InProgress"/> false doesn't say that something was sent: <see cref="Latest"/> does. <see cref="CvUrl"/>: the activity on Campus Virtual.
 /// </summary>
 public sealed record CampusVirtualQuestionnaire(long Cmid, long CourseId, string Name, string IntroHtml, bool CanAnswer, string? Notice,
-    bool InProgress, IReadOnlyList<CampusVirtualQuestionnaireSubmission> Submissions, string CvUrl);
+    bool InProgress, IReadOnlyList<CampusVirtualQuestionnaireSubmission> Submissions, string CvUrl, CampusVirtualQuestionnaireLatest? Latest = null);
 
 /// <summary>A page to answer: its number, whether there are pages before and after (on the last one the response is
 /// submitted), Moodle's notice on it, and its questions with the answers saved so far.</summary>
@@ -47,8 +68,8 @@ public sealed record QuestionnaireRef(long Cmid, long CourseId, string Name);
 /// A page whose template the parser doesn't know is 409 <c>campus-virtual-questionnaire-unsupported</c>: the student answers
 /// on Campus Virtual.
 /// </summary>
-public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, CampusVirtualFiles files, SubmissionLocks locks,
-    IOptions<CampusVirtualOptions> options, ILogger<CampusVirtualQuestionnaires> logger)
+public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, CampusPulseDbContext db, CampusVirtualFiles files, SubmissionLocks locks,
+    TimeProvider time, IOptions<CampusVirtualOptions> options, ILogger<CampusVirtualQuestionnaires> logger)
 {
     private static readonly HashSet<string> NotFoundCodes = new(StringComparer.Ordinal)
     {
@@ -81,15 +102,110 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
 
     public async Task<CampusVirtualQuestionnaire> QuestionnaireAsync(OpenConnection open, QuestionnaireRef q, CancellationToken cancellationToken)
     {
+        var readAt = time.GetUtcNow();
         var index = await IndexAsync(open, q, cancellationToken);
-        // Moodle lists the response in progress among the submitted ones: its id is the one a page resumes with.
-        var inProgress = index.Resume ? (await ReadPageAsync(open, q, 1, cancellationToken)).ResponseId : 0;
-        var userId = open.Session.UserId;
-        return new CampusVirtualQuestionnaire(q.Cmid, q.CourseId, q.Name, files.CleanHtml(userId, q.CourseId, index.IntroHtml),
-            index.Notice is null && (index.Respond || index.Resume), index.Notice, index.Resume,
-            [.. index.Submissions.Where(s => s.Id != inProgress).Select(s => new CampusVirtualQuestionnaireSubmission(s.Id, s.SubmittedText, SubmittedAt(s.SubmittedText)))],
-            CvUrl(q.Cmid));
+        var canAnswer = index.Notice is null && (index.Respond || index.Resume);
+        var known = await db.CampusVirtualQuestionnaireResponses.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.UserId == open.Session.UserId && r.Cmid == q.Cmid, cancellationToken);
+        var newest = index.Submissions.MaxBy(s => s.Id) is { } last ? new CampusVirtualQuestionnaireSubmission(last.Id, last.SubmittedText, SubmittedAt(last.SubmittedText)) : null;
+        // While it can be answered, its page says which response it would go on with: the start page's own button isn't there for a
+        // questionnaire whose responses students can't read.
+        var begun = canAnswer ? await BegunAsync(open, q, cancellationToken) : null;
+        var latest = begun is { } id ? WhileOpen(id, newest, known) : WhileClosed(index.Notice, newest, known);
+        if (latest is { Status: not CampusVirtualQuestionnaireStatus.Unknown } && (begun is not null || Questionnaires.SaysAnswered(index.Notice)))
+        {
+            var state = latest.Status == CampusVirtualQuestionnaireStatus.Begun ? QuestionnaireResponseState.Begun : QuestionnaireResponseState.Sent;
+            if (known is null || known.State != state || known.ResponseId != (latest.Id ?? 0) || (state == QuestionnaireResponseState.Begun && readAt - known.At > SeenAgain))
+            {
+                // What only we know of keeps its own time: it is the one the student is told.
+                await RememberAsync(open, q, latest.Id ?? 0, state, newest is null && state == QuestionnaireResponseState.Sent && known is not null ? known.At : readAt,
+                    cancellationToken);
+            }
+        }
+
+        return new CampusVirtualQuestionnaire(q.Cmid, q.CourseId, q.Name, files.CleanHtml(open.Session.UserId, q.CourseId, index.IntroHtml), canAnswer, index.Notice,
+            latest?.Status == CampusVirtualQuestionnaireStatus.Begun,
+            [.. index.Submissions.Where(s => s.Id != newest!.Id || latest?.Status == CampusVirtualQuestionnaireStatus.Sent)
+                .Select(s => new CampusVirtualQuestionnaireSubmission(s.Id, s.SubmittedText, SubmittedAt(s.SubmittedText)))],
+            CvUrl(q.Cmid), latest);
     }
+
+    /// <summary>How often a begun response seen again is written down again.</summary>
+    private static readonly TimeSpan SeenAgain = TimeSpan.FromMinutes(1);
+
+    /// <summary>The latest response while the questionnaire can be answered. <paramref name="begun"/>: the one its page goes on with (0: none).
+    /// Moodle goes on with a begun response before it starts another, so only the newest can be one, and the rest are sent.</summary>
+    private static CampusVirtualQuestionnaireLatest? WhileOpen(long begun, CampusVirtualQuestionnaireSubmission? newest, CampusVirtualQuestionnaireResponse? known)
+    {
+        if (begun > 0)
+        {
+            return new CampusVirtualQuestionnaireLatest(begun, CampusVirtualQuestionnaireStatus.Begun,
+                newest?.Id == begun ? newest.SubmittedAt : known?.ResponseId == begun ? known.At : null);
+        }
+
+        if (newest is not null)
+        {
+            return new CampusVirtualQuestionnaireLatest(newest.Id, CampusVirtualQuestionnaireStatus.Sent, newest.SubmittedAt);
+        }
+
+        // Nothing begun, and nothing listed: none, or one that can't be read back, which only we can know of. One that was being sent is no
+        // longer begun, so it was sent; when nothing had been saved before, there is no telling.
+        return known switch
+        {
+            { State: QuestionnaireResponseState.Sent } => new CampusVirtualQuestionnaireLatest(known.ResponseId > 0 ? known.ResponseId : null, CampusVirtualQuestionnaireStatus.Sent, known.At),
+            { State: QuestionnaireResponseState.Sending, ResponseId: > 0 } => new CampusVirtualQuestionnaireLatest(known.ResponseId, CampusVirtualQuestionnaireStatus.Sent, known.At),
+            { } => new CampusVirtualQuestionnaireLatest(known.ResponseId > 0 ? known.ResponseId : null, CampusVirtualQuestionnaireStatus.Unknown, known.At),
+            null => null,
+        };
+    }
+
+    /// <summary>The latest response when the questionnaire can't be answered now (closed, answered already…): Campus Virtual then lists a
+    /// begun one as a sent one, so it is what was last seen, unless it was saved again since (<see cref="CampusVirtualQuestionnaireSubmission.SubmittedAt"/>
+    /// is each save's).</summary>
+    private static CampusVirtualQuestionnaireLatest? WhileClosed(string? notice, CampusVirtualQuestionnaireSubmission? newest, CampusVirtualQuestionnaireResponse? known)
+    {
+        if (newest is null)
+        {
+            CampusVirtualQuestionnaireStatus? status = Questionnaires.SaysAnswered(notice) ? CampusVirtualQuestionnaireStatus.Sent : known?.State switch
+            {
+                QuestionnaireResponseState.Sent => CampusVirtualQuestionnaireStatus.Sent,
+                QuestionnaireResponseState.Begun => CampusVirtualQuestionnaireStatus.Begun,
+                QuestionnaireResponseState.Sending => CampusVirtualQuestionnaireStatus.Unknown,
+                _ => null,
+            };
+            return status is { } s ? new CampusVirtualQuestionnaireLatest(known?.ResponseId is > 0 and var id ? id : null, s, known?.At) : null;
+        }
+
+        var same = known?.ResponseId == newest.Id;
+        var sent = Questionnaires.SaysAnswered(notice) || (known?.State == QuestionnaireResponseState.Sent
+            && (same || (known.ResponseId == 0 && newest.SubmittedAt is { } at && (at - known.At).Duration() <= JustSent)));
+        var begun = known?.State == QuestionnaireResponseState.Begun && same && newest.SubmittedAt <= known.At;
+        return new CampusVirtualQuestionnaireLatest(newest.Id, sent ? CampusVirtualQuestionnaireStatus.Sent
+            : begun ? CampusVirtualQuestionnaireStatus.Begun : CampusVirtualQuestionnaireStatus.Unknown, newest.SubmittedAt);
+    }
+
+    /// <summary>How far the time Campus Virtual lists (to the minute) may be from when we sent one it gave no id for.</summary>
+    private static readonly TimeSpan JustSent = TimeSpan.FromMinutes(2);
+
+    /// <summary>The response the questionnaire's first page goes on with (0: none), or null when it can't be answered any more.</summary>
+    private async Task<long?> BegunAsync(OpenConnection open, QuestionnaireRef q, CancellationToken cancellationToken)
+    {
+        var (html, _) = Questionnaires.Content(await moodle.ReadAsync(open.Session, MoodleFunctions.MobileContent,
+            MobileContent.QuestionnairePage(q.Cmid, q.CourseId, 1), cancellationToken));
+        return Questionnaires.IsIndex(html) ? null : Questionnaires.ResponseId(html);
+    }
+
+    /// <summary>Writes down what was seen or done of the student's latest response. What was seen before the last thing written down
+    /// changes nothing: a read that was overtaken by a submission doesn't undo it.</summary>
+    private Task<int> RememberAsync(OpenConnection open, QuestionnaireRef q, long responseId, QuestionnaireResponseState state, DateTimeOffset at,
+        CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO campus_virtual_questionnaire_responses (user_id, cmid, response_id, state, at)
+            SELECT {open.Session.UserId}, {q.Cmid}, {responseId}, {state.ToString()}, {at}
+            WHERE EXISTS (SELECT 1 FROM campus_virtual_connections WHERE user_id = {open.Session.UserId})
+            ON CONFLICT (user_id, cmid) DO UPDATE SET response_id = EXCLUDED.response_id, state = EXCLUDED.state, at = EXCLUDED.at
+            WHERE campus_virtual_questionnaire_responses.at <= EXCLUDED.at
+            """, cancellationToken);
 
     /// <summary>Page <paramref name="page"/> with the answers saved so far. 409 when the questionnaire can't be answered now,
     /// 404 for a page it doesn't have.</summary>
@@ -129,6 +245,11 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
             throw new MoodleWriteRefusedException([refusal]);
         }
 
+        if (after.ResponseId > 0)
+        {
+            await RememberAsync(open, q, after.ResponseId, QuestionnaireResponseState.Begun, time.GetUtcNow(), CancellationToken.None);
+        }
+
         await files.SaveAsync(cancellationToken);
         return Page(open, q, after);
     }
@@ -152,14 +273,18 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
             throw new CampusVirtualProblemException(CampusVirtualProblems.InvalidInput(problems));
         }
 
+        // From here it runs to its end, also when the client goes away (each call has its own time limit): the page may be empty on Campus
+        // Virtual until it is sent, and what became of it is written down.
+        cancellationToken = CancellationToken.None;
+        var previous = await db.CampusVirtualQuestionnaireResponses.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.UserId == open.Session.UserId && r.Cmid == q.Cmid, cancellationToken);
         var cleared = before.ResponseId > 0;
         if (cleared)
         {
-            // From here to the submission the page is empty on Campus Virtual: it runs to its end, also when the client goes away
-            // (each call has its own time limit).
-            cancellationToken = CancellationToken.None;
             await ClearAsync(open, q, before, cancellationToken);
         }
+
+        await RememberAsync(open, q, before.ResponseId, QuestionnaireResponseState.Sending, time.GetUtcNow(), cancellationToken);
 
         var answer = await moodle.WriteAsync(open.Session, MoodleFunctions.MobileContent,
             MobileContent.QuestionnaireSubmit(q.Cmid, q.CourseId, ids.QuestionnaireId, ids.SurveyId, before.ResponseId, before.Page, fields),
@@ -174,9 +299,19 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
                 await PutBackAsync(open, q, before, fields, cancellationToken);
             }
 
+            await NotSentAsync(open, q, before.ResponseId, previous, cancellationToken);
             throw new MoodleWriteRefusedException(refused.Notice is { } notice ? [notice] : []);
         }
 
+        // Moodle decides whether it may be answered before it saves, and a submission it took is answered without a notice, also when it
+        // was the only one allowed. With one ("closed on …"), it closed since the page was read, and nothing was sent.
+        if (Parsed(() => Questionnaires.ParseIndex(html)).Notice is { } closed)
+        {
+            await NotSentAsync(open, q, before.ResponseId, previous, cancellationToken);
+            throw new CampusVirtualProblemException(CampusVirtualProblems.NotAllowedBecause($"Nothing was sent. {closed}"));
+        }
+
+        await RememberAsync(open, q, before.ResponseId, QuestionnaireResponseState.Sent, time.GetUtcNow(), cancellationToken);
         var questionnaire = await QuestionnaireAsync(open, q, cancellationToken);
         var differs = await DifferencesAsync(open, q, before, fields, questionnaire, cancellationToken);
         if (differs.Count > 0)
@@ -186,6 +321,22 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
         }
 
         return questionnaire;
+    }
+
+    /// <summary>Nothing was sent, for sure: the response is a begun one again, or, when there was none, what was known before stands.</summary>
+    private async Task NotSentAsync(OpenConnection open, QuestionnaireRef q, long responseId, CampusVirtualQuestionnaireResponse? previous, CancellationToken cancellationToken)
+    {
+        if (responseId > 0)
+        {
+            await RememberAsync(open, q, responseId, QuestionnaireResponseState.Begun, time.GetUtcNow(), cancellationToken);
+            return;
+        }
+
+        var row = db.CampusVirtualQuestionnaireResponses.Where(r => r.UserId == open.Session.UserId && r.Cmid == q.Cmid);
+        _ = previous is null
+            ? await row.ExecuteDeleteAsync(cancellationToken)
+            : await row.ExecuteUpdateAsync(u => u.SetProperty(r => r.ResponseId, previous.ResponseId).SetProperty(r => r.State, previous.State)
+                .SetProperty(r => r.At, previous.At), cancellationToken);
     }
 
     /// <summary>The student's turn for a write to this questionnaire. The locks are the assignments' too, by their own ids: a
@@ -205,6 +356,7 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
         await moodle.WriteAsync(open.Session, MoodleFunctions.MobileContent,
             MobileContent.QuestionnaireSave(q.Cmid, q.CourseId, before.ResponseId, before.Page, next: false, []), cancellationToken);
         open.Session.Writing.Begin(); // this wasn't the write the student asked for: a failure from here on isn't "sent"
+        await RememberAsync(open, q, before.ResponseId, QuestionnaireResponseState.Begun, time.GetUtcNow(), cancellationToken);
         var page = await ReadPageAsync(open, q, before.Page, cancellationToken);
         if (page.ResponseId != before.ResponseId || page.Questions.Any(f => f.Question.Answer is not null && f.Question.Kind != CampusVirtualQuestionnaireKind.Slider))
         {
@@ -252,12 +404,16 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
     [LoggerMessage(EventId = 887, Level = LogLevel.Warning, Message = "Questionnaire {Cmid} kept the last page's earlier answers, so it wasn't submitted")]
     private static partial void LogNotCleared(ILogger logger, long cmid);
 
-    /// <summary>One of the student's submitted responses, by an id their own start page lists (never one in progress).</summary>
+    /// <summary>One of the student's responses read back, by an id their own start page lists (never one they can still go on with).</summary>
     public async Task<CampusVirtualQuestionnaireReview> ReviewAsync(OpenConnection open, QuestionnaireRef q, long submissionId,
         CancellationToken cancellationToken)
     {
         var questionnaire = await QuestionnaireAsync(open, q, cancellationToken);
-        var submission = questionnaire.Submissions.FirstOrDefault(s => s.Id == submissionId) ?? throw new CampusVirtualNotFoundException();
+        // One nobody knows was sent can be read too, and one begun in a questionnaire that has closed since: it is all that is left of it.
+        var submission = questionnaire.Submissions.FirstOrDefault(s => s.Id == submissionId)
+            ?? (questionnaire.Latest is { } latest && latest.Id == submissionId && !questionnaire.CanAnswer
+                ? new CampusVirtualQuestionnaireSubmission(submissionId, "", latest.At)
+                : throw new CampusVirtualNotFoundException());
         var answer = await moodle.ReadAsync(open.Session, MoodleFunctions.MobileContent, MobileContent.QuestionnaireReview(q.Cmid, q.CourseId,
             submissionId), cancellationToken);
         var (html, data) = Questionnaires.Content(answer);

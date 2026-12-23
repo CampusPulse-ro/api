@@ -563,6 +563,8 @@ public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, Tim
                 var cutoff = now - Notification.Keep;
                 await db.Notifications.Where(n => n.CreatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
                 await scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>().ForgetNotifiedAsync(cancellationToken);
+                var old = now - CampusVirtualQuestionnaireResponse.Keep;
+                await db.CampusVirtualQuestionnaireResponses.Where(r => r.At < old).ExecuteDeleteAsync(cancellationToken);
                 _cleanedAt = now;
             }
         }

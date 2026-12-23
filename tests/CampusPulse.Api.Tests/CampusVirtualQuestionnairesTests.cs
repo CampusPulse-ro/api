@@ -1,7 +1,13 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using CampusPulse.Api.CampusVirtual;
+using CampusPulse.Api.Timetable;
+using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -69,6 +75,18 @@ public sealed class QuestionnaireLab
     /// <summary>A plugin whose move back wouldn't replace the page's answers.</summary>
     public bool KeepsAnswers { get; set; }
 
+    /// <summary>Closed, or closing just before a submission arrives (<see cref="ClosesOnSubmit"/>): its start page has the notice, no button, and
+    /// lists every response, begun or sent, as the lab's does.</summary>
+    public bool Closed { get; set; }
+
+    public bool ClosesOnSubmit { get; set; }
+
+    /// <summary>Students can't read their own responses: nothing listed, and no "resume" button either.</summary>
+    public bool Unreadable { get; set; }
+
+    /// <summary>When the response was last saved, as the start page lists it; null: as recorded.</summary>
+    public DateTimeOffset? SavedAt { get; set; }
+
     /// <summary>Changes what the submitted response reads back.</summary>
     public Action<Dictionary<string, string>>? Review { get; set; }
 
@@ -117,6 +135,11 @@ public sealed class QuestionnaireLab
             _ => FullLabel(action, page, args),
         };
         var answer = LabQuestionnaires.Recorded(label);
+        if (cmid == LabQuestionnaires.Full && Questionnaires.IsIndex((string)answer["templates"]![0]!["html"]!))
+        {
+            answer["templates"]![0]!["html"] = StartPage((string)answer["templates"]![0]!["html"]!);
+        }
+
         if (cmid == LabQuestionnaires.Full && (action == "review" || (action == "resume" && page == "3")))
         {
             // The answers as the plugin gives them: of two rows for a question, the first.
@@ -145,6 +168,31 @@ public sealed class QuestionnaireLab
         }
 
         return answer;
+    }
+
+    private string StartPage(string html)
+    {
+        var listed = Regex.Match(html, @"<ion-card>(?:(?!</ion-card>).)*action: 'review'.*?</ion-card>", RegexOptions.Singleline).Value;
+        if (SavedAt is { } saved)
+        {
+            var text = RomanianTime.Local(saved).ToString("dddd, d MMMM yyyy, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("en-GB"));
+            html = Regex.Replace(html, @"\w+, \d{1,2} \w+ \d{4}, \d{2}:\d{2}", text);
+            listed = Regex.Replace(listed, @"\w+, \d{1,2} \w+ \d{4}, \d{2}:\d{2}", text);
+        }
+
+        if (Unreadable)
+        {
+            html = Regex.Replace(html, @"<ion-card>(?:(?!</ion-card>).)*action: 'review'.*?</ion-card>", "", RegexOptions.Singleline).Replace("action: 'resume'", "action: 'respond'");
+            listed = "";
+        }
+
+        if (!Closed)
+        {
+            return html;
+        }
+
+        var closed = (string)LabQuestionnaires.Recorded("closed: index")["templates"]![0]!["html"]!;
+        return closed.Insert(closed.LastIndexOf("</div>", StringComparison.Ordinal), listed);
     }
 
     private static readonly HashSet<string> LastPageFields = [.. LabQuestionnaires.Page("full: page 3, blank").Questions.SelectMany(q => q.Fields)];
@@ -180,6 +228,12 @@ public sealed class QuestionnaireLab
 
     private string FullLabel(string? action, string? page, IReadOnlyDictionary<string, string> args)
     {
+        Closed |= ClosesOnSubmit && action == "submit";
+        if (Closed && action is not (null or "review"))
+        {
+            action = null; // the start page with its notice, whatever was asked: nothing is saved
+        }
+
         switch (action)
         {
             case null:
@@ -753,6 +807,139 @@ public sealed class CampusVirtualQuestionnairesTests(PostgresAppFactory factory)
         }
 
         Assert.Equal(typed, Questionnaires.ParsePage(html, stored).Questions.Single(q => q.Question.Id == slot.Question.Id).Question.Answer!.Other);
+    }
+
+    private static async Task<CampusVirtualQuestionnaire> Read(CampusVirtualApp app, CampusVirtualApp.Student student, long cmid = LabQuestionnaires.Full) =>
+        await app.Read<CampusVirtualQuestionnaire>(await app.Get(student, $"{Base}/{cmid}"));
+
+    /// <summary>A response begun and never sent, in a questionnaire that then closes: Campus Virtual lists it as a sent one. It is told as begun as long
+    /// as nothing saved it since, as unknown otherwise, and never as sent (#201).</summary>
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_begun_and_never_sent_isnt_told_as_sent_once_it_closes(bool unreadable)
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+        lab.Unreadable = unreadable;
+        Assert.Null((await Read(app, student)).Latest);
+        var page1 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/1"));
+        await app.Read<CampusVirtualQuestionnairePage>(await Post(app, student, $"{Base}/{LabQuestionnaires.Full}/pages/1", new { answers = Page1(page1), move = "next" }));
+        lab.SavedAt = app.Accounts.Clock.GetUtcNow();
+
+        var open = await Read(app, student);
+        Assert.Equal((true, true, LabQuestionnaires.ResponseId, CampusVirtualQuestionnaireStatus.Begun, 0),
+            (open.CanAnswer, open.InProgress, open.Latest!.Id!.Value, open.Latest.Status, open.Submissions.Count));
+
+        app.Accounts.Clock.Advance(TimeSpan.FromHours(5));
+        lab.Closed = true;
+        var closed = await Read(app, student);
+        Assert.StartsWith("Chestionarul a fost închis pe", closed.Notice, StringComparison.Ordinal);
+        Assert.Equal((false, true, LabQuestionnaires.ResponseId, CampusVirtualQuestionnaireStatus.Begun, 0),
+            (closed.CanAnswer, closed.InProgress, closed.Latest!.Id!.Value, closed.Latest.Status, closed.Submissions.Count));
+        if (unreadable)
+        {
+            return;
+        }
+
+        // Its answers can still be read: they are nowhere else. Saved again later (on the website, before it closed): sent then, or not.
+        await app.Read<CampusVirtualQuestionnaireReview>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/submissions/{LabQuestionnaires.ResponseId}"));
+        lab.SavedAt = app.Accounts.Clock.GetUtcNow().AddMinutes(-30);
+        closed = await Read(app, student);
+        Assert.Equal((false, CampusVirtualQuestionnaireStatus.Unknown, 0), (closed.InProgress, closed.Latest!.Status, closed.Submissions.Count));
+    }
+
+    [PostgresFact]
+    public async Task What_was_sent_is_known_after_it_closes_and_what_nobody_saw_is_unknown()
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+
+        // Answered on the website, closed, never opened here before: nobody can say. Already answered, by Moodle's own notice: sent.
+        (lab.Full, lab.Closed) = (QuestionnaireLab.State.Submitted, true);
+        var never = await Read(app, student);
+        Assert.Equal((false, CampusVirtualQuestionnaireStatus.Unknown, 0), (never.InProgress, never.Latest!.Status, never.Submissions.Count));
+        lab.OnceAnswered = true;
+        Assert.Equal(CampusVirtualQuestionnaireStatus.Sent, (await Read(app, student, LabQuestionnaires.Once)).Latest!.Status);
+
+        // Seen open once, after it was sent: known from then on.
+        lab.Closed = false;
+        Assert.Equal((CampusVirtualQuestionnaireStatus.Sent, 1), ((await Read(app, student)).Latest!.Status, (await Read(app, student)).Submissions.Count));
+        lab.Closed = true;
+        var known = await Read(app, student);
+        Assert.Equal((false, false, CampusVirtualQuestionnaireStatus.Sent, 1), (known.CanAnswer, known.InProgress, known.Latest!.Status, known.Submissions.Count));
+    }
+
+    /// <summary>A submission that goes wrong: refused because it has just closed, or lost on the way.</summary>
+    [PostgresFact]
+    public async Task A_submission_that_didnt_arrive_is_never_told_as_sent()
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+        lab.Full = QuestionnaireLab.State.InProgress;
+        var page3 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/3"));
+        object[] last = [new { questionId = page3.Questions[1].Id, value = "6.5" }];
+        var submit = () => Post(app, student, $"{Base}/{LabQuestionnaires.Full}/submit", new { page = 3, answers = last, confirm = true });
+        lab.SavedAt = app.Accounts.Clock.GetUtcNow();
+
+        // Lost on the way: open, it is begun still; closed before anyone looked, nobody knows.
+        app.Moodle.Override = call => call.Fields.Values.Contains("submit") && call.Fields.Values.Contains("questionnaireid") ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
+        var (status, type, body) = await Problem(await submit());
+        Assert.Equal((HttpStatusCode.BadGateway, "campus-virtual-unavailable", true), (status, type, body.GetProperty("mayBeWritten").GetBoolean()));
+        lab.Closed = true;
+        Assert.Equal((false, CampusVirtualQuestionnaireStatus.Unknown, 0), await Say());
+        lab.Closed = false;
+        Assert.Equal((true, CampusVirtualQuestionnaireStatus.Begun, 0), await Say());
+        app.Moodle.Override = null;
+
+        // It closes between the fresh read and the submission: Campus Virtual answers its start page, as after a sent one, with the notice.
+        lab.ClosesOnSubmit = true;
+        (status, type, body) = await Problem(await submit());
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-not-allowed"), (status, type));
+        Assert.StartsWith("Nothing was sent. Chestionarul a fost închis pe", body.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal((true, CampusVirtualQuestionnaireStatus.Begun, 0), await Say());
+
+        async Task<(bool, CampusVirtualQuestionnaireStatus, int)> Say()
+        {
+            var questionnaire = await Read(app, student);
+            return (questionnaire.InProgress, questionnaire.Latest!.Status, questionnaire.Submissions.Count);
+        }
+    }
+
+    /// <summary>One whose responses students can't read back: only our own submission says that it was sent. A read that began before it doesn't
+    /// undo that.</summary>
+    [PostgresFact]
+    public async Task A_submission_from_here_is_known_as_sent_where_campus_virtual_lists_nothing()
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+        (lab.Full, lab.Unreadable) = (QuestionnaireLab.State.InProgress, true);
+        Assert.True((await Read(app, student)).InProgress); // though its start page has no "resume"
+        var page3 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/3"));
+        var sentAt = app.Accounts.Clock.GetUtcNow();
+        var sent = await app.Read<CampusVirtualQuestionnaire>(await Post(app, student, $"{Base}/{LabQuestionnaires.Full}/submit",
+            new { page = 3, answers = new[] { new { questionId = page3.Questions[1].Id, value = "6.5" } }, confirm = true }));
+        Assert.Equal((false, LabQuestionnaires.ResponseId, CampusVirtualQuestionnaireStatus.Sent), (sent.InProgress, sent.Latest!.Id!.Value, sent.Latest.Status));
+
+        app.Accounts.Clock.Advance(TimeSpan.FromDays(3));
+        foreach (var closed in new[] { false, true })
+        {
+            lab.Closed = closed;
+            var later = await Read(app, student);
+            Assert.Equal((CampusVirtualQuestionnaireStatus.Sent, 0), (later.Latest!.Status, later.Submissions.Count));
+            Assert.Equal(sentAt, later.Latest.At!.Value, TimeSpan.FromSeconds(1));
+        }
+
+        (lab.Closed, lab.Full) = (false, QuestionnaireLab.State.InProgress);
+        app.Accounts.Clock.Advance(-TimeSpan.FromDays(4));
+        await Read(app, student);
+        await using var scope = app.Accounts.App.Services.CreateAsyncScope();
+        var row = await scope.ServiceProvider.GetRequiredService<CampusPulseDbContext>().CampusVirtualQuestionnaireResponses.SingleAsync(r => r.UserId == student.Id);
+        Assert.Equal(QuestionnaireResponseState.Sent, row.State);
     }
 
     /// <summary>What Campus Virtual shows after a submission is compared with what was sent, and said when it differs; answers that can't be

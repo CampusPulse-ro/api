@@ -21462,6 +21462,16 @@
           },
           "cvUrl": {
             "type": "string"
+          },
+          "latest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualQuestionnaireLatest"
+              }
+            ]
           }
         }
       },
@@ -21540,6 +21550,33 @@
           "date",
           "slider"
         ]
+      },
+      "CampusVirtualQuestionnaireLatest": {
+        "required": [
+          "id",
+          "status",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CampusVirtualQuestionnaireStatus"
+          },
+          "at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
       },
       "CampusVirtualQuestionnaireMove": {
         "enum": [
@@ -21814,6 +21851,13 @@
             ]
           }
         }
+      },
+      "CampusVirtualQuestionnaireStatus": {
+        "enum": [
+          "begun",
+          "sent",
+          "unknown"
+        ]
       },
       "CampusVirtualQuestionnaireSubmission": {
         "required": [
