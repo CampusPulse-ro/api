@@ -99,12 +99,9 @@ public sealed partial class ClassReminderSender(IServiceScopeFactory scopes, Tim
 
     /// <summary>"MSA in 15 min" (the short name, else the name; the minutes left, which is the lead unless the
     /// reminder is late) and "Lab · 303CP" (the kinds and the room, whichever there are).</summary>
-    public static (string Title, string Body) Text(OccurrenceResponse occurrence, int minutesLeft)
-    {
-        var kinds = string.Join(" + ", occurrence.Kinds);
-        var body = string.Join(" · ", new[] { kinds, occurrence.Room }.Where(part => !string.IsNullOrEmpty(part)));
-        return ($"{occurrence.ShortName ?? occurrence.Subject} in {minutesLeft} min", body.Length > 0 ? body : occurrence.Subject);
-    }
+    public static (Words Title, Words Body) Text(OccurrenceResponse occurrence, int minutesLeft) =>
+        (NotificationTexts.ClassStarts(occurrence.ShortName ?? occurrence.Subject, minutesLeft),
+            NotificationTexts.ClassDetails(occurrence.Kinds, occurrence.Room, occurrence.Subject));
 
     /// <summary>What the app gets with the notification, to open that class: its date and start as
     /// <c>GET /me/timetable</c> writes them (<c>2030-11-25</c>, <c>08:00:00</c>) and the subject.</summary>
@@ -174,6 +171,8 @@ public sealed partial class ClassReminderSender(IServiceScopeFactory scopes, Tim
         // the push service has its own timeout.
         var claimed = await ClaimAsync(db, due, now, CancellationToken.None);
         var toSend = due.Where(d => claimed.Contains(d.Key)).ToList();
+        var languages = await db.Users.AsNoTracking().Where(u => users.Contains(u.Id) && u.Language != null)
+            .ToDictionaryAsync(u => u.Id, u => u.Language, CancellationToken.None);
         var messages = new List<(PushDevice Device, PushMessage Message)>();
         var owners = new List<int>();
         for (var i = 0; i < toSend.Count; i++)
@@ -186,7 +185,8 @@ public sealed partial class ClassReminderSender(IServiceScopeFactory scopes, Tim
             {
                 // High priority: it's due in minutes, and Android may hold a normal one back. Worth delivering only
                 // until the class starts.
-                messages.Add((device, new PushMessage(device.Token, title, body)
+                var language = device.Language ?? languages.GetValueOrDefault(reminder.UserId);
+                messages.Add((device, new PushMessage(device.Token, title.In(language), body.In(language))
                 {
                     Data = data,
                     HighPriority = true,

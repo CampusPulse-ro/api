@@ -1,4 +1,5 @@
 using System.Globalization;
+using CampusPulse.Api.Push;
 using CampusPulse.Api.Timetable;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Infrastructure;
@@ -45,8 +46,6 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
 
     /// <summary>How long a watch that notified stays listed.</summary>
     public static readonly TimeSpan KeepNotified = TimeSpan.FromDays(1);
-
-    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-GB");
 
     /// <summary>How far ahead the poller looks for the student's quizzes to follow on its own (api#101).</summary>
     public static readonly TimeSpan FollowAhead = TimeSpan.FromDays(7);
@@ -297,9 +296,7 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
             // Everything read first; the watch changes only with the notice in hand.
             var places = quiz ? null : await PlacesAsync(open, activity.Choice!, cancellationToken);
             var opened = activity.Opens ?? watch.OpensAt;
-            var body = quiz
-                ? $"{activity.Name} is open" + (activity.Closes is { } c ? $", closes {When(c, now)}" : "")
-                : $"{activity.Name}: open now" + (places is { } n ? string.Create(CultureInfo.InvariantCulture, $". {n} {(n == 1 ? "place" : "places")}") : "");
+            var body = quiz ? NotificationTexts.QuizIsOpen(activity.Name, activity.Closes, now) : NotificationTexts.SignupIsOpen(activity.Name, places);
             watch.Read(activity.Name, opened, activity.Closes, now);
             watch.Notified(now);
             return Notice(watch, "open", opened, body, activity.Closes ?? now.AddDays(1));
@@ -315,7 +312,7 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
             }
 
             var minutes = Math.Max(1, (int)Math.Ceiling((opens - now).TotalMinutes));
-            return Notice(watch, "soon", opens, string.Create(CultureInfo.InvariantCulture, $"{activity.Name} opens in {minutes} min, at {When(opens, now)}"), opens);
+            return Notice(watch, "soon", opens, NotificationTexts.QuizOpensIn(activity.Name, minutes, opens, now), opens);
         }
 
         return null;
@@ -324,7 +321,7 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
     /// <summary>A notice for the inbox and the push: the course, the line; it opens the activity's panel. A quiz's takes the
     /// place of Campus Virtual's own notice about the opening. What it says is true
     /// until <paramref name="until"/>.</summary>
-    private static NewNotification Notice(CampusVirtualWatch watch, string what, DateTimeOffset opens, string body, DateTimeOffset until)
+    private static NewNotification Notice(CampusVirtualWatch watch, string what, DateTimeOffset opens, Words body, DateTimeOffset until)
     {
         var quiz = watch.Kind == CampusVirtualWatchKind.QuizOpens;
         var title = watch.CourseName.Length > 0 ? watch.CourseName : watch.Name;
@@ -337,13 +334,6 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
     /// <summary>The source key of our notice that a quiz opens "soon" or is "open".</summary>
     public static string NoticeKey(long cmid, string what, DateTimeOffset opens) =>
         string.Create(CultureInfo.InvariantCulture, $"watch:quiz:{cmid}:{what}:{opens.ToUnixTimeSeconds()}");
-
-    /// <summary>Romanian time, as a student reads it: the time today, else the day and time.</summary>
-    private static string When(DateTimeOffset instant, DateTimeOffset now)
-    {
-        var local = RomanianTime.Local(instant);
-        return RomanianTime.DateOf(instant) == RomanianTime.DateOf(now) ? local.ToString("HH:mm", English) : local.ToString("ddd d MMM, HH:mm", English);
-    }
 
     /// <summary>The free places of an open sign-up, when every option says its limit and how many took it; null when they
     /// can't be read (the notice goes without them: being told it opened matters more).</summary>

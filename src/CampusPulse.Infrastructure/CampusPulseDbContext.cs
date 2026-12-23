@@ -93,6 +93,7 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
         modelBuilder.Entity<User>(user =>
         {
             user.ToTable("users");
+            user.Property(u => u.Language).HasConversion<string>().HasMaxLength(8);
             user.HasKey(u => u.Id);
             user.Property(u => u.Id).ValueGeneratedNever();
             // The previous release's key (see User): nullable now, unique while set. Identities are the key now.
@@ -120,6 +121,7 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
         modelBuilder.Entity<PushDevice>(device =>
         {
             device.ToTable("push_devices");
+            device.Property(d => d.Language).HasConversion<string>().HasMaxLength(8);
             device.HasKey(d => d.Id);
             device.Property(d => d.Id).ValueGeneratedNever();
             device.HasOne<User>().WithMany().HasForeignKey(d => d.UserId).OnDelete(DeleteBehavior.Cascade);

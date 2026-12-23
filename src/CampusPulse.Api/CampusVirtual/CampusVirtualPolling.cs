@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using CampusPulse.Api.Push;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -503,9 +504,9 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
             foreach (var item in items.Where(i => i.Value.Grade is { } g && (!previous.TryGetValue(i.Id, out var was) || was.Grade != g)))
             {
                 // A scale's numbers are only its items' positions: "Admis", not "2 / 2".
-                var value = item.Value.Text ?? FormattableString.Invariant($"{item.Value.Grade:0.##} / {item.Value.Max:0.##}");
+                var line = NotificationTexts.Grade(item.Name, item.Value.Grade, item.Value.Max, item.Value.Text);
                 found.Add(new NewNotification(NotificationKind.Grade, FormattableString.Invariant($"grade:{courseId}:{item.Id}:{item.Value.Grade:0.####}"), courseId, name,
-                    $"{item.Name}: {value}", $"grades:{courseId}", name, $"{item.Name}: {value}"));
+                    line, $"grades:{courseId}", name, line));
             }
 
             await notifier.AddAsync(userId, found, CancellationToken.None);

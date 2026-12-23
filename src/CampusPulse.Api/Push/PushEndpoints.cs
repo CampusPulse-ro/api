@@ -2,6 +2,7 @@ using System.Security.Claims;
 using CampusPulse.Api.Accounts;
 using CampusPulse.Api.Users;
 using CampusPulse.Domain.Push;
+using CampusPulse.Domain.Users;
 using CampusPulse.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -12,8 +13,9 @@ namespace CampusPulse.Api.Push;
 
 /// <summary>Body of <c>POST /me/devices</c>: the app's Expo push token, its platform, and the ids of the Android notification
 /// channels it created (<see cref="PushChannels"/>; ids this API doesn't know are ignored). A push names a channel only when the
-/// device listed it: absent or null, as an older app sends it, no push names one.</summary>
-public sealed record RegisterDeviceRequest(string Token, PushPlatform Platform, IReadOnlyList<string>? Channels = null);
+/// device listed it: absent or null, as an older app sends it, no push names one. <see cref="Language"/>: the app's language (<c>en</c>, <c>ro</c>);
+/// pushes to this phone come in it, and it becomes the student's (<c>PUT /me/language</c>). Register again when it changes.</summary>
+public sealed record RegisterDeviceRequest(string Token, PushPlatform Platform, IReadOnlyList<string>? Channels = null, AppLanguage? Language = null);
 
 /// <summary>Body of <c>DELETE /me/devices</c>. The token goes in the body, not the path: paths are
 /// logged (here and by the reverse proxy), and a push token must never be.</summary>
@@ -33,7 +35,6 @@ public sealed record TestNotificationResponse(int Sent);
 public static class PushEndpoints
 {
     public const string TestTitle = "CampusPulse";
-    public const string TestBody = "CampusPulse test notification";
 
     public static IEndpointRouteBuilder MapPush(this IEndpointRouteBuilder app)
     {
@@ -127,12 +128,17 @@ public static class PushEndpoints
         var created = device is null;
         if (device is null)
         {
-            device = new PushDevice(user.Id, request.Token, request.Platform, now, request.Channels, sessionId);
+            device = new PushDevice(user.Id, request.Token, request.Platform, now, request.Channels, sessionId, request.Language);
             db.PushDevices.Add(device);
         }
         else
         {
-            device.Register(user.Id, request.Platform, now, request.Channels, sessionId);
+            device.Register(user.Id, request.Platform, now, request.Channels, sessionId, request.Language);
+        }
+
+        if (request.Language is { } language)
+        {
+            user.Speaks(language);
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -168,7 +174,7 @@ public static class PushEndpoints
     }
 
     /// <summary>
-    /// Sends "CampusPulse test notification" to the signed-in student's devices and answers how many
+    /// Sends a test notification, in each app's language, to the signed-in student's devices and answers how many
     /// the push service accepted it for. Once per minute per student (429 with Retry-After
     /// otherwise; see <see cref="TestNotificationLimit"/>), counting only sends that reached the push
     /// service: with no devices, or a 502, the next tap may send right away. 404 without an account,
@@ -195,7 +201,7 @@ public static class PushEndpoints
         PushDeliveryResult result;
         try
         {
-            result = await delivery.SendAsync(devices, TestTitle, TestBody, cancellationToken);
+            result = await delivery.SendAsync(devices, user.Language, TestTitle, NotificationTexts.Test, cancellationToken);
         }
         catch
         {

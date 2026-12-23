@@ -18,9 +18,10 @@ public sealed record IdentityResponse(string Provider, string? Email, DateTimeOf
 /// <see cref="Email"/> is its verified email (null for an account made with UPT whose address another account has);
 /// <see cref="UptLinked"/>: a UPT Microsoft account is linked. <see cref="EmailIsUpt"/>: the email is a UPT address
 /// (<c>upt.ro</c> or a subdomain), whose codes Outlook tends to file as Junk: the app offers to change it to a personal
-/// one (<c>/me/email/change/*</c>, #75).</summary>
+/// one (<c>/me/email/change/*</c>, #75). <see cref="Language"/>: the last one an app said it is in, which the notifications are written in
+/// (null: none said, English); an app in another language says so (<c>PUT /me/language</c>).</summary>
 public sealed record MeResponse(Guid Id, string? Email, string DisplayName, IReadOnlyList<IdentityResponse> Identities, bool UptLinked,
-    bool EmailIsUpt)
+    bool EmailIsUpt, AppLanguage? Language = null)
 {
     internal static async Task<MeResponse> OfAsync(CampusPulseDbContext db, User user, CancellationToken cancellationToken)
     {
@@ -29,9 +30,12 @@ public sealed record MeResponse(Guid Id, string? Email, string DisplayName, IRea
         // UPT linked as SignIn.HasUptAsync says, from the identities already read.
         return new MeResponse(user.Id, user.Email, user.DisplayName, identities,
             user.EntraObjectId is not null || identities.Any(i => i.Provider == UserIdentity.UptMicrosoft),
-            user.Email is { } email && Emails.IsUpt(email));
+            user.Email is { } email && Emails.IsUpt(email), user.Language);
     }
 }
+
+/// <summary>Body of <c>PUT /me/language</c>: the app's language.</summary>
+public sealed record LanguageRequest(AppLanguage Language);
 
 /// <summary>
 /// The signed-in student's own account, with either token (ours, or a UPT Entra token from an installed app version).
@@ -69,6 +73,14 @@ public static partial class MeEndpoint
             .WithTags("Users")
             .Produces(StatusCodes.Status401Unauthorized);
 
+        app.MapPut("/me/language", SetLanguage)
+            .RequireAuthorization()
+            .WithName("SetMyLanguage")
+            .WithTags("Users")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized);
+
         app.MapPost("/me/identities/upt-microsoft", LinkUpt)
             .RequireAuthorization()
             .RequireRateLimiting(RateLimitSetup.AccountPolicy)
@@ -103,6 +115,16 @@ public static partial class MeEndpoint
 
         return TypedResults.Ok(await MeResponse.OfAsync(db, user, cancellationToken));
     }
+
+    /// <summary>
+    /// The language the student's app is in: notifications are written in it from now on (the inbox; and the pushes to a phone whose app
+    /// didn't say its own with <c>POST /me/devices</c>). The last app to say one decides; items already in the inbox stay as they are.
+    /// </summary>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> SetLanguage(LanguageRequest request, ClaimsPrincipal principal, CampusPulseDbContext db,
+        CancellationToken cancellationToken) =>
+        await Caller.Users(db, principal).ExecuteUpdateAsync(u => u.SetProperty(x => x.Language, request.Language), cancellationToken) > 0
+            ? TypedResults.NoContent()
+            : NoAccount();
 
     /// <summary>
     /// With a UPT Entra token (installed app versions): creates the student's account, or returns the one their UPT

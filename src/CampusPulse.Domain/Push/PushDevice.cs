@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CampusPulse.Domain.Users;
 
 namespace CampusPulse.Domain.Push;
 
@@ -28,7 +29,7 @@ public sealed partial class PushDevice
     }
 
     public PushDevice(Guid userId, string token, PushPlatform platform, DateTimeOffset now, IEnumerable<string?>? channels = null,
-        Guid? sessionId = null)
+        Guid? sessionId = null, AppLanguage? language = null)
     {
         if (!IsExpoToken(token))
         {
@@ -41,6 +42,7 @@ public sealed partial class PushDevice
         Platform = platform;
         Channels = PushChannels.Known(channels);
         SessionId = sessionId;
+        Language = language;
         CreatedAt = now;
         LastRegisteredAt = now;
     }
@@ -61,6 +63,10 @@ public sealed partial class PushDevice
     /// when that session ends. Null when the caller's token didn't say (an app from before).</summary>
     public Guid? SessionId { get; private set; }
 
+    /// <summary>The app's language, as of its last registration: pushes to this phone come in it. Null when it didn't say (an app from
+    /// before): the student's (<see cref="User.Language"/>).</summary>
+    public AppLanguage? Language { get; private set; }
+
     /// <summary>The notification channels the app said it created (<see cref="PushChannels"/>), as of its last registration:
     /// none for an app from before they existed. A push names one only when it is here.</summary>
     public List<string> Channels { get; private set; } = [];
@@ -72,12 +78,14 @@ public sealed partial class PushDevice
     /// <summary>The app registered this token again, possibly for another student (who signed in on
     /// this phone): it belongs to <paramref name="userId"/> from now on. <paramref name="channels"/> replaces
     /// what it listed before.</summary>
-    public void Register(Guid userId, PushPlatform platform, DateTimeOffset now, IEnumerable<string?>? channels = null, Guid? sessionId = null)
+    public void Register(Guid userId, PushPlatform platform, DateTimeOffset now, IEnumerable<string?>? channels = null, Guid? sessionId = null,
+        AppLanguage? language = null)
     {
         UserId = userId;
         Platform = platform;
         Channels = PushChannels.Known(channels);
         SessionId = sessionId;
+        Language = language;
         LastRegisteredAt = now;
     }
 

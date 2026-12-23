@@ -61,14 +61,20 @@ public sealed class ClassReminderRulesTests
         new DateOnly(2030, 11, 25), 9, new TimeOnly(8, 0), new TimeOnly(10, 0), Guid.Parse("0193b3c4-0000-7000-8000-000000000001"),
         "Mobile Systems and Applications", shortName, null, kinds, room, null, null, null, false, null, null);
 
+    private static (string, string) English(OccurrenceResponse occurrence, int minutes)
+    {
+        var (title, body) = ClassReminderSender.Text(occurrence, minutes);
+        return (title.En, body.En);
+    }
+
     [Fact]
     public void The_text_is_the_short_name_and_the_minutes_left_then_the_kinds_and_the_room()
     {
-        Assert.Equal(("MSA in 15 min", "Lab · 303CP"), ClassReminderSender.Text(Occurrence("MSA", [ActivityKind.Lab], "303CP"), 15));
+        Assert.Equal(("MSA in 15 min", "Lab · 303CP"), English(Occurrence("MSA", [ActivityKind.Lab], "303CP"), 15));
         Assert.Equal(("Mobile Systems and Applications in 5 min", "Lab + Project"),
-            ClassReminderSender.Text(Occurrence(null, [ActivityKind.Lab, ActivityKind.Project], null), 5));
-        Assert.Equal(("MSA in 60 min", "AULA"), ClassReminderSender.Text(Occurrence("MSA", [], "AULA"), 60));
-        Assert.Equal(("MSA in 10 min", "Mobile Systems and Applications"), ClassReminderSender.Text(Occurrence("MSA", [], null), 10));
+            English(Occurrence(null, [ActivityKind.Lab, ActivityKind.Project], null), 5));
+        Assert.Equal(("MSA in 60 min", "AULA"), English(Occurrence("MSA", [], "AULA"), 60));
+        Assert.Equal(("MSA in 10 min", "Mobile Systems and Applications"), English(Occurrence("MSA", [], null), 10));
     }
 
     [Fact]

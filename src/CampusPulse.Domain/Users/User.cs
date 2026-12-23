@@ -56,6 +56,11 @@ public sealed class User
 
     public Guid Id { get; private set; }
 
+    /// <summary>The last language an app of the student's said it is in: the inbox is written in it. Null: none said (English).</summary>
+    public AppLanguage? Language { get; private set; }
+
+    public void Speaks(AppLanguage language) => Language = language;
+
     /// <summary>The UPT account's Entra object id while UPT is linked (see the class remarks).</summary>
     public string? EntraObjectId { get; private set; }
 

@@ -35,10 +35,10 @@ public sealed record CampusVirtualUnread(int Messages, int Notifications, DateTi
 /// <see cref="TrueUntil"/>: when what it says stops being true ("opens in 10 min": at the opening): it is pushed at high priority
 /// (Android holds a normal one back on a sleeping phone), never delivered later, and takes the place of the one before it about
 /// the same thing. <see cref="AnyKind"/>: about every kind (the access to Campus Virtual), so pushed while the student keeps any
-/// on. <see cref="Replaces"/>: the start of the source keys of earlier items about the same event, whose place this one takes in the
+/// on. The texts in both languages (<see cref="NotificationTexts"/>): the inbox keeps the student's, each phone gets its own. <see cref="Replaces"/>: the start of the source keys of earlier items about the same event, whose place this one takes in the
 /// inbox and on the phones ("due Thursday", then "overdue").</summary>
-public sealed record NewNotification(NotificationKind Kind, string SourceKey, long? CourseId, string Title, string Body, string? Target,
-    string PushTitle, string PushBody, bool InboxOnly = false, DateTimeOffset? TrueUntil = null, bool AnyKind = false, string? Replaces = null)
+public sealed record NewNotification(NotificationKind Kind, string SourceKey, long? CourseId, Words Title, Words Body, string? Target,
+    Words PushTitle, Words PushBody, bool InboxOnly = false, DateTimeOffset? TrueUntil = null, bool AnyKind = false, string? Replaces = null)
 {
     /// <summary>What a push takes the place of, on the phone: the one shown for the same target (Apple takes 64 bytes at most).</summary>
     public string? PushReplaces => TrueUntil is not null || (Replaces is not null && Target is { Length: > 0 and <= 64 }) ? Target : Replaces;
@@ -69,8 +69,11 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
         }
 
         var now = time.GetUtcNow();
+        // The inbox in the language of the student's last app, each phone in its own.
+        var language = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.Language).FirstOrDefaultAsync(cancellationToken);
+
         // A millisecond apart: the inbox is ordered by the instant (in the id), and they come newest first.
-        var rows = fresh.Select((f, i) => new Notification(userId, f.Kind, f.SourceKey, f.CourseId, f.Title, f.Body, f.Target, now.AddMilliseconds(-i))).ToList();
+        var rows = fresh.Select((f, i) => new Notification(userId, f.Kind, f.SourceKey, f.CourseId, f.Title.In(language), f.Body.In(language), f.Target, now.AddMilliseconds(-i))).ToList();
         db.Notifications.AddRange(rows);
         await db.SaveChangesAsync(cancellationToken);
         foreach (var (item, row) in fresh.Zip(rows).Where(p => p.First.Replaces is not null))
@@ -82,7 +85,7 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
             ?? new NotificationSettings(userId);
         var devices = await db.PushDevices.AsNoTracking().Where(d => d.UserId == userId).ToListAsync(cancellationToken);
         var messages = fresh.Zip(rows).Where(p => !p.First.InboxOnly && (p.First.AnyKind ? settings.PushesAny : settings.Pushes(p.First.Kind)) && !(p.First.TrueUntil <= now))
-            .SelectMany(p => devices.Select(d => (Device: d, Item: p.Second.Id, Message: new PushMessage(d.Token, p.First.PushTitle, p.First.PushBody)
+            .SelectMany(p => devices.Select(d => (Device: d, Item: p.Second.Id, Message: new PushMessage(d.Token, p.First.PushTitle.In(d.Language ?? language), p.First.PushBody.In(d.Language ?? language))
             {
                 Data = new Dictionary<string, string>
                 {

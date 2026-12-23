@@ -101,6 +101,7 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
 | `POST /auth/refresh` | none | `{ "refreshToken": "…" }` → **200** `TokenResponse` with **both tokens new**; the old refresh token stops working. **401** `refresh-invalid`: expired, revoked, or already used (then its whole session is revoked): sign out |
 | `POST /auth/sign-out` | none | `{ "refreshToken": "…" }` → **204**, also for an unknown or revoked token. Ends that session |
 | `POST /me/sessions/sign-out-others` | bearer | → **200** `{ "signedOut": 2 }`: every other session of the account ended ([sessions](#sessions)). **409** `session-unknown` when the access token doesn't say its session (an Entra token): refresh, then ask again |
+| `PUT /me/language` | bearer | `{ "language": "en" \| "ro" }`: the app's, for the notifications ([language](#notification-language)). **204**; **404** `account-gone` |
 | `GET /me` | bearer | → **200** `Me`; **404** `account-gone` when the account is gone (every per-student endpoint answers this) |
 | `POST /me` | bearer | installed apps only (Entra token): creates the account (**201**) or returns it (**200**), by the rules of `POST /auth/microsoft`: **409** `upt-previously-linked` too. With our token: **200**, or **404** once deleted |
 | `DELETE /me` | bearer | → **204**, also when there was nothing to delete (see [Data](#data)) |
@@ -508,9 +509,10 @@ Sent through [Expo's push service](https://docs.expo.dev/push-notifications/send
 (`IPushSender`, implemented by `ExpoPushSender`; FCM/APNs directly would be another implementation).
 Every endpoint needs sign-in, and the first and last need an account (404 like `GET /me` otherwise).
 
-- `POST /me/devices` `{ token, platform, channels }` (`platform` is `"android"` or `"ios"`): registers the
+- `POST /me/devices` `{ token, platform, channels, language }` (`platform` is `"android"` or `"ios"`): registers the
   app's Expo push token for the student. `channels` (optional) lists the Android notification channels the
-  app created; see [Channels](#push-channels). **201** when it's new, **200** when it was known (its
+  app created; see [Channels](#push-channels). `language` (optional, `"en"` or `"ro"`): the app's; pushes to this phone come in it,
+  and it becomes the student's ([language](#notification-language)). **201** when it's new, **200** when it was known (its
   last-registered time is refreshed). **400** ProblemDetails unless `token` looks like
   `ExponentPushToken[…]` or `ExpoPushToken[…]` (letters, digits, `_`, `-`), and **400** too when
   `platform` is missing or isn't one of the two names (a number isn't accepted). A token registered by
@@ -522,7 +524,7 @@ Every endpoint needs sign-in, and the first and last need an account (404 like `
   body isn't `{ token }`. The token goes in the
   body, not the path, because paths are logged here and by the reverse proxy, and push tokens never
   are.
-- `POST /me/notifications/test`: sends "CampusPulse test notification" to the student's devices and
+- `POST /me/notifications/test`: sends a test notification, in each app's language, to the student's devices and
   answers `{ sent }`, the number the push service accepted it for. Once a minute per student (on top of the
   general [rate limits](#rate-limits)):
   **429** with `Retry-After` otherwise. Only a send that reached the push service counts, so after
@@ -535,6 +537,15 @@ Every endpoint needs sign-in, and the first and last need an account (404 like `
   after `POST /me`, and whenever the Expo push token changes (`addPushTokenListener`).
 - Delete it (`DELETE /me/devices`) on sign-out, before dropping the access token.
 - `DELETE /me` removes every device with the account.
+
+<a id="notification-language"></a>**Language** (#205). What our notifications say is in one file, `NotificationTexts`, in English and Romanian; what
+Campus Virtual, a teacher or another student wrote stays as they wrote it.
+- **The apps say theirs**: the phone app with `POST /me/devices` (`language`, on every launch and again when it changes), any app with
+  `PUT /me/language` `{ "language": "ro" }` (**204**; **400** for a language the apps don't have). `GET /me` has `language`, the last one
+  said (null: none), so an app only sends it when it is another.
+- **The inbox** is written in the last language an app said, **a push** in its phone's own, else in the student's; English when nobody
+  said one. Each line is written in the language of that moment: what is already in the inbox stays as it is.
+- Romanian dates, numbers and plurals are written out there ("joi, 24 dec., 23:43", "9,25 / 10", "20 de locuri"), as the apps show them.
 
 <a id="push-channels"></a>**Channels.** Each kind of push has its own Android channel, so a student can silence one in
 Android's settings without the others:
@@ -1132,8 +1143,7 @@ What it finds, each once (a unique source key per student):
 - **grade**: a grade item that got a grade or a new one since the poller last read that course's grade report (the same
   snapshot as "new since your last visit"). Body: `<item>: 9.25 / 10`.
 - **campusVirtual**: Campus Virtual's own notifications (`message_popup_get_popup_notifications`), newer than the last
-  seen, **in our words** (#195, `CampusVirtualNotices`): title, the course; body, a line written from the notification's data (in
-  English: the API doesn't know the app's language). A quiz opens, its time ran out, or it was handed in; an assignment is due, was due,
+  seen, **in our words** (#195, `CampusVirtualNotices`): title, the course; body, a line written from the notification's data. A quiz opens, its time ran out, or it was handed in; an assignment is due, was due,
   is due in a week, or was handed in by someone else; a new discussion or reply. Any other kind is told as Campus Virtual wrote it,
   without a second line that repeats the first. Left out: the receipt of the student's own hand-in, also the one for their group.
 - **One event, one item.** A later notice takes the place of the earlier one, **which leaves the inbox** (its push is replaced on the
