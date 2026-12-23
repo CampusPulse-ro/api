@@ -675,7 +675,7 @@ public static partial class QuizQuestionHtml
     }
 
     /// <summary>The number of a class such as <c>place2</c> or <c>group1</c>.</summary>
-    private static int? NumberedClass(IElement element, string name) =>
+    internal static int? NumberedClass(IElement element, string name) =>
         element.ClassList.Select(c => c.StartsWith(name, StringComparison.Ordinal)
             && int.TryParse(c.AsSpan(name.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : (int?)null)
             .FirstOrDefault(n => n is not null);
