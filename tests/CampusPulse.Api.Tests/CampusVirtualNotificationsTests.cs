@@ -183,11 +183,15 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
 
         public long Later(TimeSpan by) => (Clock.GetUtcNow() + by).ToUnixTimeSeconds();
 
-        public async Task<PollChecks> Poll(Guid userId, PollChecks checks = PollChecks.All)
+        public async Task<PollChecks> Poll(Guid userId, PollChecks checks = PollChecks.All, CancellationToken cancellationToken = default)
         {
             await using var scope = App.Accounts.App.Services.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(userId, checks, CancellationToken.None);
+            return await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(userId, checks, cancellationToken);
         }
+
+        /// <summary>The teacher grades homework 2 in course 3.</summary>
+        public void Grade(double grade) =>
+            Grades["usergrades"]![0]!["gradeitems"]!.AsArray().Single(i => (long)i!["id"]! == 45)!["graderaw"] = grade;
 
         public async Task<T> Db<T>(Func<CampusPulseDbContext, Task<T>> read)
         {
@@ -243,6 +247,73 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         Assert.Equal(told, Assert.Single(PushedMessages(app)).GetProperty("body").GetString());
     }
 
+    /// <summary>A new grade is told although the poll goes wrong at another course (api#177): one Moodle answers with an error is
+    /// passed over, an unreachable Campus Virtual ends the check after what was found.</summary>
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_grade_is_told_when_another_courses_grades_cant_be_read(bool unreachable)
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await Register(app, student, PushTesting.NewToken(), [.. PushChannels.All]);
+        var enrolled = app.Moodle.Answers[MoodleFunctions.UsersCourses]; // the graded course first, so that others come after it
+        app.Moodle.Answers[MoodleFunctions.UsersCourses] = fields =>
+            new JsonArray([.. enrolled(fields)!.AsArray().OrderByDescending(c => (long)c!["id"]! == 3).Select(c => c!.DeepClone())]);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        await lab.Poll(student.Id);
+        const string gradeItems = "gradereport_user_get_grade_items";
+        Assert.True(app.Moodle.CallsOf(gradeItems).Select(c => c.Fields["courseid"]).Distinct().Count() > 1);
+
+        lab.Clock.Advance(TimeSpan.FromHours(7));
+        lab.Grade(9.25);
+        var told = app.Moodle.CallsOf(gradeItems).Count(c => c.Fields["courseid"] == "3");
+        app.Moodle.Override = call => call.Function != gradeItems || call.Fields["courseid"] == "3" ? null
+            : !unreachable ? FakeMoodle.Json(new { exception = "dml_exception", errorcode = "dmlreadexception", message = "x" })
+            : app.Moodle.CallsOf(gradeItems).Count(c => c.Fields["courseid"] == "3") > told ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : null;
+        var done = await lab.Poll(student.Id, PollChecks.Grades | PollChecks.Counts);
+
+        Assert.Equal(NotificationKind.Grade, Assert.Single((await Inbox(app, student)).Items).Kind);
+        Assert.Single(PushedMessages(app));
+
+        // What came after the grades is still kept, although the push cleared the context on the way.
+        var state = await lab.Db(db => db.CampusVirtualPollStates.AsNoTracking().SingleAsync(s => s.UserId == student.Id));
+        Assert.Equal((!unreachable, !unreachable), (done.HasFlag(PollChecks.Counts), state.CountsAt > lab.Clock.GetUtcNow().AddMinutes(-1)));
+        Assert.True(state.GradesAt > lab.Clock.GetUtcNow().AddMinutes(-1));
+        app.Moodle.Override = null;
+        await lab.Poll(student.Id, PollChecks.Grades);
+        Assert.Single((await Inbox(app, student)).Items); // once
+    }
+
+    /// <summary>The API stopping in the middle of a poll (a deploy) loses nothing it had found.</summary>
+    [PostgresFact]
+    public async Task A_poll_cut_off_tells_what_it_found()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        await lab.Poll(student.Id);
+
+        lab.Clock.Advance(TimeSpan.FromMinutes(5));
+        lab.Message(9, 120, from: 4, "Ne vedem la 10?");
+        using var stopping = new CancellationTokenSource();
+        app.Moodle.Override = call =>
+        {
+            if (call.Function == "message_popup_get_popup_notifications")
+            {
+                stopping.Cancel();
+            }
+
+            return null;
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lab.Poll(student.Id, PollChecks.Messages | PollChecks.Popups, stopping.Token));
+
+        Assert.Equal(NotificationKind.Message, Assert.Single((await Inbox(app, student)).Items).Kind);
+    }
+
     [PostgresFact]
     public async Task The_poller_tells_what_is_new_once_and_pushes_it_without_keeping_message_text()
     {
@@ -273,7 +344,7 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         popups.Insert(0, CampusVirtualPollingRulesTests.Popup(702, "mod_assign", "assign_notification", "feedbackavailable", "Feedback for Homework 2"));
         popups.Insert(0, CampusVirtualPollingRulesTests.Popup(703, "mod_forum", "posts", null, "Lab moved to B 012",
             LabFixtures.Site + "/mod/forum/discuss.php?d=30#p40", "Announcements"));
-        lab.Grades["usergrades"]![0]!["gradeitems"]!.AsArray().Single(i => (long)i!["id"]! == 45)!["graderaw"] = 9.25;
+        lab.Grade(9.25);
 
         // The announcement first: Campus Virtual's notification about it (703) then tells nothing more. Then only messages and
         // notifications are due, and the grading notification (702) brings the grades check forward on its own.
