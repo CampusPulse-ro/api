@@ -20,6 +20,9 @@ public sealed class User
     /// signed-in request doesn't mean a database write every time.</summary>
     public static readonly TimeSpan SeenGranularity = TimeSpan.FromMinutes(5);
 
+    /// <summary>How long a change of the account's email, or a UPT link added to it, counts as recent.</summary>
+    public static readonly TimeSpan RecentPeriod = TimeSpan.FromDays(14);
+
     private User()
     {
     }
@@ -65,6 +68,13 @@ public sealed class User
     /// reads it. Dropped together with <see cref="EntraObjectId"/>.</summary>
     public string LegacyEmail { get; private set; } = "";
 
+    /// <summary>The address the account had before its email was recently changed or added (an added email: the UPT account's
+    /// address; null when it gives none), until <see cref="EarlierEmailUntil"/>. Several changes in a row keep the one before
+    /// the first. Unlinking UPT needs a code from it meanwhile (<see cref="EmailRecentlyChanged"/>).</summary>
+    public string? EarlierEmail { get; private set; }
+
+    public DateTimeOffset? EarlierEmailUntil { get; private set; }
+
     public string DisplayName { get; private set; } = "";
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -107,14 +117,45 @@ public sealed class User
     /// (#75: a student moves their codes from a UPT mailbox to a personal one). The legacy column follows. A display name
     /// that is the old address's local part (an email account's first name) becomes the new one's (#81); any other name
     /// (Microsoft's, or one the student chose) is kept.</summary>
-    public void ChangeEmail(string email)
+    public void ChangeEmail(string email, DateTimeOffset now)
     {
+        var earlier = Email;
         var nameFromAddress = Email is { } previous && DisplayName == LocalPart(previous);
         Email = Emails.Normalize(email);
         LegacyEmail = Email;
         if (nameFromAddress)
         {
             DisplayName = Clamp(LocalPart(Email), DisplayNameMaxLength);
+        }
+
+        KeepEarlier(earlier, now);
+    }
+
+    /// <summary>Gives an account without an email the one the student confirmed with a code; <paramref name="uptEmail"/> is the
+    /// linked UPT account's address, the only one the account had until now.</summary>
+    public void AddEmail(string email, string? uptEmail, DateTimeOffset now)
+    {
+        if (Email is null)
+        {
+            VerifyEmail(email);
+            KeepEarlier(uptEmail, now);
+        }
+    }
+
+    /// <summary>True while unlinking UPT needs a code from <see cref="EarlierEmail"/>.</summary>
+    public bool EmailRecentlyChanged(DateTimeOffset now) => EarlierEmailUntil is { } until && now < until;
+
+    private void KeepEarlier(string? address, DateTimeOffset now)
+    {
+        if (!EmailRecentlyChanged(now))
+        {
+            EarlierEmail = address is null ? null : Emails.Normalize(address);
+        }
+
+        EarlierEmailUntil = now + RecentPeriod;
+        if (EarlierEmail == Email)
+        {
+            (EarlierEmail, EarlierEmailUntil) = (null, null); // back to the address it had: nothing is recent any more
         }
     }
 

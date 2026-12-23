@@ -27,7 +27,7 @@ public sealed record WrongCode(string Field, bool Burned, bool Expired);
 
 /// <summary>Body of <c>POST /me/email/change/start</c>'s 202: the codes' lifetime, when another may be asked for, and
 /// <see cref="CurrentCodeRequired"/>: a code went to the account's current address too, and verify needs it
-/// (<c>currentCode</c>), because the account has no UPT account linked to recover through.</summary>
+/// (<c>currentCode</c>), because the account has no UPT account linked, or only one linked recently.</summary>
 public sealed record ChangeEmailStartResponse(int ExpiresInSeconds, int ResendAfterSeconds, bool CurrentCodeRequired);
 
 /// <summary>
@@ -40,9 +40,11 @@ public sealed record ChangeEmailStartResponse(int ExpiresInSeconds, int ResendAf
 /// <item><b>Changing</b> it (<c>/me/email/change/*</c>, #75): codes to UPT's Outlook land in Junk, so a student may
 /// replace their UPT address with a personal one; every code goes there from then on, the old address is remembered
 /// (<see cref="PreviousEmail"/>) and gets a notice. A code from the new address always; from the current one too when
-/// no UPT account is linked: without one, a session someone took could move the account for good (email sign-in to
-/// the old address answers <c>account-uses-another-email</c>, and there is no UPT way back). With UPT linked, the
-/// owner gets back in through UPT, and the current address is often UPT's own, where codes land in Junk.</item>
+/// no linked UPT account stands for the owner (<see cref="SignIn.ChangeNeedsCurrentCodeAsync"/>): without one, a session
+/// someone took could move the account for good (email sign-in to the old address answers
+/// <c>account-uses-another-email</c>, and there is no UPT way back). With one, the owner gets back in through UPT, and the
+/// current address is often UPT's own, where codes land in Junk; so for two weeks after the change UPT is unlinked only with
+/// a code from the address the account had before (<see cref="UptUnlinkEndpoints"/>).</item>
 /// </list>
 /// </summary>
 public static partial class AccountEmailEndpoints
@@ -161,7 +163,9 @@ public static partial class AccountEmailEndpoints
             return EmailAlreadyVerified(); // another address was added at the same moment
         }
 
-        account.VerifyEmail(email);
+        var uptEmail = await db.UserIdentities.Where(i => i.UserId == account.Id && i.Provider == UserIdentity.UptMicrosoft)
+            .Select(i => i.Email).FirstOrDefaultAsync(cancellationToken);
+        account.AddEmail(email, uptEmail, time.GetUtcNow());
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -177,8 +181,8 @@ public static partial class AccountEmailEndpoints
     }
 
     /// <summary>
-    /// Emails a code to the address to change the account's email to, and, when the account has no UPT account linked,
-    /// one to its current address (naming the new address masked), both at once and all or nothing: 202 with
+    /// Emails a code to the address to change the account's email to, and, when no linked UPT account stands for the owner
+    /// (<see cref="SignIn.ChangeNeedsCurrentCodeAsync"/>), one to its current address (naming the new address masked), both at once and all or nothing: 202 with
     /// <see cref="ChangeEmailStartResponse.CurrentCodeRequired"/>. 400 <c>invalid-email</c>; 409 <c>no-email</c> when the
     /// account has none (add one with <see cref="Start"/>); 409 <c>email-unchanged</c> when it is the account's address
     /// already; 409 <c>email-in-use</c> when another account has it; 429 <c>too-many-codes</c> / 503
@@ -206,7 +210,7 @@ public static partial class AccountEmailEndpoints
 
         var email = Emails.Normalize(request.Email);
         var logger = loggers.CreateLogger(AuthEndpoints.LogCategory);
-        var currentRequired = !await SignIn.HasUptAsync(db, user, cancellationToken);
+        var currentRequired = await SignIn.ChangeNeedsCurrentCodeAsync(db, user, time.GetUtcNow(), cancellationToken);
         List<EmailCodes.CodeEmail> codes = [new(email, request.Language, CodePurpose.ChangeEmail)];
         if (currentRequired)
         {
@@ -221,7 +225,7 @@ public static partial class AccountEmailEndpoints
     }
 
     /// <summary>
-    /// Makes the address the account's email with the code emailed to it (and, without UPT linked, the one emailed to the
+    /// Makes the address the account's email with the code emailed to it (and, when start said so, the one emailed to the
     /// current address), and answers the account (200 <see cref="MeResponse"/>; also when it is the account's address
     /// already, so a retry is safe). The codes' use and the change commit together, with the account's row locked, so a
     /// double tap's other request finds the change made, and two changes at once run one after the other. The codes are
@@ -256,7 +260,7 @@ public static partial class AccountEmailEndpoints
 
         var email = Emails.Normalize(request.Email);
         var current = user.Email!; // ChangeRefusalAsync: the account has one
-        var currentRequired = !await SignIn.HasUptAsync(db, user, cancellationToken);
+        var currentRequired = await SignIn.ChangeNeedsCurrentCodeAsync(db, user, time.GetUtcNow(), cancellationToken);
         if (currentRequired && string.IsNullOrWhiteSpace(request.CurrentCode))
         {
             return CurrentCodeRequired();
@@ -302,14 +306,19 @@ public static partial class AccountEmailEndpoints
                 return TypedResults.Ok(await MeResponse.OfAsync(db, locked, cancellationToken));
             }
 
+            if (!currentRequired && await SignIn.ChangeNeedsCurrentCodeAsync(db, locked, time.GetUtcNow(), cancellationToken))
+            {
+                return CurrentCodeRequired(); // UPT was unlinked at the same moment (rolled back: the code stays usable)
+            }
+
             if (currentRequired && previous != current)
             {
                 return EmailChanged(); // the current code proved an address that isn't the account's any more (rolled back)
             }
 
-            locked.ChangeEmail(email);
-            // The old address stays the account's in one way (PreviousEmail): back to an old one, it is current again.
             var changedAt = time.GetUtcNow();
+            locked.ChangeEmail(email, changedAt);
+            // The old address stays the account's in one way (PreviousEmail): back to an old one, it is current again.
             await db.PreviousEmails.Where(p => p.UserId == locked.Id && p.Email == email).ExecuteDeleteAsync(cancellationToken);
             if (await db.PreviousEmails.FindAsync([locked.Id, previous], cancellationToken) is { } before)
             {
@@ -391,7 +400,8 @@ public static partial class AccountEmailEndpoints
 
     private static ProblemHttpResult CurrentCodeRequired() => Problems.Of(StatusCodes.Status400BadRequest, "current-code-required",
         "The code from the current address is needed",
-        "This account has no UPT account linked, so changing its email needs the code sent to its current address too (currentCode).");
+        "This account has no UPT account linked, or only one linked recently, so changing its email needs the code sent to its "
+        + "current address too (currentCode).");
 
     private static ProblemHttpResult EmailChanged() => Problems.Of(StatusCodes.Status409Conflict, "email-changed",
         "The account's email changed meanwhile", "The account's email changed since the codes were sent. Start again.");

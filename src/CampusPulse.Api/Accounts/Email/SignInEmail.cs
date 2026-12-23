@@ -11,7 +11,8 @@ public enum SignInLanguage
 }
 
 /// <summary>What a code is for: signing in by email, reconnecting UPT to the account, adding this address to an account,
-/// making it the account's email in place of another, or (sent to the account's current address) confirming that change.
+/// making it the account's email in place of another, (sent to the account's current address) confirming that change, or
+/// (sent to the address the account had before its email changed) unlinking UPT.
 /// The email says which, so nobody gets a "sign-in code" they didn't ask to sign in with.</summary>
 public enum CodePurpose
 {
@@ -20,6 +21,7 @@ public enum CodePurpose
     AddEmail,
     ChangeEmail,
     ConfirmEmailChange,
+    UnlinkUpt,
 }
 
 /// <summary>
@@ -46,6 +48,10 @@ public static class SignInEmail
                     "Cineva conectat la contul tău în CampusPulse, o aplicație de campus făcută de studenți, a cerut să-i schimbe adresa de "
                     + $"email în {(changeTo is null ? "o altă adresă" : Emails.Mask(changeTo))}. Dacă ai fost tu, confirmă cu acest cod.",
                     "Codul de confirmare:", code, RoFooter, "ro"),
+                CodePurpose.UnlinkUpt => Message(to, "Confirmă o schimbare la contul tău CampusPulse",
+                    "Cineva conectat la contul tău în CampusPulse, o aplicație de campus făcută de studenți, a cerut să elimine o metodă de "
+                    + "conectare din el. Dacă ai fost tu, confirmă cu acest cod.",
+                    "Codul de confirmare:", code, RoFooter, "ro"),
                 CodePurpose.ReconnectUpt => Message(to, "Codul tău de reconectare CampusPulse",
                     "Tu (sau cineva care îți folosește adresa) ai cerut să reconectezi o metodă de conectare la contul pe care îl folosești în "
                     + "CampusPulse, o aplicație de campus făcută de studenți.",
@@ -67,6 +73,10 @@ public static class SignInEmail
                 CodePurpose.ConfirmEmailChange => Message(to, "Confirm the new email of your CampusPulse account",
                     "Someone signed in to your account on CampusPulse, a student-made campus app, asked to change its email to "
                     + $"{(changeTo is null ? "another address" : Emails.Mask(changeTo))}. If it was you, confirm it with this code.",
+                    "Your confirmation code:", code, EnFooter, "en"),
+                CodePurpose.UnlinkUpt => Message(to, "Confirm a change to your CampusPulse account",
+                    "Someone signed in to your account on CampusPulse, a student-made campus app, asked to remove a sign-in method from it. "
+                    + "If it was you, confirm it with this code.",
                     "Your confirmation code:", code, EnFooter, "en"),
                 CodePurpose.ReconnectUpt => Message(to, "Your CampusPulse reconnection code",
                     "You (or someone using your address) asked to reconnect a sign-in method to the account you use with CampusPulse, a "

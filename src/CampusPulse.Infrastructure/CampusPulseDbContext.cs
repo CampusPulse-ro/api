@@ -102,6 +102,7 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             user.Property(u => u.Email).HasColumnName("verified_email").HasMaxLength(User.EmailMaxLength);
             user.HasIndex(u => u.Email).IsUnique();
             user.Property(u => u.LegacyEmail).HasColumnName("email").HasMaxLength(User.EmailMaxLength).IsRequired();
+            user.Property(u => u.EarlierEmail).HasMaxLength(User.EmailMaxLength);
             user.Property(u => u.DisplayName).HasMaxLength(User.DisplayNameMaxLength).IsRequired();
             // Every table holding a student's data refers to this one with ON DELETE CASCADE, so
             // deleting the row deletes the account (AccountDeletion). A test fails otherwise.

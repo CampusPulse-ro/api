@@ -41,6 +41,12 @@ public sealed class UserIdentity
 
     public DateTimeOffset LinkedAt { get; private set; }
 
+    /// <summary>True when this link stands for <paramref name="user"/>'s owner, so changing the account's email needs no code from
+    /// the current address: the account was made with it, its address is the account's email, or it isn't recent any more
+    /// (<see cref="User.RecentPeriod"/>).</summary>
+    public bool StandsForOwner(User user, DateTimeOffset now) =>
+        LinkedAt <= user.CreatedAt || (Email is not null && Email == user.Email) || now - LinkedAt >= User.RecentPeriod;
+
     /// <summary>The provider's email as its latest token has it; false when nothing changed.</summary>
     public bool Refresh(string? email)
     {

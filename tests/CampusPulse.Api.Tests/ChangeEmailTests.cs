@@ -33,6 +33,14 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         return await app.Post("/me/email/change/verify", new { email, code = app.Email.CodeFor(email), currentCode, language }, bearer);
     }
 
+    /// <summary>Unlinks UPT with the code from the address the account had before (its email changed recently).</summary>
+    private static async Task<HttpResponseMessage> UnlinkWithCode(AccountsApp app, string bearer, string earlier)
+    {
+        Assert.Equal(Emails.Mask(earlier),
+            (await Body(await app.Post("/me/identities/upt-microsoft/unlink/start", new { language = "en" }, bearer))).GetProperty("emailHint").GetString());
+        return await app.Post("/me/identities/upt-microsoft/unlink/verify", new { code = app.Email.CodeFor(earlier) }, bearer);
+    }
+
     /// <summary>An account made by email (no UPT linked), with a change to a fresh address started: its two codes.</summary>
     private static async Task<(TokenResponse Account, string Current, string New, string Code, string CurrentCode)> StartedWithoutUpt(AccountsApp app)
     {
@@ -205,6 +213,131 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         Assert.Equal((HttpStatusCode.BadRequest, "invalid-code", "code,currentCode(burned)"), await Refusal(withAWrongNewCode));
     }
 
+    /// <summary>A UPT account linked to an email account a moment ago doesn't replace the current address's code; two weeks
+    /// later, or when it is the account's own address, it does (api#151).</summary>
+    [PostgresFact]
+    public async Task A_recent_UPT_link_doesnt_replace_the_code_from_the_current_address()
+    {
+        using var app = new AccountsApp(factory, clockStart: DateTimeOffset.UtcNow.AddDays(-14).AddMinutes(-5)); // access tokens are checked on the real clock
+        var current = AccountsApp.NewEmail();
+        await app.SignInByEmail(current);
+        var next = AccountsApp.NewEmail();
+        async Task<bool> CurrentCodeRequired(TokenResponse account, string email) =>
+            (await Body(await app.Post("/me/email/change/start", new { email }, account.AccessToken))).GetProperty("currentCodeRequired").GetBoolean();
+        async Task Link(string bearer, string upt) =>
+            await Body(await app.Post("/me/identities/upt-microsoft", new { accessToken = TestAuth.Token(oid: NewOid(), email: upt) }, bearer));
+
+        await using (var db = factory.CreateDbContext())
+        {
+            var id = await db.Users.Where(u => u.Email == current).Select(u => u.Id).SingleAsync();
+            db.UserIdentities.Add(new UserIdentity(id, UserIdentity.UptMicrosoft, NewOid(), AccountsApp.NewUptEmail(), app.Clock.GetUtcNow().AddMinutes(1)));
+            await db.SaveChangesAsync();
+        }
+
+        app.Clock.Advance(TimeSpan.FromDays(14) + TimeSpan.FromMinutes(1)); // now: the link is two weeks old
+        var twoWeeksLater = await app.SignInByEmail(current);
+        Assert.False(await CurrentCodeRequired(twoWeeksLater, next));
+
+        var fresh = await app.SignInByEmail(AccountsApp.NewEmail());
+        app.Clock.Advance(TimeSpan.FromMinutes(1)); // linked after the account was made, not with it
+        await Link(fresh.AccessToken, AccountsApp.NewUptEmail());
+        Assert.True(await CurrentCodeRequired(fresh, AccountsApp.NewEmail()));
+        var without = await app.Post("/me/email/change/verify", new { email = next, code = app.Email.CodeFor(next) }, fresh.AccessToken);
+        Assert.Equal((HttpStatusCode.BadRequest, "current-code-required"), await AccountsApp.Problem(without));
+
+        var upt = AccountsApp.NewUptEmail();
+        var own = await app.SignInByEmail(upt);
+        app.Clock.Advance(TimeSpan.FromMinutes(1));
+        await Link(own.AccessToken, upt);
+        Assert.False(await CurrentCodeRequired(own, AccountsApp.NewEmail()));
+    }
+
+    /// <summary>After a change, unlinking UPT needs a code from the address before it, whichever changes followed; the wrong
+    /// code or none leaves UPT linked.</summary>
+    [PostgresFact]
+    public async Task Unlinking_UPT_after_a_change_needs_a_code_from_the_earlier_address()
+    {
+        using var app = new AccountsApp(factory);
+        var upt = AccountsApp.NewUptEmail();
+        var account = await app.SignInWithUpt(NewOid(), upt);
+        await Body(await Change(app, account.AccessToken, AccountsApp.NewEmail()));
+        await Body(await Change(app, account.AccessToken, AccountsApp.NewEmail()));
+
+        var plain = await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
+        var body = await plain.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((HttpStatusCode.Conflict, "unlink-code-required", Emails.Mask(upt)),
+            (plain.StatusCode, body.GetProperty("type").GetString(), body.GetProperty("emailHint").GetString()));
+
+        await Body(await app.Post("/me/identities/upt-microsoft/unlink/start", new { language = "en" }, account.AccessToken));
+        var sent = app.Email.Sent.Last();
+        Assert.Equal((upt, "Confirm a change to your CampusPulse account"), (sent.To, sent.Subject));
+        var code = app.Email.CodeFor(upt);
+        var wrong = await app.Post("/me/identities/upt-microsoft/unlink/verify", new { code = Wrong(code) }, account.AccessToken);
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid-code"), await AccountsApp.Problem(wrong));
+        Assert.True((await Body(await app.Send(HttpMethod.Get, "/me", bearer: account.AccessToken))).GetProperty("uptLinked").GetBoolean());
+
+        // A double tap: both are answered as done.
+        var taps = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+            app.Post("/me/identities/upt-microsoft/unlink/verify", new { code }, account.AccessToken)));
+        Assert.All(taps, tap => Assert.Equal(HttpStatusCode.NoContent, tap.StatusCode));
+        Assert.False((await Body(await app.Send(HttpMethod.Get, "/me", bearer: account.AccessToken))).GetProperty("uptLinked").GetBoolean());
+        Assert.Equal((HttpStatusCode.Conflict, "unlink-code-not-needed"),
+            await AccountsApp.Problem(await app.Post("/me/identities/upt-microsoft/unlink/start", new { language = "en" }, account.AccessToken)));
+    }
+
+    /// <summary>Without a recent change nothing is asked, as before; a change that was undone isn't one.</summary>
+    [PostgresFact]
+    public async Task Unlinking_UPT_needs_no_code_without_a_recent_change()
+    {
+        using var app = new AccountsApp(factory);
+        var (first, second) = (AccountsApp.NewUptEmail(), AccountsApp.NewEmail());
+        var account = await app.SignInWithUpt(NewOid(), first);
+        Assert.Equal((HttpStatusCode.Conflict, "unlink-code-not-needed"),
+            await AccountsApp.Problem(await app.Post("/me/identities/upt-microsoft/unlink/start", new { language = "ro" }, account.AccessToken)));
+        await Body(await Change(app, account.AccessToken, second));
+        await Body(await Change(app, account.AccessToken, first));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken)).StatusCode);
+    }
+
+    /// <summary>An email added to a UPT-only account: the code goes to the UPT address.</summary>
+    [PostgresFact]
+    public async Task Unlinking_UPT_after_adding_an_email_needs_a_code_from_the_UPT_address()
+    {
+        using var app = new AccountsApp(factory);
+        var upt = AccountsApp.NewUptEmail();
+        await app.SignInWithUpt(NewOid(), upt); // another account has the address, so the next is made without an email
+        var account = await app.SignInWithUpt(NewOid(), upt);
+        Assert.Null(account.User.Email);
+        var added = AccountsApp.NewEmail();
+        await app.Post("/me/email/start", new { email = added }, account.AccessToken);
+        await Body(await app.Post("/me/email/verify", new { email = added, code = app.Email.CodeFor(added) }, account.AccessToken));
+
+        Assert.Equal((HttpStatusCode.Conflict, "unlink-code-required"),
+            await AccountsApp.Problem(await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken)));
+        Assert.Equal(HttpStatusCode.NoContent, (await UnlinkWithCode(app, account.AccessToken, upt)).StatusCode);
+    }
+
+    /// <summary>A change and an unlink at the same moment run one after the other: never both without a code.</summary>
+    [PostgresFact]
+    public async Task A_change_and_an_unlink_at_once_cant_both_go_through()
+    {
+        using var app = new AccountsApp(factory);
+        for (var round = 0; round < 8; round++)
+        {
+            var upt = AccountsApp.NewUptEmail();
+            var account = await app.SignInWithUpt(NewOid(), upt);
+            var email = AccountsApp.NewEmail();
+            await app.Post("/me/email/change/start", new { email }, account.AccessToken);
+            var change = app.Post("/me/email/change/verify", new { email, code = app.Email.CodeFor(email) }, account.AccessToken);
+            var unlink = app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
+
+            var statuses = ((await change).StatusCode, (await unlink).StatusCode);
+
+            Assert.NotEqual((HttpStatusCode.OK, HttpStatusCode.NoContent), statuses);
+        }
+    }
+
     [PostgresFact]
     public async Task A_UPT_account_moves_to_a_personal_email_and_every_code_goes_there()
     {
@@ -263,9 +396,10 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         using var app = new AccountsApp(factory);
         var oid = NewOid();
         var personal = AccountsApp.NewEmail();
-        var account = await app.SignInWithUpt(oid, AccountsApp.NewUptEmail());
+        var upt = AccountsApp.NewUptEmail();
+        var account = await app.SignInWithUpt(oid, upt);
         await Body(await Change(app, account.AccessToken, personal));
-        Assert.Equal(HttpStatusCode.NoContent, (await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await UnlinkWithCode(app, account.AccessToken, upt)).StatusCode);
 
         var signIn = await app.Post("/auth/microsoft", new { accessToken = TestAuth.Token(oid: oid) });
         var started = await app.Post("/auth/microsoft/reconnect/start", new { accessToken = TestAuth.Token(oid: oid) });
@@ -286,7 +420,7 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         var personal = AccountsApp.NewEmail();
         var account = await app.SignInWithUpt(NewOid(), upt);
         await Body(await Change(app, account.AccessToken, personal));
-        await app.Send(HttpMethod.Delete, "/me/identities/upt-microsoft", bearer: account.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent, (await UnlinkWithCode(app, account.AccessToken, upt)).StatusCode);
 
         await app.StartEmail(upt);
         var byCode = await app.VerifyEmail(upt, app.Email.CodeFor(upt));

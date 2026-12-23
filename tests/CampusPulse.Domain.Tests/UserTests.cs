@@ -49,7 +49,7 @@ public sealed class UserTests
 
         foreach (var user in new[] { byEmail, byUpt, renamed })
         {
-            user.ChangeEmail("Ana.Pop@Gmail.com");
+            user.ChangeEmail("Ana.Pop@Gmail.com", T0);
         }
 
         Assert.Equal(("ana.pop", "Ana Pop", "Ana Pop"), (byEmail.DisplayName, byUpt.DisplayName, renamed.DisplayName));
@@ -61,9 +61,61 @@ public sealed class UserTests
     {
         var user = User.FromUpt("oid-1", "ana@student.upt.ro", "Ana", T0);
 
-        user.ChangeEmail(" Ana.Pop@Gmail.com ");
+        user.ChangeEmail(" Ana.Pop@Gmail.com ", T0);
 
         Assert.Equal(("ana.pop@gmail.com", "ana.pop@gmail.com", "oid-1"), (user.Email, user.LegacyEmail, user.EntraObjectId));
+    }
+
+    /// <summary>For two weeks after a change the account remembers the address it had before the first of them; back to it,
+    /// nothing is recent (api#151).</summary>
+    [Fact]
+    public void A_recent_change_keeps_the_address_before_it()
+    {
+        var user = User.FromUpt("oid-1", "ana@student.upt.ro", "Ana", T0);
+        Assert.False(user.EmailRecentlyChanged(T0));
+
+        user.ChangeEmail("first@example.com", T0);
+        user.ChangeEmail("second@example.com", T0.AddDays(5));
+        Assert.Equal("ana@student.upt.ro", user.EarlierEmail);
+        Assert.True(user.EmailRecentlyChanged(T0.AddDays(18))); // two weeks from the latest
+        Assert.False(user.EmailRecentlyChanged(T0.AddDays(19)));
+
+        user.ChangeEmail("third@example.com", T0.AddDays(30));
+        Assert.Equal("second@example.com", user.EarlierEmail);
+        user.ChangeEmail("second@example.com", T0.AddDays(31));
+        Assert.Equal((null, false), (user.EarlierEmail, user.EmailRecentlyChanged(T0.AddDays(31))));
+    }
+
+    [Fact]
+    public void An_added_email_keeps_the_UPT_address_as_the_earlier_one()
+    {
+        var other = User.FromUpt("oid-1", null, "Ana", T0);
+        other.AddEmail("ana@example.com", "Ana@student.upt.ro", T0);
+        Assert.Equal(("ana@example.com", "ana@student.upt.ro", true), (other.Email, other.EarlierEmail, other.EmailRecentlyChanged(T0)));
+
+        var own = User.FromUpt("oid-2", null, "Ana", T0);
+        own.AddEmail("ana@student.upt.ro", "ana@student.upt.ro", T0);
+        Assert.False(own.EmailRecentlyChanged(T0));
+
+        var none = User.FromUpt("oid-3", null, "Ana", T0);
+        none.AddEmail("ana@example.com", null, T0);
+        Assert.Equal((null, true), (none.EarlierEmail, none.EmailRecentlyChanged(T0)));
+    }
+
+    [Fact]
+    public void A_UPT_link_stands_for_the_owner_when_it_made_the_account_has_its_address_or_is_two_weeks_old()
+    {
+        static UserIdentity Link(User user, string email, DateTimeOffset at) => new(user.Id, UserIdentity.UptMicrosoft, "oid-1", email, at);
+        var byUpt = User.FromUpt("oid-1", "ana@student.upt.ro", "Ana", T0);
+        var byEmail = User.FromEmail("ana@example.com", T0);
+        var byUptAddress = User.FromEmail("ana@student.upt.ro", T0);
+        var later = T0.AddDays(1);
+
+        Assert.True(Link(byUpt, "ana@student.upt.ro", T0).StandsForOwner(byUpt, later));
+        Assert.True(Link(byUptAddress, "ana@student.upt.ro", later).StandsForOwner(byUptAddress, later));
+        Assert.False(Link(byEmail, "ana@student.upt.ro", later).StandsForOwner(byEmail, later));
+        Assert.False(Link(byEmail, "ana@student.upt.ro", later).StandsForOwner(byEmail, later.AddDays(13)));
+        Assert.True(Link(byEmail, "ana@student.upt.ro", later).StandsForOwner(byEmail, later.AddDays(14)));
     }
 
     [Theory]
