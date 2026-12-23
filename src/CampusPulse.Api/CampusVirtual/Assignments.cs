@@ -28,10 +28,11 @@ public enum CampusVirtualGrading
 /// how the teacher grades it; <see cref="MaxGrade"/> the points it is graded out of (only for points).
 /// <see cref="ExtensionDue"/>: the student's extension (until then they may still submit, whatever <see cref="DueAt"/> and
 /// <see cref="CutoffAt"/> say): fresh in the assignment's detail; in the list, as the student's own read of the assignment last
-/// said it, null when unknown or none (Moodle's lists don't give it; CampusPulse-ro/api#122).</summary>
+/// said it, null when unknown or none (Moodle's lists don't give it; CampusPulse-ro/api#122). <see cref="GroupWork"/>: a group
+/// hands in one submission together, so what is saved replaces it for everyone in the group.</summary>
 public sealed record CampusVirtualAssignment(long Id, long Cmid, long CourseId, string CourseName, string Name, DateTimeOffset? OpensAt,
     DateTimeOffset? DueAt, DateTimeOffset? CutoffAt, bool Drafts, string? Statement, CampusVirtualOnlineTextRules? OnlineText,
-    CampusVirtualFileRules? Files, CampusVirtualGrading Grading, double? MaxGrade, DateTimeOffset? ExtensionDue);
+    CampusVirtualFileRules? Files, CampusVirtualGrading Grading, double? MaxGrade, DateTimeOffset? ExtensionDue, bool GroupWork);
 
 public enum CampusVirtualSubmissionStatus
 {
@@ -70,8 +71,8 @@ public enum CampusVirtualNotEditable
     NothingToSubmit,
     NotAllowed,
 
-    /// <summary>It needs something CampusPulse can't send (a database's required file, picture or location field): done on
-    /// Campus Virtual.</summary>
+    /// <summary>CampusPulse can't do it safely, so it is done on Campus Virtual: a group assignment, or a database's required
+    /// file, picture or location field.</summary>
     NeedsCampusVirtual,
 }
 
@@ -240,7 +241,7 @@ public static class Assignments
                 : null,
             files,
             grade > 0 ? CampusVirtualGrading.Points : grade < 0 ? CampusVirtualGrading.Scale : CampusVirtualGrading.None,
-            grade > 0 ? grade : null, null);
+            grade > 0 ? grade : null, null, MoodleJson.Number(raw, "teamsubmission") == 1);
     }
 
     /// <summary>Moodle's type groups (<c>core_filetypes</c>), only the common ones and only the extensions of each that
@@ -342,7 +343,8 @@ public static class Assignments
     /// and settings, so the API never sends a write Moodle would refuse.</summary>
     public static CampusVirtualActions Allowed(CampusVirtualAssignment rules, SubmissionState state, DateTimeOffset now)
     {
-        var submitForGrading = rules.Drafts && state.CanSubmit && state.Status == CampusVirtualSubmissionStatus.Draft && !state.Locked;
+        var submitForGrading = rules.Drafts && state.CanSubmit && state.Status == CampusVirtualSubmissionStatus.Draft && !state.Locked
+            && !rules.GroupWork;
         CampusVirtualNotEditable? reason = null;
         if (rules.OnlineText is null && rules.Files is null)
         {
@@ -364,6 +366,12 @@ public static class Assignments
         else if (!state.CanEdit)
         {
             reason = state.Status == CampusVirtualSubmissionStatus.Submitted ? CampusVirtualNotEditable.Submitted : CampusVirtualNotEditable.NotAllowed;
+        }
+        else if (rules.GroupWork)
+        {
+            // The group's work is in lastattempt.teamsubmission, not in the student's own record this state is read from: a
+            // save would put the student's empty one over their teammates' text and files (CampusPulse-ro/api#147).
+            reason = CampusVirtualNotEditable.NeedsCampusVirtual;
         }
 
         return new CampusVirtualActions(reason is null, submitForGrading, reason);

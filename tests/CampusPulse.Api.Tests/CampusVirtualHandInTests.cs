@@ -103,6 +103,33 @@ public sealed class CampusVirtualHandInTests(PostgresAppFactory factory) : IClas
     }
 
     [PostgresFact]
+    public async Task Nothing_is_sent_for_a_group_assignment()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(5, 50, Course, "Team project", onlineText: true, files: true, group: true)]);
+        app.Moodle.Submissions[5] = new FakeMoodle.Submission { Status = "draft" };
+
+        var detail = await app.Read<CampusVirtualAssignmentDetail>(await app.Get(student, $"/me/campus-virtual/courses/{Course}/assignments/5"));
+        Assert.True(detail.Assignment.GroupWork);
+        Assert.Equal(new CampusVirtualActions(false, false, CampusVirtualNotEditable.NeedsCampusVirtual), detail.Actions);
+
+        async Task Refused(HttpResponseMessage response)
+        {
+            var (status, type, body) = await CampusVirtualApp.ProblemOf(response);
+            Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-not-allowed", "needsCampusVirtual"), (status, type, body.GetProperty("reason").GetString()));
+        }
+
+        await Refused(await app.Save(student, Course, 5, files: [("mine.pdf", [1])]));
+        await Refused(await app.Save(student, Course, 5, text: "mine"));
+        await Refused(await app.Accounts.Send(HttpMethod.Post, $"/me/campus-virtual/courses/{Course}/assignments/5/submission/submit-for-grading",
+            new { acceptStatement = true }, student.AccessToken));
+        Assert.Empty(app.Moodle.CallsOf(MoodleFunctions.SaveSubmission));
+        Assert.Empty(app.Moodle.CallsOf(MoodleFunctions.SubmitForGrading));
+        Assert.Empty(app.Moodle.CallsOf("upload"));
+    }
+
+    [PostgresFact]
     public async Task A_save_finishes_and_is_read_again_after_the_client_goes()
     {
         using var app = new CampusVirtualApp(factory);
