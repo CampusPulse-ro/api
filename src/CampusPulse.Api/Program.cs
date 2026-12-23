@@ -206,6 +206,7 @@ app.UseCors();
 app.UseAuthentication();
 app.UseCampusPulseRateLimiting();
 app.UseRequestTimeouts();
+app.UseMiddleware<CampusPulse.Api.CampusVirtual.CampusVirtualPlaces>();
 app.UseAuthorization();
 
 // Served in every environment, not only Development: this document is the contract the
