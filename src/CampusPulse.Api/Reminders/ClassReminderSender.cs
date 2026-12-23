@@ -179,7 +179,13 @@ public sealed partial class ClassReminderSender(IServiceScopeFactory scopes, Tim
             {
                 // High priority: it's due in minutes, and Android may hold a normal one back. Worth delivering only
                 // until the class starts.
-                messages.Add((device, new PushMessage(device.Token, title, body) { Data = data, HighPriority = true, TimeToLive = left }));
+                messages.Add((device, new PushMessage(device.Token, title, body)
+                {
+                    Data = data,
+                    HighPriority = true,
+                    TimeToLive = left,
+                    ChannelId = device.ChannelFor(PushChannels.Default),
+                }));
                 owners.Add(i);
             }
         }

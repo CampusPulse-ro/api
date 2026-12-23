@@ -59,6 +59,10 @@ public sealed partial class PushDevice
     /// none for an app from before they existed. A push names one only when it is here.</summary>
     public List<string> Channels { get; private set; } = [];
 
+    /// <summary><paramref name="channel"/> for a push to this device, or null when its app didn't make it (Android shows
+    /// nothing on a channel that isn't there).</summary>
+    public string? ChannelFor(string channel) => Channels.Contains(channel) ? channel : null;
+
     /// <summary>The app registered this token again, possibly for another student (who signed in on
     /// this phone): it belongs to <paramref name="userId"/> from now on. <paramref name="channels"/> replaces
     /// what it listed before.</summary>

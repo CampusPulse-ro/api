@@ -524,7 +524,8 @@ Android's settings without the others:
 | `activity-reminders` | `quizOpens`, `signupOpens` |
 
 Android shows nothing for a push to a channel the phone doesn't have. So a push names its channel only when that
-device listed it in its last registration; for an older app it names none, and arrives on `default`. Ids the API
+device listed it in its last registration. For an older app it names none, and Android shows it on a
+"Miscellaneous" channel of its own (Firebase's fallback), not on `default`. Ids the API
 doesn't know are ignored. A message's push also carries `tag` and `threadId` = `conversation:<id>`. `tag` (Android)
 makes the latest one replace the one shown for that conversation. `threadId` stacks the notifications that share it:
 on iOS, where nothing is replaced, a conversation's messages; on Android (from `expo-notifications` 58.1.1) it changes

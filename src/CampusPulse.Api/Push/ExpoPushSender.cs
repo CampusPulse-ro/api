@@ -164,7 +164,7 @@ public sealed partial class ExpoPushSender(HttpClient client, ILogger<ExpoPushSe
     private static partial void LogUnreachable(ILogger logger, string operation, string reason);
 
     /// <summary>One message as Expo reads it. The optional fields are left out when not set: Expo then applies each
-    /// platform's default (normal priority on Android, four weeks to live, the app's default channel). <c>tag</c> is Android's
+    /// platform's default (normal priority on Android, four weeks to live, Android's own channel for pushes that name none). <c>tag</c> is Android's
     /// (a notification with the same tag replaces the one shown); <c>threadId</c> stacks those that share it, on both platforms
     /// (on Android only with expo-notifications 58.1.1 or later, and there the tag leaves one per thread).</summary>
     private sealed record ExpoMessage(

@@ -51,10 +51,11 @@ public sealed partial class PushDelivery(CampusPulseDbContext db, IPushSender se
     /// message.</summary>
     public static bool CertainlyNotSent(string? errorCode) => errorCode is PushErrors.RequestFailed;
 
-    /// <summary>The same notification to each of <paramref name="devices"/>.</summary>
+    /// <summary>The same notification to each of <paramref name="devices"/>, on the app's default channel.</summary>
     public async Task<PushDeliveryResult> SendAsync(IReadOnlyList<PushDevice> devices, string title, string body,
         CancellationToken cancellationToken) =>
-        PushDeliveryResult.Of(await SendEachAsync([.. devices.Select(d => (d, new PushMessage(d.Token, title, body)))], cancellationToken));
+        PushDeliveryResult.Of(await SendEachAsync([.. devices.Select(d => (d, new PushMessage(d.Token, title, body) { ChannelId = d.ChannelFor(PushChannels.Default) }))],
+            cancellationToken));
 
     /// <summary>Each message to its device (the message's <c>To</c> is that device's token), in batches as the push
     /// service takes them. Returns one ticket per message, in the same order.</summary>

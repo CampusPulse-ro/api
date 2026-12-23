@@ -75,7 +75,7 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
                 },
                 HighPriority = p.First.Kind == NotificationKind.Message,
                 TimeToLive = TimeSpan.FromDays(1),
-                ChannelId = ChannelOf(p.First.Kind) is var channel && d.Channels.Contains(channel) ? channel : null,
+                ChannelId = d.ChannelFor(ChannelOf(p.First.Kind)),
                 // The latest message of a conversation takes the place of the one before it.
                 Thread = p.First.Kind == NotificationKind.Message ? p.First.Target : null,
             })))

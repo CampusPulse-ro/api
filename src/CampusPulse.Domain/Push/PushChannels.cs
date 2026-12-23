@@ -7,7 +7,8 @@ namespace CampusPulse.Domain.Push;
 /// </summary>
 public static class PushChannels
 {
-    /// <summary>Class reminders. Every version of the app has it, and Expo uses it when a push names no channel.</summary>
+    /// <summary>Class reminders. Every version of the app made it, but a push has to name it like the others: Android puts one
+    /// that names no channel on a "Miscellaneous" channel of its own.</summary>
     public const string Default = "default";
 
     public const string Messages = "messages";
