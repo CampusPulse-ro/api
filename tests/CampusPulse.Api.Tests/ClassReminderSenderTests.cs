@@ -314,27 +314,38 @@ public sealed class ClassReminderSenderTests(ImportedTimetable timetable) : ICla
         Assert.EndsWith(" in 10 min", Title(Assert.Single(MessagesTo(expo, token))));
     }
 
-    /// <summary>An answer that can't be read (or a timeout) may hide an accepted message: the reminder stays recorded
-    /// rather than risk a second notification.</summary>
+    /// <summary>An answer that can't be read (or a timeout) may hide an accepted message: sent again a few times at most, each copy
+    /// taking the place of the one before on the phone (api#179).</summary>
     [PostgresFact]
-    public async Task An_unreadable_answer_is_not_sent_again()
+    public async Task An_unreadable_answer_is_sent_again_twice_at_most_and_replaces_the_first()
     {
         await ClearReminders();
         var expo = new StubPushHandler();
         var clock = new TestClock(November25At0800 - TimeSpan.FromMinutes(15) + TimeSpan.FromSeconds(30));
         using var app = Start(expo, clock);
-        var (_, userId, token) = await Student(app.Client, minutesBefore: 15);
+        var (oid, userId, token) = await Student(app.Client, minutesBefore: 15);
+        var iphone = NewToken();
+        Assert.Equal(HttpStatusCode.Created, (await app.Client.SendAsync(Request(HttpMethod.Post, "/me/devices", oid, new { token = iphone, platform = "ios" }))).StatusCode);
         expo.Respond = call => call.Path == "/--/api/v2/push/send"
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>busy</html>") }
             : expo.Default(call);
 
-        Assert.Equal(new ClassReminderTick(Due: 1, Sent: 0, AlreadySent: 0, Retrying: 0), await app.Sender.TickAsync(default));
-        expo.Respond = expo.Default;
-        clock.Advance(TimeSpan.FromMinutes(1));
-        Assert.Equal(ClassReminderTick.Nothing, await app.Sender.TickAsync(default));
+        foreach (var retrying in new[] { 1, 1, 0 })
+        {
+            Assert.Equal(new ClassReminderTick(Due: 1, Sent: 0, AlreadySent: 0, Retrying: retrying), await app.Sender.TickAsync(default));
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
 
-        Assert.Single(MessagesTo(expo, token));
+        Assert.Equal(ClassReminderTick.Nothing, await app.Sender.TickAsync(default));
         Assert.Equal(1, await SentRows(userId));
+        var (android, ios) = (MessagesTo(expo, token), MessagesTo(expo, iphone));
+        Assert.Equal((3, 3), (android.Count, ios.Count));
+        var key = Assert.Single(android.Select(m => m.GetProperty("tag").GetString()).Distinct())!;
+        Assert.StartsWith("class:20301125:0800:", key, StringComparison.Ordinal);
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(key), 1, 64); // Apple's limit for the collapse id
+        Assert.Equal(key, Assert.Single(ios.Select(m => m.GetProperty("collapseId").GetString()).Distinct()));
+        Assert.All(android, m => Assert.False(m.TryGetProperty("collapseId", out _)));
+        Assert.All(ios, m => Assert.False(m.TryGetProperty("tag", out _)));
     }
 
     [PostgresFact]

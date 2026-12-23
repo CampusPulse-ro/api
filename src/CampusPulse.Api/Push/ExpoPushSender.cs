@@ -31,10 +31,20 @@ public sealed partial class ExpoPushSender(HttpClient client, ILogger<ExpoPushSe
         return tickets;
     }
 
+    /// <summary><see cref="PushMessage.Replaces"/> is one key for two fields: Android replaces the notification shown by its tag, iOS by
+    /// its collapse id (Android's collapse id only merges messages still on their way, of at most four keys for a phone that is
+    /// offline: not used).</summary>
+    private static ExpoMessage Of(PushMessage m)
+    {
+        var ios = m.Platform == PushPlatform.Ios;
+        return new ExpoMessage(m.To, m.Title, m.Body, "default", m.Data, m.HighPriority ? "high" : null,
+            m.TimeToLive is { } ttl ? Math.Max(1, (int)Math.Ceiling(ttl.TotalSeconds)) : null, m.ChannelId, (ios ? null : m.Replaces) ?? m.Thread, m.Thread,
+            ios ? m.Replaces : null);
+    }
+
     private async Task<IEnumerable<PushTicket>> SendBatchAsync(PushMessage[] batch, CancellationToken cancellationToken)
     {
-        var body = batch.Select(m => new ExpoMessage(m.To, m.Title, m.Body, "default", m.Data, m.HighPriority ? "high" : null,
-            m.TimeToLive is { } ttl ? Math.Max(1, (int)Math.Ceiling(ttl.TotalSeconds)) : null, m.ChannelId, m.Thread, m.Thread)).ToArray();
+        var body = batch.Select(Of).ToArray();
         ExpoResponse<List<ExpoTicket>>? response;
         try
         {
@@ -166,7 +176,8 @@ public sealed partial class ExpoPushSender(HttpClient client, ILogger<ExpoPushSe
     /// <summary>One message as Expo reads it. The optional fields are left out when not set: Expo then applies each
     /// platform's default (normal priority on Android, four weeks to live, Android's own channel for pushes that name none). <c>tag</c> is Android's
     /// (a notification with the same tag replaces the one shown); <c>threadId</c> stacks those that share it, on both platforms
-    /// (on Android only with expo-notifications 58.1.1 or later, and there the tag leaves one per thread).</summary>
+    /// (on Android only with expo-notifications 58.1.1 or later, and there the tag leaves one per thread); <c>collapseId</c> is
+    /// iOS's tag.</summary>
     private sealed record ExpoMessage(
         string To,
         string Title,
@@ -177,7 +188,8 @@ public sealed partial class ExpoPushSender(HttpClient client, ILogger<ExpoPushSe
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Ttl,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ChannelId,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Tag,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ThreadId);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ThreadId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CollapseId);
 
     private sealed record ExpoResponse<T>(T? Data, List<ExpoError?>? Errors);
 

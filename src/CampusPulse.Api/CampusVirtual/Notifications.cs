@@ -30,15 +30,19 @@ public sealed record NotificationSettingsBody(bool Messages, bool Grades, bool A
 public sealed record CampusVirtualUnread(int Messages, int Notifications, DateTimeOffset? PolledAt);
 
 /// <summary>Something the poller found: the inbox item, and the push (whose text may say more than the item keeps: a
-/// message's text travels in the push only, never stored). <see cref="InboxOnly"/>: never pushed, whatever the settings.</summary>
+/// message's text travels in the push only, never stored). <see cref="InboxOnly"/>: never pushed, whatever the settings.
+/// <see cref="TrueUntil"/>: when what it says stops being true ("opens in 10 min": at the opening): it is pushed at high priority
+/// (Android holds a normal one back on a sleeping phone), never delivered later, and takes the place of the one before it about
+/// the same thing.</summary>
 public sealed record NewNotification(NotificationKind Kind, string SourceKey, long? CourseId, string Title, string Body, string? Target,
-    string PushTitle, string PushBody, bool InboxOnly = false);
+    string PushTitle, string PushBody, bool InboxOnly = false, DateTimeOffset? TrueUntil = null);
 
 /// <summary>
 /// Stores what the poller found in the student's inbox, once per <see cref="NewNotification.SourceKey"/>, and pushes the
-/// new ones to the student's phones (Expo, the devices of <c>/me/devices</c>) for the kinds they keep on.
+/// new ones to the student's phones (Expo, the devices of <c>/me/devices</c>) for the kinds they keep on; a push that doesn't get
+/// through is tried again (<see cref="PushRetries"/>).
 /// </summary>
-public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push, TimeProvider time, ILogger<Notifier> logger)
+public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push, PushRetries retries, TimeProvider time, ILogger<Notifier> logger)
 {
     public async Task<IReadOnlyList<Notification>> AddAsync(Guid userId, IReadOnlyList<NewNotification> found, CancellationToken cancellationToken)
     {
@@ -64,7 +68,7 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
         var settings = await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, cancellationToken)
             ?? new NotificationSettings(userId);
         var devices = await db.PushDevices.AsNoTracking().Where(d => d.UserId == userId).ToListAsync(cancellationToken);
-        var messages = fresh.Zip(rows).Where(p => !p.First.InboxOnly && settings.Pushes(p.First.Kind))
+        var messages = fresh.Zip(rows).Where(p => !p.First.InboxOnly && settings.Pushes(p.First.Kind) && !(p.First.TrueUntil <= now))
             .SelectMany(p => devices.Select(d => (d, new PushMessage(d.Token, p.First.PushTitle, p.First.PushBody)
             {
                 Data = new Dictionary<string, string>
@@ -73,14 +77,15 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
                     ["notificationId"] = p.Second.Id.ToString("D"),
                     ["target"] = p.First.Target ?? "",
                 },
-                HighPriority = p.First.Kind == NotificationKind.Message,
-                TimeToLive = TimeSpan.FromDays(1),
+                HighPriority = p.First.Kind == NotificationKind.Message || p.First.TrueUntil is not null,
+                TimeToLive = p.First.TrueUntil - now is { } left && left < TimeSpan.FromDays(1) ? left : TimeSpan.FromDays(1),
                 ChannelId = d.ChannelFor(ChannelOf(p.First.Kind)),
                 // The latest message of a conversation takes the place of the one before it.
                 Thread = p.First.Kind == NotificationKind.Message ? p.First.Target : null,
-            })))
+            }.ReplacingOn(d, p.First.TrueUntil is null ? null : p.First.Target))))
             .ToList();
         var tickets = messages.Count > 0 ? await push.SendEachAsync(messages, cancellationToken) : [];
+        retries.Add(messages.Zip(tickets).Select(p => (p.First.d, p.First.Item2, p.Second)));
         LogPushed(logger, userId, rows.Count, tickets.Count(t => t.Ok), tickets.Count(t => !t.Ok));
         return rows;
     }

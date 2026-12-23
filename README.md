@@ -549,7 +549,9 @@ Android shows nothing for a push to a channel the phone doesn't have. So a push 
 device listed it in its last registration. For an older app it names none, and Android shows it on a
 "Miscellaneous" channel of its own (Firebase's fallback), not on `default`. Ids the API
 doesn't know are ignored. A message's push also carries `tag` and `threadId` = `conversation:<id>`. `tag` (Android)
-makes the latest one replace the one shown for that conversation. `threadId` stacks the notifications that share it:
+makes the latest one replace the one shown for that conversation. An opening's (`quizOpens`, `signupOpens`) and a class
+reminder's carry a key of their own as `tag` on Android and `collapseId` on iOS, so "is open" replaces "opens in 10 min"
+and a push sent twice shows once; an opening's `tag` is its `target`. `threadId` stacks the notifications that share it:
 on iOS, where nothing is replaced, a conversation's messages; on Android (from `expo-notifications` 58.1.1) it changes
 nothing, since `tag` leaves at most one per conversation.
 
@@ -565,6 +567,10 @@ nothing, since `tag` leaves at most one per conversation.
 - **A device that registered again after a message was sent is never deleted for that message.** A
   reinstall can bring the same Expo token back, so a late `DeviceNotRegistered` (ticket or receipt)
   deletes the device only if its last registration is older than the send.
+
+- **A push that doesn't get through is tried again** (`PushRetries`, #179): after 30 s, then twice as long each time up to
+  5 minutes, while it is worth sending and at most 2 hours. After a timeout Expo may have taken it, so it is sent again at most
+  3 times, and only when the second copy replaces the first. Kept in memory: a restart forgets them, the inbox doesn't.
 
 **Logs** carry counts and Expo's error codes (`DeviceNotRegistered`, `MessageTooBig`, a failed
 request's `PUSH_TOO_MANY_EXPERIENCE_IDS`…) only, never a push token, user id or email. Expo's own
@@ -618,8 +624,8 @@ statement per tick, just before it goes out, and a recorded one is never sent ag
 - A grid class and a picked offer of the same subject at the same time are one reminder.
 - When the push service certainly didn't take it (unreachable, or it refused the whole request: `RequestFailed`),
   the record is dropped and the next tick tries again while the class hasn't started. A timeout (`TimedOut`) or an
-  answer that can't be read (`MalformedResponse`) may hide an accepted message, so those stay recorded: a missed
-  reminder rather than a doubled one.
+  answer that can't be read (`MalformedResponse`) may hide an accepted message: those are tried again at most twice, and a
+  second copy takes the place of the first on the phone (`tag`, `collapseId`; #179).
 - From the record to the send, a tick runs to its end even when the API is stopping (a deploy). A crash in
   between loses those reminders rather than sending them twice.
 - Records are deleted after 2 days, and with the account.
@@ -1102,7 +1108,8 @@ What it finds, each once (a unique source key per student):
   seen. Left out: the receipt of the student's own hand-in (`submissionreceipt`), a forum notification about a
   discussion already announced, and grading ones (`feedbackavailable`, quiz graded), which bring the grades check
   forward instead, so the grade itself is told.
-- **quizOpens**, **signupOpens**: the openings the student watches ([watches](#watches)), at their minute, whatever
+- **quizOpens**, **signupOpens**: the openings the student watches ([watches](#watches)), at their minute, pushed with high
+  priority and never after they stop being true (the opening, the closing), whatever
   the polls above; and, in the inbox only, the quizzes of their courses about to open that they didn't watch.
 - Nothing from before the student connected: the first poll of each kind is the baseline.
 - Grades and counts cover the student's current courses (not ended) that the courses list has kept a row for: the
