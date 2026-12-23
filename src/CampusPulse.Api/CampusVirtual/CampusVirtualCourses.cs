@@ -495,8 +495,8 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
         var categoryNames = new Dictionary<long, string>();
         try
         {
-            var items = await moodle.ReadAsync(open.Session, MoodleFunctions.GradeItemCategories, new MoodleParams().Add("courseid", courseId),
-                cancellationToken);
+            var items = Grades.ShowsCategoryNames(body) ? await moodle.ReadAsync(open.Session, MoodleFunctions.GradeItemCategories,
+                new MoodleParams().Add("courseid", courseId), cancellationToken) : default;
             foreach (var item in MoodleJson.Array(items, "gradeItems"))
             {
                 if (MoodleJson.Number(item, "id") is { } id && MoodleJson.String(item, "category") is { } name)

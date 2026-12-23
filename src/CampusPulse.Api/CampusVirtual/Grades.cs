@@ -5,27 +5,48 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <summary>
 /// A student's grades in a course (CampusPulse-ro/api#86), from <c>gradereport_user_get_grade_items</c>: raw numbers,
 /// never Campus Virtual's localised strings ("8,50"); items grouped by category, with each category's subtotal (its
-/// <c>category</c> item) and name (from <c>core_grades_get_gradeitems</c>); hidden items left out; the course total apart.
+/// <c>category</c> item) and name (from <c>core_grades_get_gradeitems</c>, asked only when one shows:
+/// <see cref="ShowsCategoryNames"/>); hidden items left out; the course total apart.
 /// "New" is a grade that appeared or changed since the student's last visit to the course, by what CampusPulse kept.
 /// </summary>
 public static class Grades
 {
+    /// <summary>Whether <see cref="Build"/> shows a category's name: only when the report has an item in one below the course's own
+    /// (whose heading has none). Otherwise the names needn't be asked for (api#230).</summary>
+    public static bool ShowsCategoryNames(JsonElement body)
+    {
+        var items = Shown(body);
+        var top = TopCategory(items);
+        return items.Where(IsGraded).Any(i => CategoryOf(i, top) != top);
+    }
+
+    /// <summary>The report's items without the hidden ones.</summary>
+    private static List<JsonElement> Shown(JsonElement body) => [.. MoodleJson.Array(MoodleJson.Array(body, "usergrades").FirstOrDefault(), "gradeitems")
+        .Where(i => MoodleJson.Bool(i, "gradeishidden") != true)];
+
+    /// <summary>The course's own category; null when the report doesn't have the course's total.</summary>
+    private static long? TopCategory(List<JsonElement> items) =>
+        items.FirstOrDefault(i => MoodleJson.String(i, "itemtype") == "course") is { ValueKind: JsonValueKind.Object } course ? MoodleJson.Number(course, "iteminstance") : null;
+
+    /// <summary>Something graded, not a category's or the course's total.</summary>
+    private static bool IsGraded(JsonElement item) => MoodleJson.String(item, "itemtype") is not ("course" or "category");
+
+    private static long CategoryOf(JsonElement item, long? top) => MoodleJson.Number(item, "categoryid") ?? top ?? 0;
+
     public static (CampusVirtualGrades Grades, IReadOnlyDictionary<long, CampusVirtualGradeSeen> Seen) Build(Guid userId, long courseId,
         JsonElement body, IReadOnlyDictionary<long, string> categoryNames, CampusVirtualFiles files,
         IReadOnlyDictionary<long, CampusVirtualGradeSeen>? previous, DateTimeOffset? lastVisit, DateTimeOffset now)
     {
-        var raw = MoodleJson.Array(body, "usergrades").FirstOrDefault();
-        var items = MoodleJson.Array(raw, "gradeitems").Where(i => MoodleJson.Bool(i, "gradeishidden") != true).ToList();
+        var items = Shown(body);
         var seen = new Dictionary<long, CampusVirtualGradeSeen>();
 
         var course = items.FirstOrDefault(i => MoodleJson.String(i, "itemtype") == "course");
-        var topCategory = course.ValueKind == JsonValueKind.Object ? MoodleJson.Number(course, "iteminstance") : null;
+        var topCategory = TopCategory(items);
         var totals = items.Where(i => MoodleJson.String(i, "itemtype") == "category" && MoodleJson.Number(i, "iteminstance") is not null)
             .GroupBy(i => MoodleJson.Number(i, "iteminstance")!.Value).ToDictionary(g => g.Key, g => g.First());
 
         var categories = new List<CampusVirtualGradeCategory>();
-        foreach (var group in items.Where(i => MoodleJson.String(i, "itemtype") is not ("course" or "category"))
-                     .GroupBy(i => MoodleJson.Number(i, "categoryid") ?? topCategory ?? 0))
+        foreach (var group in items.Where(IsGraded).GroupBy(i => CategoryOf(i, topCategory)))
         {
             var list = new List<CampusVirtualGradeItem>();
             foreach (var item in group)

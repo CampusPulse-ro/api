@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -369,6 +370,22 @@ public sealed class CampusVirtualCourseRulesTests
 
         var (c3, _) = Build("c3", 5, new() { [24] = CampusVirtualPart.Course, [25] = CampusVirtualPart.Lab });
         Assert.Equal(CampusVirtualContentsMode.Parts, c3.Mode);
+    }
+
+    /// <summary>Where the names aren't asked for, they would have changed nothing.</summary>
+    [Theory]
+    [InlineData(7L, false)] // the course's own category
+    [InlineData(null, false)] // none said: the course's own
+    [InlineData(8L, true)]
+    public void Category_names_matter_only_below_the_courses_own_category(long? category, bool shown)
+    {
+        var item = $$"""{ "id": 134, "itemname": "Tema 1", "itemtype": "manual", "categoryid": {{category?.ToString(CultureInfo.InvariantCulture) ?? "null"}}, "graderaw": 8, "grademin": 0, "grademax": 10 }""";
+        using var report = JsonDocument.Parse($$"""{ "usergrades": [ { "gradeitems": [ {{item}}, { "id": 130, "itemtype": "course", "iteminstance": 7, "graderaw": 8 } ] } ] }""");
+        string Json(Dictionary<long, string> names) => JsonSerializer.Serialize(
+            Grades.Build(Guid.Empty, 3, report.RootElement, names, Files(), null, null, DateTimeOffset.UnixEpoch).Grades);
+
+        Assert.Equal(shown, Grades.ShowsCategoryNames(report.RootElement));
+        Assert.Equal(shown, Json([]) != Json(new() { [134] = "Laborator" }));
     }
 
     [Fact]
@@ -784,6 +801,44 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
         var none = await lab.App.Read<CampusVirtualGrades>(await lab.App.Get(student, "/me/campus-virtual/courses/6/grades"));
         Assert.Equal((false, 0), (none.Available, none.Categories.Count));
     }
+
+    /// <summary>The categories' names are asked for only when a heading shows one: a graded item in a category below the course's own
+    /// (api#230).</summary>
+    [PostgresFact]
+    public async Task Category_names_are_asked_for_only_where_a_heading_shows_one()
+    {
+        using var lab = new LabApp(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        var answer = LabFixtures.Response("gradereport_user_get_grade_items", "c1");
+        lab.App.Moodle.Answers["gradereport_user_get_grade_items"] = _ => answer.DeepClone();
+        var homework2 = answer["usergrades"]![0]!["gradeitems"]!.AsArray().Single(i => (long)i!["id"]! == 45)!;
+        lab.App.Moodle.Answers["core_grades_get_gradeitems"] = _ => new JsonObject
+        {
+            // As the lab answered for a category "Laborator & teme" (2026-12-23).
+            ["gradeItems"] = new JsonArray(new JsonObject { ["id"] = "45", ["itemname"] = "Homework 2", ["category"] = "Laborator &amp; teme" }),
+            ["warnings"] = new JsonArray(),
+        };
+        async Task<(IEnumerable<string?> Headings, int Asked)> Read()
+        {
+            var grades = await lab.App.Read<CampusVirtualGrades>(await lab.App.Get(student, "/me/campus-virtual/courses/3/grades"));
+            Assert.Contains(grades.Categories.SelectMany(c => c.Items), i => i.Cmid == 85);
+            return (grades.Categories.Select(c => c.Name).ToList(), lab.App.Moodle.CallsOf("core_grades_get_gradeitems").Count());
+        }
+
+        var (headings, asked) = await Read(); // everything in the course's own category
+        Assert.Equal(([null], 0), (headings, asked), HeadingsAndAsked);
+
+        homework2["categoryid"] = 8;
+        (headings, asked) = await Read();
+        Assert.Equal(([null, "Laborator & teme"], 1), (headings, asked), HeadingsAndAsked);
+
+        homework2["gradeishidden"] = true; // not shown, nor is its category
+        (headings, asked) = await Read();
+        Assert.Equal(([null], 1), (headings, asked), HeadingsAndAsked);
+    }
+
+    private static bool HeadingsAndAsked((IEnumerable<string?> Headings, int Asked) a, (IEnumerable<string?> Headings, int Asked) b) =>
+        a.Asked == b.Asked && a.Headings.SequenceEqual(b.Headings);
 
     [PostgresFact]
     public async Task An_activity_shows_what_its_kind_has()
