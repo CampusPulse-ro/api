@@ -830,8 +830,9 @@ What the student is told (the inbox and a push, kinds below; `target` opens the 
   With `reminders` off none are followed or told.
 
 The poller reads a watch only when it is due: 10 minutes before a quiz opens, at the opening, and every 6 hours before
-that in case the teacher moved it, never twice within a minute; at most 20 a tick (`MaxWatchesPerTick`), so within 15 s
-of the minute, through **the global cap**. A moved opening reschedules it (and a quiz's "soon" goes again for the new
+that in case the teacher moved it, never twice within a minute; on a timer of its own (every 10 s, `WatchTickSeconds`), 4
+students at once and 20 watches a round (`MaxWatchesPerTick`), round after round while more are due, its calls ahead of the
+other checks: a poll that takes long doesn't hold up an opening. A moved opening reschedules it (and a quiz's "soon" goes again for the new
 time); an activity that closed, or that Campus Virtual no longer shows the student, ends its watch without a notice.
 Each notice is once (its source key names the activity and the opening), saved together with the watch's new state,
 and the watch changes only once everything for its notice was read (a sign-up's places that can't be read leave them
@@ -1112,9 +1113,11 @@ the inbox or the badges in the last 15 minutes (`active_at`, the database's cloc
 | Counts (handed in, attempted) | 6 h, and at the next tick after a save through the API | 6 h |
 | Upcoming quizzes (followed for "opens soon", [watches](#watches)) | 6 h | 6 h |
 
-A tick every 15 s (`TickSeconds`) takes at most 30 students with checks due (`MaxStudentsPerTick`, the most overdue
-first) and polls them one at a time, so their calls share **the global cap** (below) with the students' own requests;
-a counts check costs one call per course. A refused token marks the connection `reconnect` and
+A tick every 15 s (`TickSeconds`) takes at most 30 students with checks due (`MaxStudentsPerTick`), the latest first for how
+often they should be polled, and polls 4 of them at once (`StudentsAtOnce`); their calls go after the students' own requests
+([limits](#campus-virtual-limits-and-timeouts)). A model of this with 500 connected students, a tenth of them using the app,
+at 0.3 s a call: messages every 1.5 min for those (35 min when students were polled one at a time), 14 min for the others,
+5.5 calls a second of the 8. A counts check costs one call per course. A refused token marks the connection `reconnect` and
 stops polling it. `CampusVirtual__Poller__Enabled=false` turns it off (the tests do). Items are kept **90 days**.
 Tables: `notifications`, `notification_settings`, `campus_virtual_poll_states`, `campus_virtual_watches`, all deleted
 with the account. Logs:

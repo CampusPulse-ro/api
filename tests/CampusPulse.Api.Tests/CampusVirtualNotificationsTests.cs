@@ -79,6 +79,21 @@ public sealed class CampusVirtualPollingRulesTests
         Assert.Equal(PollChecks.Grades | PollChecks.Counts, rates.Due(graded, Now));
     }
 
+    /// <summary>Who is polled first: the latest for how often they should be, not whoever was looked at longest ago
+    /// (api#164).</summary>
+    [Fact]
+    public void A_student_using_the_app_isnt_behind_the_idle_ones()
+    {
+        var rates = new CampusVirtualPollerOptions();
+        double Late(TimeSpan? active, TimeSpan last) => rates.Lateness(State(active, last), Now);
+
+        Assert.Equal(1, Late(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(60)));
+        Assert.Equal(1, Late(null, TimeSpan.FromMinutes(10)));
+        Assert.True(Late(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)) > Late(null, TimeSpan.FromMinutes(15)));
+        Assert.True(Late(null, TimeSpan.FromMinutes(30)) > Late(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+        Assert.Equal(double.MaxValue, rates.Lateness(null, Now)); // never polled
+    }
+
     [Fact]
     public void Campus_virtuals_own_notifications_are_told_apart()
     {

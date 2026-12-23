@@ -53,16 +53,31 @@ public sealed class CampusVirtualPollerOptions
     /// <summary>How often the student's upcoming quizzes are looked for (api#101: followed for an inbox-only "opens soon").</summary>
     public int QuizzesHours { get; set; } = 6;
 
-    /// <summary>At most this many students a tick; the rest wait for the next (the most overdue first).</summary>
+    /// <summary>At most this many students a tick; the rest wait for the next (the latest first: <see cref="Lateness"/>).</summary>
     public int MaxStudentsPerTick { get; set; } = 30;
 
-    /// <summary>At most this many watches (api#99) read a tick; the rest wait for the next (the most overdue first).</summary>
+    /// <summary>How many students are polled at once, and as many whose watches are read.</summary>
+    public int StudentsAtOnce { get; set; } = 4;
+
+    /// <summary>How often the watches (api#99) are looked at, on a timer of their own.</summary>
+    public int WatchTickSeconds { get; set; } = 10;
+
+    /// <summary>At most this many watches are read in a round; when more are due, the next round follows at once.</summary>
     public int MaxWatchesPerTick { get; set; } = 20;
+
+    /// <summary>How late a student's poll is for how often it should be (1: just due; the messages check, the most frequent),
+    /// so that one who uses the app isn't behind everyone who doesn't. A student never polled goes first.</summary>
+    public double Lateness(CampusVirtualPollState? state, DateTimeOffset now) => state?.MessagesAt is { } last
+        ? (now - last) / (IsActive(state, now) ? TimeSpan.FromSeconds(MessagesActiveSeconds) : TimeSpan.FromMinutes(MessagesIdleMinutes))
+        : double.MaxValue;
+
+    private bool IsActive(CampusVirtualPollState? state, DateTimeOffset now) =>
+        state?.ActiveAt is { } at && now - at <= TimeSpan.FromMinutes(ActiveMinutes);
 
     /// <summary>The checks due for a student now.</summary>
     public PollChecks Due(CampusVirtualPollState? state, DateTimeOffset now)
     {
-        var active = state?.ActiveAt is { } at && now - at <= TimeSpan.FromMinutes(ActiveMinutes);
+        var active = IsActive(state, now);
         bool Old(DateTimeOffset? last, TimeSpan every) => last is null || now - last >= every;
         var checks = PollChecks.None;
         if (Old(state?.MessagesAt, active ? TimeSpan.FromSeconds(MessagesActiveSeconds) : TimeSpan.FromMinutes(MessagesIdleMinutes)))
@@ -473,9 +488,10 @@ public static class Popups
 
 /// <summary>
 /// Polls every connected student's Campus Virtual on the schedule of <see cref="CampusVirtualPollerOptions"/>: a tick every
-/// few seconds picks the students with checks due (the most overdue first, at most <c>MaxStudentsPerTick</c>) and polls
-/// them one at a time, so the global cap on calls to Campus Virtual is shared fairly with the students' own requests. Inbox
-/// items older than 90 days are deleted here.
+/// few seconds picks the students with checks due (the latest first, <see cref="CampusVirtualPollerOptions.Lateness"/>, at most
+/// <c>MaxStudentsPerTick</c>) and polls a few at once (<c>StudentsAtOnce</c>, CampusPulse-ro/api#164); their calls go after the
+/// students' own requests (<see cref="CampusVirtualTurns"/>). The watches (api#99) have a timer of their own, so an "opens now"
+/// waits for no poll. Inbox items older than 90 days are deleted here.
 /// </summary>
 public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, TimeProvider time, IOptions<CampusVirtualPollerOptions> options,
     CampusVirtualConfiguration configuration, ILogger<CampusVirtualPoller> logger) : BackgroundService
@@ -490,12 +506,17 @@ public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, Tim
             return;
         }
 
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(settings.TickSeconds), time);
+        await Task.WhenAll(EveryAsync(settings.TickSeconds, TickAsync, stoppingToken), EveryAsync(settings.WatchTickSeconds, CheckWatchesAsync, stoppingToken));
+    }
+
+    private async Task EveryAsync(int seconds, Func<CancellationToken, Task> tick, CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds), time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
-                await TickAsync(stoppingToken);
+                await tick(stoppingToken);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -516,9 +537,9 @@ public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, Tim
                 .Select(c => c.UserId).ToListAsync(cancellationToken);
             var states = await db.CampusVirtualPollStates.AsNoTracking().Where(s => connected.Contains(s.UserId)).ToDictionaryAsync(s => s.UserId, cancellationToken);
             due = [.. connected
-                .Select(u => (UserId: u, Checks: settings.Due(states.GetValueOrDefault(u), now), Last: states.GetValueOrDefault(u)?.MessagesAt))
+                .Select(u => (UserId: u, Checks: settings.Due(states.GetValueOrDefault(u), now), Late: settings.Lateness(states.GetValueOrDefault(u), now)))
                 .Where(d => d.Checks != PollChecks.None)
-                .OrderBy(d => d.Last ?? DateTimeOffset.MinValue)
+                .OrderByDescending(d => d.Late)
                 .Take(settings.MaxStudentsPerTick)
                 .Select(d => (d.UserId, d.Checks))];
             if (now - _cleanedAt >= TimeSpan.FromHours(1))
@@ -530,33 +551,56 @@ public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, Tim
             }
         }
 
-        // Watches (api#99) at their exact minute, whatever the students' polls.
-        await using (var scope = scopes.CreateAsyncScope())
-        {
-            try
-            {
-                await scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>().CheckDueAsync(
-                    scope.ServiceProvider.GetRequiredService<CampusVirtualConnections>(), settings.MaxWatchesPerTick, cancellationToken);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                LogWatchesFailed(logger, e);
-            }
-        }
-
-        foreach (var (userId, checks) in due)
+        await Parallel.ForEachAsync(due, AtOnce(cancellationToken), async (student, token) =>
         {
             await using var scope = scopes.CreateAsyncScope();
             try
             {
-                await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(userId, checks, cancellationToken);
+                await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(student.UserId, student.Checks, token);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                LogPollFailed(logger, userId, e);
+                LogPollFailed(logger, student.UserId, e);
+            }
+        });
+    }
+
+    /// <summary>The watches that are due, a few students at once, round after round while a round is full (a lab-slot sign-up many
+    /// wait for).</summary>
+    public async Task CheckWatchesAsync(CancellationToken cancellationToken)
+    {
+        const int MaxRounds = 25; // a round that keeps failing isn't tried forever; the next tick is seconds away
+        var settings = options.Value;
+        for (var round = 0; round < MaxRounds; round++)
+        {
+            IReadOnlyList<(Guid UserId, IReadOnlyList<(CampusVirtualWatchKind, long)> Watches)> due;
+            await using (var scope = scopes.CreateAsyncScope())
+            {
+                due = await scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>().DueAsync(settings.MaxWatchesPerTick, cancellationToken);
+            }
+
+            await Parallel.ForEachAsync(due, AtOnce(cancellationToken), async (student, token) =>
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                try
+                {
+                    await scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>().CheckStudentAsync(
+                        scope.ServiceProvider.GetRequiredService<CampusVirtualConnections>(), student.UserId, student.Watches, token);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    LogWatchesFailed(logger, e);
+                }
+            });
+            if (due.Sum(s => s.Watches.Count) < settings.MaxWatchesPerTick)
+            {
+                return;
             }
         }
     }
+
+    private ParallelOptions AtOnce(CancellationToken cancellationToken) =>
+        new() { MaxDegreeOfParallelism = options.Value.StudentsAtOnce, CancellationToken = cancellationToken };
 
     [LoggerMessage(EventId = 872, Level = LogLevel.Error, Message = "Campus Virtual poller tick failed")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
