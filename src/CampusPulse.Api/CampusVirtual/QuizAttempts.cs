@@ -11,7 +11,8 @@ namespace CampusPulse.Api.CampusVirtual;
 /// "Clear my choice").</item>
 /// <item><c>severalChoices</c>: <see cref="Choices"/>, the values ticked (none: an empty list).</item>
 /// <item><c>text</c>: <see cref="Text"/> (null: empty), <see cref="Unit"/> one of the question's units.</item>
-/// <item><c>essay</c>: <see cref="Text"/>, HTML for the editor and plain text otherwise; null leaves it as it is.</item>
+/// <item><c>essay</c>: <see cref="Text"/>, HTML for the editor and plain text otherwise; null leaves it as it is (an essay that takes
+/// files only has none: empty is null there).</item>
 /// <item><c>matching</c>: <see cref="Parts"/>, each stem's id → [the option's value] (none: not chosen).</item>
 /// <item><c>ordering</c>: <see cref="Order"/>, every item's key in the student's order (null keeps the order shown, which
 /// Moodle counts as the answer).</item>
@@ -283,9 +284,14 @@ public static class QuizAnswers
     public static (IReadOnlyList<KeyValuePair<string, string>> Fields, CampusVirtualInputProblem? Problem) Essay(ParsedQuizQuestion question,
         QuizQuestionForm form, CampusVirtualQuizEssay essay, int slot, string? text, string? attachments)
     {
-        if (text is not null && essay.Format == CampusVirtualQuizEssayFormat.None)
+        if (essay.Format == CampusVirtualQuizEssayFormat.None)
         {
-            return ([], Wrong(slot, "text"));
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                return ([], Wrong(slot, "text"));
+            }
+
+            text = null; // files only: an empty text is none
         }
 
         if (text is not null && text.Length > MaxEssayChars)

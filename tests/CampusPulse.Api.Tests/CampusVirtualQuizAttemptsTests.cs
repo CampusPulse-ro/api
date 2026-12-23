@@ -394,6 +394,13 @@ public sealed class CampusVirtualQuizQuestionTests
         Assert.Equal((CampusVirtualQuizEssayFormat.None, false), (question.Input!.Essay!.Format, question.Input.ReadOnly));
         Assert.Equal(3, question.Input.Essay.Attachments!.Max);
         Assert.Equal("text", Problem(question, new CampusVirtualQuizAnswer(9, 1, Text: "words")).Name);
+        // It has no text to empty: nothing to send, and nothing wrong (CampusPulse-ro/api#215).
+        foreach (var none in (string?[])["", " \n", null])
+        {
+            var empty = QuizAnswers.Fields(question, new CampusVirtualQuizAnswer(9, 1, Text: none));
+            Assert.Equal((0, (CampusVirtualInputProblem?)null), (empty.Fields.Count, empty.Problem));
+        }
+
         var (fields, problem) = QuizAnswers.Essay(question, question.Form!, question.Input.Essay, 9, null, "555");
         Assert.Null(problem);
         Assert.Equal([("q99:9_attachments", "555")], fields.Select(f => (f.Key, f.Value)));
