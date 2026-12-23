@@ -386,7 +386,8 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
 
             foreach (var item in items.Where(i => i.Value.Grade is { } g && (!previous.TryGetValue(i.Id, out var was) || was.Grade != g)))
             {
-                var value = FormattableString.Invariant($"{item.Value.Grade:0.##} / {item.Value.Max:0.##}");
+                // A scale's numbers are only its items' positions: "Admis", not "2 / 2".
+                var value = item.Value.Text ?? FormattableString.Invariant($"{item.Value.Grade:0.##} / {item.Value.Max:0.##}");
                 found.Add(new NewNotification(NotificationKind.Grade, FormattableString.Invariant($"grade:{courseId}:{item.Id}:{item.Value.Grade:0.####}"), courseId, name,
                     $"{item.Name}: {value}", $"grades:{courseId}", name, $"{item.Name}: {value}"));
             }
