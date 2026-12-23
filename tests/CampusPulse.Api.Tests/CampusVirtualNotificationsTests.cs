@@ -128,10 +128,10 @@ public sealed class CampusVirtualPollingRulesTests
 
         var notice = CampusVirtualNotices.Of(popup, Dsa, now)!;
 
-        Assert.Equal((Dsa.Name, line, line, 3L), (notice.Title, notice.Body, notice.PushBody, notice.CourseId!.Value));
+        Assert.Equal((Dsa.Name, line, line, 3L), (notice.Title.En, notice.Body.En, notice.PushBody.En, notice.CourseId!.Value));
         Assert.Equal(target.StartsWith('/') ? LabFixtures.Site + target : target, notice.Target);
         Assert.Equal((replaces, replaces + "cv:900"), (notice.Replaces, notice.SourceKey));
-        Assert.Equal(name, CampusVirtualNotices.Of(popup, null, now)!.Title); // a course the app doesn't list: the activity
+        Assert.Equal(name, CampusVirtualNotices.Of(popup, null, now)!.Title.En); // a course the app doesn't list: the activity
     }
 
     [Fact]
@@ -143,17 +143,17 @@ public sealed class CampusVirtualPollingRulesTests
 
         // Read late (the API was down): a quiz that opened meanwhile did; a due date that passed is told by "overdue", or not at all.
         Assert.Equal("Lab test opened Wed 23 Dec, 13:10", CampusVirtualNotices.Of(Read("mod_quiz", "quiz_open_soon", "x", "/mod/quiz/view.php?id=191", "Lab test",
-            """{"quizid":"17","timeopen":"1798024205"}"""), Dsa, later)!.Body);
+            """{"quizid":"17","timeopen":"1798024205"}"""), Dsa, later)!.Body.En);
         Assert.Null(CampusVirtualNotices.Of(Read("mod_assign", "assign_due_soon", "x", "/mod/assign/view.php?id=84", "Essay", """{"duedate":1798148599}"""), Dsa, later));
         // The weekly digest names no assignment and no course; Moodle sends it seven days ahead.
         var digest = CampusVirtualNotices.Of(Read("mod_assign", "assign_due_digest", "Aveți sarcini de lucru care trebuie predate în 7 zile.", "", "", null), null, Now)!;
         Assert.Equal(("Due in a week", $"You have assignments due on {RomanianTime.Local(Now.AddDays(7)).ToString("ddd d MMM", System.Globalization.CultureInfo.GetCultureInfo("en-GB"))}"),
-            (digest.Title, digest.Body));
+            (digest.Title.En, digest.Body.En));
 
         var welcome = CampusVirtualNotices.Of(Read("moodle", "enrolcoursewelcomemessage", "Bine ai venit la Web programming", "/user/view.php?id=3&amp;course=7",
             "Web programming", null), null, later)!;
-        Assert.Equal(("Bine ai venit la Web programming", "", "cv:900", (string?)null), (welcome.Title, welcome.Body, welcome.SourceKey, welcome.Replaces));
-        Assert.Equal("Programming", CampusVirtualNotices.Of(Read("mod_x", "y", "Something new", "/", "Programming", null), null, later)!.Body);
+        Assert.Equal(("Bine ai venit la Web programming", "", "cv:900", (string?)null), (welcome.Title.En, welcome.Body.En, welcome.SourceKey, welcome.Replaces));
+        Assert.Equal("Programming", CampusVirtualNotices.Of(Read("mod_x", "y", "Something new", "/", "Programming", null), null, later)!.Body.En);
     }
 
     [Fact]

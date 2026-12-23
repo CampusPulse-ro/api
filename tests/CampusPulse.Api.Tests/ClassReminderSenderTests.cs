@@ -264,8 +264,10 @@ public sealed class ClassReminderSenderTests(ImportedTimetable timetable) : ICla
         var clock = new TestClock(November25At0800 - TimeSpan.FromMinutes(60));
         using var app = Start(expo, clock);
         var early = await Student(app.Client, minutesBefore: 60);
-        var secondPhone = NewToken();
-        Assert.Equal(HttpStatusCode.Created, (await Register(app.Client, early.Oid, secondPhone)).StatusCode);
+        var secondPhone = NewToken(); // in Romanian; the student's latest app, the web, in English
+        Assert.Equal(HttpStatusCode.Created, (await app.Client.SendAsync(Request(HttpMethod.Post, "/me/devices", early.Oid,
+            new { token = secondPhone, platform = "android", language = "ro" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Client.SendAsync(Request(HttpMethod.Put, "/me/language", early.Oid, new { language = "en" }))).StatusCode);
         var gone = NewToken();
         Assert.Equal(HttpStatusCode.Created, (await Register(app.Client, early.Oid, gone)).StatusCode);
         var late = await Student(app.Client, minutesBefore: 5);
@@ -275,8 +277,8 @@ public sealed class ClassReminderSenderTests(ImportedTimetable timetable) : ICla
 
         // 07:00:30: the 60-minute reminder, on both remaining phones.
         Assert.Equal(new ClassReminderTick(1, 1, 0, 0), await app.Sender.TickAsync(default));
-        Assert.Single(MessagesTo(expo, early.Token));
-        Assert.Single(MessagesTo(expo, secondPhone));
+        Assert.EndsWith(" in 60 min", Title(Assert.Single(MessagesTo(expo, early.Token))));
+        Assert.EndsWith(" în 60 min", Title(Assert.Single(MessagesTo(expo, secondPhone))));
         Assert.Empty(MessagesTo(expo, late.Token));
         await using (var db = Factory.CreateDbContext())
         {

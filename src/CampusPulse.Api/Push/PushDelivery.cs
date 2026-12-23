@@ -1,4 +1,5 @@
 using CampusPulse.Domain.Push;
+using CampusPulse.Domain.Users;
 using CampusPulse.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -51,10 +52,11 @@ public sealed partial class PushDelivery(CampusPulseDbContext db, IPushSender se
     /// message.</summary>
     public static bool CertainlyNotSent(string? errorCode) => errorCode is PushErrors.RequestFailed;
 
-    /// <summary>The same notification to each of <paramref name="devices"/>, on the app's default channel.</summary>
-    public async Task<PushDeliveryResult> SendAsync(IReadOnlyList<PushDevice> devices, string title, string body,
+    /// <summary>The same notification to each of <paramref name="devices"/>, in its own language (else the student's,
+    /// <paramref name="language"/>), on the app's default channel.</summary>
+    public async Task<PushDeliveryResult> SendAsync(IReadOnlyList<PushDevice> devices, AppLanguage? language, Words title, Words body,
         CancellationToken cancellationToken) =>
-        PushDeliveryResult.Of(await SendEachAsync([.. devices.Select(d => (d, new PushMessage(d.Token, title, body) { ChannelId = d.ChannelFor(PushChannels.Default) }))],
+        PushDeliveryResult.Of(await SendEachAsync([.. devices.Select(d => (d, new PushMessage(d.Token, title.In(d.Language ?? language), body.In(d.Language ?? language)) { ChannelId = d.ChannelFor(PushChannels.Default) }))],
             cancellationToken));
 
     /// <summary>Each message to its device (the message's <c>To</c> is that device's token), in batches as the push

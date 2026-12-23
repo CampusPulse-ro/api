@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using CampusPulse.Api.Timetable;
+using CampusPulse.Api.Push;
 using CampusPulse.Domain.CampusVirtual;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -123,13 +123,11 @@ public sealed record NoticeCourse(long Id, string Name, string ShortName);
 
 /// <summary>
 /// Campus Virtual's own notifications in our words (CampusPulse-ro/api#195): the course, then a line written from the data, in
-/// English like every other notification (the API doesn't know the app's language), and true for as long as it stays in the inbox. One it has no words for stays as Campus Virtual
+/// both languages (<see cref="NotificationTexts"/>), and true for as long as it stays in the inbox. One it has no words for stays as Campus Virtual
 /// wrote it, without a second line that repeats the first.
 /// </summary>
 public static class CampusVirtualNotices
 {
-    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-GB");
-
     /// <summary>What a notice about the quiz's opening is kept under, whatever the time: the latest takes the place of the others.</summary>
     public static string QuizOpening(long cmid) => string.Create(CultureInfo.InvariantCulture, $"cv:quiz-opens:{cmid}:");
 
@@ -138,26 +136,25 @@ public static class CampusVirtualNotices
     public static NewNotification? Of(CampusVirtualPopup popup, NoticeCourse? course, DateTimeOffset now)
     {
         var name = popup.Name;
-        var line = name.Length == 0 && popup.Kind != PopupKind.DueInAWeek ? null : popup.Kind switch
+        var line = name.Length == 0 && popup.Kind != PopupKind.DueInAWeek ? (Words?)null : popup.Kind switch
         {
-            PopupKind.DueSoon => popup.At is { } due ? $"{name} is due {When(due)}" : $"{name} is due soon",
-            PopupKind.DueInAWeek => popup.CreatedAt is { } sent ? $"You have assignments due on {Day(sent.AddDays(7))}" : "You have assignments due in a week",
-            PopupKind.Overdue => (popup.At is { } was ? $"{name} was due {When(was)} and wasn't handed in" : $"{name} is overdue and wasn't handed in")
-                + (popup.Until is { } until ? $". Late work is accepted until {When(until)}" : popup.SaysLateWork ? ". Late work is accepted" : ""),
-            PopupKind.HandedInForYou => $"{name} was handed in for you",
-            PopupKind.QuizOpens => popup.At is { } opens ? $"{name} {(opens > now ? "opens" : "opened")} {When(opens)}" : $"{name} opens soon",
-            PopupKind.QuizTimeUp => $"{name}: your time is up and the attempt isn't handed in. Hand it in now, or it won't count",
-            PopupKind.QuizHandedIn => $"{name}: your attempt was handed in",
+            PopupKind.DueSoon => NotificationTexts.AssignmentDue(name, popup.At),
+            PopupKind.DueInAWeek => NotificationTexts.AssignmentsDueOn(popup.CreatedAt?.AddDays(7)),
+            PopupKind.Overdue => NotificationTexts.AssignmentWasDue(name, popup.At, popup.Until, popup.SaysLateWork),
+            PopupKind.HandedInForYou => NotificationTexts.HandedInForYou(name),
+            PopupKind.QuizOpens => NotificationTexts.QuizOpens(name, popup.At, now),
+            PopupKind.QuizTimeUp => NotificationTexts.QuizTimeUp(name),
+            PopupKind.QuizHandedIn => NotificationTexts.QuizHandedIn(name),
             PopupKind.ForumPost => IsFirstPost(popup, course) switch
             {
-                true => $"New discussion: {name}",
-                false => $"New reply: {name}",
-                null => $"New post: {name}",
+                true => NotificationTexts.NewDiscussion(name),
+                false => NotificationTexts.NewReply(name),
+                null => NotificationTexts.NewPost(name),
             },
-            _ => null,
+            _ => (Words?)null,
         };
         var key = string.Create(CultureInfo.InvariantCulture, $"cv:{popup.Id}");
-        if (line is null)
+        if (line is not { } text)
         {
             var context = popup.Subject.Contains(name, StringComparison.OrdinalIgnoreCase) ? "" : name;
             return new NewNotification(NotificationKind.CampusVirtual, key, null, popup.Subject, context, popup.Url, popup.Subject, context);
@@ -180,15 +177,15 @@ public static class CampusVirtualNotices
             { Cmid: { } quiz, Kind: PopupKind.QuizOpens or PopupKind.QuizTimeUp or PopupKind.QuizHandedIn } => string.Create(CultureInfo.InvariantCulture, $"quiz:{quiz}"),
             _ => popup.Url,
         };
-        var title = course is { Name.Length: > 0 } ? course.Name : popup.Kind == PopupKind.DueInAWeek ? "Due in a week" : name;
-        return new NewNotification(NotificationKind.CampusVirtual, replaces is null ? key : replaces + key, course?.Id, title, line, target, title, line,
+        Words title = course is { Name.Length: > 0 } ? course.Name : popup.Kind == PopupKind.DueInAWeek ? NotificationTexts.DueInAWeek : name;
+        return new NewNotification(NotificationKind.CampusVirtual, replaces is null ? key : replaces + key, course?.Id, title, text, target, title, text,
             Replaces: replaces);
     }
 
     /// <summary>For something graded with no grade to tell (comments only, or a grade that isn't shown yet).</summary>
     public static NewNotification Feedback(CampusVirtualPopup popup, NoticeCourse? course)
     {
-        var line = popup.Url?.Contains("/mod/assign/", StringComparison.Ordinal) == true ? $"New feedback on {popup.Name}" : $"{popup.Name} was graded";
+        var line = popup.Url?.Contains("/mod/assign/", StringComparison.Ordinal) == true ? NotificationTexts.NewFeedback(popup.Name) : NotificationTexts.Graded(popup.Name);
         var title = course is { Name.Length: > 0 } ? course.Name : popup.Name;
         return new NewNotification(NotificationKind.Grade, string.Create(CultureInfo.InvariantCulture, $"cv:{popup.Id}"), course?.Id, title, line,
             popup.Url, title, line);
@@ -198,9 +195,4 @@ public static class CampusVirtualNotices
     /// discussion's name ("DSA: Exam date"), a reply's has its own ("DSA: Re: Exam date"). Null when the short name isn't known.</summary>
     public static bool? IsFirstPost(CampusVirtualPopup popup, NoticeCourse? course) =>
         course is { ShortName.Length: > 0 } ? popup.Subject == $"{MoodleText.Plain(course.ShortName)}: {popup.Name}" : null;
-
-    /// <summary>The day too, also for today: the line stays in the inbox.</summary>
-    private static string When(DateTimeOffset instant) => RomanianTime.Local(instant).ToString("ddd d MMM, HH:mm", English);
-
-    private static string Day(DateTimeOffset instant) => RomanianTime.Local(instant).ToString("ddd d MMM", English);
 }

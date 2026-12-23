@@ -918,7 +918,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         var start = await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts", Confirmed));
         Assert.Equal((103L, true), (start.Page.Attempt.Id, start.Page.Attempt.Timed));
         Assert.Equal(start.Page.Attempt.StartedAt!.Value.AddMinutes(5), start.Page.Attempt.EndsAt); // Moodle's own deadline
-        lab.Open(103)["timecheckstate"] = DateTimeOffset.UtcNow.AddMinutes(4).ToUnixTimeSeconds(); // a minute into the five
+        lab.Open(103)["timecheckstate"] = app.Accounts.Clock.GetUtcNow().AddMinutes(4).ToUnixTimeSeconds(); // a minute into the five
 
         var unconfirmed = await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts/103/finish", new { });
         var (status, type, body) = await CampusVirtualApp.ProblemOf(unconfirmed);
@@ -928,7 +928,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         Assert.Empty(app.Moodle.CallsOf("mod_quiz_process_attempt"));
 
         // Time up (Moodle's end passed): autosubmit, the last answers in the same call.
-        lab.Open(103)["timecheckstate"] = DateTimeOffset.UtcNow.AddSeconds(-1).ToUnixTimeSeconds();
+        lab.Open(103)["timecheckstate"] = app.Accounts.Clock.GetUtcNow().AddSeconds(-1).ToUnixTimeSeconds();
         var finish = await app.Read<CampusVirtualQuizAttemptFinish>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts/103/finish",
             new { timeUp = true, answers = new[] { new { slot = 1, sequenceCheck = 1, choice = "1" } } }));
         Assert.Equal(CampusVirtualQuizAttemptState.Finished, finish.State);
@@ -951,7 +951,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         using var _ = app;
         var student = await app.ConnectedStudent(moodleUserId: 3);
         await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts", Confirmed));
-        lab.Open(103)["timecheckstate"] = DateTimeOffset.UtcNow.AddSeconds(-30).ToUnixTimeSeconds();
+        lab.Open(103)["timecheckstate"] = app.Accounts.Clock.GetUtcNow().AddSeconds(-30).ToUnixTimeSeconds();
         lab.Open(103)["closesOnRead"] = true;
 
         var finish = await app.Read<CampusVirtualQuizAttemptFinish>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts/103/finish",
@@ -975,7 +975,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         };
         var student = await app.ConnectedStudent(moodleUserId: 3);
         await app.Read<CampusVirtualQuizAttemptStart>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts", Confirmed));
-        lab.Open(103)["timecheckstate"] = DateTimeOffset.UtcNow.AddSeconds(-1).ToUnixTimeSeconds();
+        lab.Open(103)["timecheckstate"] = app.Accounts.Clock.GetUtcNow().AddSeconds(-1).ToUnixTimeSeconds();
         lab.Open(103)["overdue"] = "graceperiod";
 
         var timeUp = await app.Read<CampusVirtualQuizAttemptFinish>(await Send(app, student, HttpMethod.Post, $"{Base}/112/attempts/103/finish", new { timeUp = true }));

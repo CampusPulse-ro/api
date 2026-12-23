@@ -1,4 +1,5 @@
 using System.Globalization;
+using CampusPulse.Api.Push;
 using CampusPulse.Api.Timetable;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Infrastructure;
@@ -29,9 +30,6 @@ public sealed class CampusVirtualAccessNotices(CampusPulseDbContext db, Notifier
 
     /// <summary>What the notice opens: the screen to connect Campus Virtual.</summary>
     public const string Target = "connect";
-
-    private const string Title = "Campus Virtual access ended";
-    private const string Body = "Connect again to get your grades, messages and reminders. Campus Virtual asks for this every 12 weeks.";
 
     /// <summary>When an end Campus Virtual told at <paramref name="refusedAt"/> is told to the student.</summary>
     public static DateTimeOffset TellAt(DateTimeOffset refusedAt)
@@ -64,7 +62,8 @@ public sealed class CampusVirtualAccessNotices(CampusPulseDbContext db, Notifier
             var key = string.Create(CultureInfo.InvariantCulture, $"access:ended:{c.At.ToUnixTimeSeconds()}");
             if (!told.Contains((c.UserId, key)))
             {
-                await notifier.AddAsync(c.UserId, [new NewNotification(NotificationKind.CampusVirtual, key, null, Title, Body, Target, Title, Body, AnyKind: true)],
+                await notifier.AddAsync(c.UserId, [new NewNotification(NotificationKind.CampusVirtual, key, null, NotificationTexts.AccessEnded, NotificationTexts.AccessEndedBody, Target,
+                    NotificationTexts.AccessEnded, NotificationTexts.AccessEndedBody, AnyKind: true)],
                     cancellationToken);
                 count++;
             }
