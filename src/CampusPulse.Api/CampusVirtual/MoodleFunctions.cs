@@ -119,6 +119,10 @@ public static partial class MoodleFunctions
     /// latter the token's own site user id (another student's choice would show).</summary>
     public const string ChoiceGroupOptions = "mod_choicegroup_get_choicegroup_options";
 
+    /// <summary>The course groups the student is in, of all their courses with one call: their options of the group choices (joining one puts
+    /// them in its group). Only the student's own (<see cref="ActingUser"/>: <c>userid</c>).</summary>
+    public const string UserGroups = "core_group_get_course_user_groups";
+
     /// <summary>The comments on the student's own assignment submission (a channel with the teacher). Only for that area:
     /// <see cref="MoodleClient"/> refuses any other component or area.</summary>
     public const string Comments = "core_comment_get_comments";
@@ -340,11 +344,12 @@ public static partial class MoodleFunctions
     /// student's request with its confirmation, after a fresh read). Never with a <c>userid</c>, nor a teacher's fields.</summary>
     public const string MobileContent = "tool_mobile_get_content";
 
-    /// <summary>Messaging functions that act as a user, and the parameter that names them: <see cref="MoodleClient"/> sends
+    /// <summary>Functions that act as a user or answer about one (messaging, groups), and the parameter that names them: <see cref="MoodleClient"/> sends
     /// it only as the token's own Moodle user (the session's), so no call can act for, or read the list of, someone
     /// else.</summary>
     public static readonly IReadOnlyDictionary<string, string> ActingUser = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        [UserGroups] = "userid",
         [Conversations] = "userid",
         [Conversation] = "userid",
         [ConversationMessages] = "currentuserid",
@@ -405,6 +410,7 @@ public static partial class MoodleFunctions
         ChoiceOptions,
         ChoiceResults,
         ChoiceGroupOptions,
+        UserGroups,
         Comments,
         Conversations,
         Conversation,

@@ -60,7 +60,11 @@ public sealed record CampusVirtualSignup(long Cmid, long CourseId, string Course
     DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt, CampusVirtualChoiceState State, IReadOnlyList<string> Chosen, bool Watched = false);
 
 /// <summary>Open sign-ups first (the soonest closing first), then upcoming ones (the soonest opening first).</summary>
-public sealed record CampusVirtualSignups(IReadOnlyList<CampusVirtualSignup> Items);
+public sealed record CampusVirtualSignups(IReadOnlyList<CampusVirtualSignup> Items, DateTimeOffset AsOf);
+
+/// <summary>The sign-ups of all the student's courses as last read (CampusPulse-ro/api#219). <see cref="Asked"/>: the courses that were asked;
+/// <see cref="Enrolled"/>: all they were in.</summary>
+public sealed record KeptSignups(IReadOnlyList<CampusVirtualSignup> Items, IReadOnlySet<long> Asked, IReadOnlySet<long> Enrolled, DateTimeOffset AsOf);
 
 /// <summary>Reading UPT's lab-slot names.</summary>
 public static partial class ChoiceSlots
@@ -154,12 +158,15 @@ public sealed record ChoiceRef(long Cmid, long Id, long CourseId, CampusVirtualC
 /// answering and withdrawing (checked against a fresh read first: open, the options there, not full, as many as allowed,
 /// updates allowed), and the open and upcoming sign-ups of the student's courses.
 /// </summary>
-public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualCourseLists lists, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options,
+public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualCourseLists lists, CampusVirtualKept kept, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options,
     TimetableCache timetable, CampusPulseDbContext db, IMemoryCache cache)
 {
     /// <summary>How long a group choice's <c>allowUpdate</c> is kept, for every student who opens it: a teacher's setting, and at an
     /// opening everyone reads the choice every few seconds.</summary>
     private static readonly TimeSpan SettingKept = TimeSpan.FromMinutes(10);
+
+    /// <summary>How long the groups that are a group choice's options are kept, for every student: whose groups they are is asked each time.</summary>
+    private static readonly TimeSpan OptionsKept = TimeSpan.FromHours(6);
 
     private static readonly HashSet<string> NotFoundCodes = new(StringComparer.Ordinal)
     {
@@ -491,23 +498,57 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualCours
     // --- sign-ups ---
 
     /// <summary>The open and upcoming choices and group choices of the student's current courses (or of
-    /// <paramref name="courseId"/>), with the student's answer to the open ones.</summary>
-    public async Task<CampusVirtualSignups> SignupsAsync(OpenConnection open, long? courseId, CancellationToken cancellationToken)
+    /// <paramref name="courseId"/>), with the student's answer to the open ones. <paramref name="fresh"/> false: as read in the last ten
+    /// minutes, open or not by now's clock. Those of earlier years of study are current too: nobody leaves them on Campus Virtual, and some
+    /// students repeat them. Free places aren't here: <see cref="ChoiceAsync"/> reads them, always now.</summary>
+    public async Task<CampusVirtualSignups> SignupsAsync(OpenConnection open, long? courseId, bool fresh, CancellationToken cancellationToken)
+    {
+        var read = (fresh ? null : Kept(open, courseId)) ?? await ReadSignupsAsync(open, courseId, cancellationToken);
+        var now = time.GetUtcNow();
+        var items = read.Items.Where(i => courseId is null || i.CourseId == courseId).Select(i => i with { State = StateOf(i.OpensAt, i.ClosesAt, now) })
+            .Where(i => i.State != CampusVirtualChoiceState.Closed).ToList();
+        var watched = await WatchedAsync(open.Session.UserId, [.. items.Select(i => i.Cmid)], cancellationToken);
+        return new CampusVirtualSignups([.. items.Select(i => i with { Watched = watched.Contains(i.Cmid) })
+            .OrderBy(i => i.State == CampusVirtualChoiceState.Open ? 0 : 1)
+            .ThenBy(i => i.State == CampusVirtualChoiceState.Open ? i.ClosesAt ?? DateTimeOffset.MaxValue : i.OpensAt ?? DateTimeOffset.MaxValue)
+            .ThenBy(i => i.Name, StringComparer.Ordinal)], read.AsOf);
+    }
+
+    /// <summary>The kept copy, when it can answer: not for a course it didn't ask, nor when the student has enrolled in one since.</summary>
+    private KeptSignups? Kept(OpenConnection open, long? courseId) => kept.Peek<KeptSignups>(open) is { } copy
+        && (courseId is { } wanted ? copy.Asked.Contains(wanted) : kept.Peek<StudentCourseList>(open) is not { } list || list.Courses.All(c => copy.Enrolled.Contains(c.Id)))
+            ? copy : null;
+
+    private async Task<KeptSignups> ReadSignupsAsync(OpenConnection open, long? courseId, CancellationToken cancellationToken)
     {
         var session = open.Session;
         var now = time.GetUtcNow();
+        var asOf = CampusVirtualCourses.Truncated(now);
         var enrolled = courseId is { } wanted
             ? [await lists.FindAsync(open, wanted, fresh: false, cancellationToken) ?? throw new CampusVirtualNotFoundException()]
-            : (await lists.CoursesAsync(open, fresh: false, cancellationToken)).Where(c => c.EndsAt is not { } end || end > now);
-        var courses = enrolled.ToDictionary(c => c.Id, c => c.FullName);
+            : await lists.CoursesAsync(open, fresh: false, cancellationToken);
+        var courses = enrolled.Where(c => courseId is not null || c.EndsAt is not { } end || end > now).ToDictionary(c => c.Id, c => c.FullName);
 
         var items = new List<CampusVirtualSignup>();
-        if (courses.Count == 0)
+        if (courses.Count > 0)
         {
-            return new CampusVirtualSignups(items);
+            await AddChoicesAsync(open, courses, items, now, cancellationToken);
+            await AddGroupChoicesAsync(open, courses, items, now, cancellationToken);
         }
 
-        var choices = await moodle.ReadAsync(session, MoodleFunctions.ChoicesByCourses, new MoodleParams().AddList("courseids", courses.Keys),
+        var read = new KeptSignups(items, courses.Keys.ToHashSet(), enrolled.Select(c => c.Id).ToHashSet(), asOf);
+        if (courseId is null)
+        {
+            kept.Put(open, read, asOf, CampusVirtualKept.For);
+        }
+
+        return read;
+    }
+
+    private async Task AddChoicesAsync(OpenConnection open, Dictionary<long, string> courses, List<CampusVirtualSignup> items, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var choices = await moodle.ReadAsync(open.Session, MoodleFunctions.ChoicesByCourses, new MoodleParams().AddList("courseids", courses.Keys),
             cancellationToken);
         foreach (var c in MoodleJson.Array(choices, "choices"))
         {
@@ -527,7 +568,7 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualCours
             IReadOnlyList<string> chosen = [];
             if (state == CampusVirtualChoiceState.Open)
             {
-                var body = await moodle.ReadAsync(session, MoodleFunctions.ChoiceOptions, new MoodleParams().Add("choiceid", id), cancellationToken);
+                var body = await moodle.ReadAsync(open.Session, MoodleFunctions.ChoiceOptions, new MoodleParams().Add("choiceid", id), cancellationToken);
                 chosen = [.. MoodleJson.Array(body, "options").Where(o => MoodleJson.Bool(o, "checked") == true)
                     .Select(o => MoodleText.Formatted(MoodleJson.String(o, "text") ?? ""))];
             }
@@ -535,14 +576,20 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualCours
             items.Add(new CampusVirtualSignup(cmid, course, courseName, CampusVirtualChoiceKind.Choice, MoodleText.Formatted(MoodleJson.String(c, "name") ?? ""),
                 opens, closes, state, chosen));
         }
+    }
 
-        // Group choices have no list function: each course's contents, group choices only.
+    /// <summary>Group choices have no list function: each course's contents, group choices only. The student's pick of one is the course group
+    /// they are in among its options (the plugin's own rule), so one call has them all.</summary>
+    private async Task AddGroupChoicesAsync(OpenConnection open, Dictionary<long, string> courses, List<CampusVirtualSignup> items, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        ILookup<long, (long Id, string Name)>? groups = null;
         foreach (var (course, courseName) in courses)
         {
             JsonElement contents;
             try
             {
-                contents = await moodle.ReadAsync(session, MoodleFunctions.CourseContents, new MoodleParams().Add("courseid", course)
+                contents = await moodle.ReadAsync(open.Session, MoodleFunctions.CourseContents, new MoodleParams().Add("courseid", course)
                     .Add("options[0][name]", "modname").Add("options[0][value]", "choicegroup")
                     .Add("options[1][name]", "excludecontents").Add("options[1][value]", true), cancellationToken);
             }
@@ -551,42 +598,80 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualCours
                 continue; // no access any more
             }
 
-            var modules = (contents.ValueKind == JsonValueKind.Array ? contents.EnumerateArray() : Enumerable.Empty<JsonElement>())
+            var found = (contents.ValueKind == JsonValueKind.Array ? contents.EnumerateArray() : Enumerable.Empty<JsonElement>())
                 .SelectMany(s => MoodleJson.Array(s, "modules")).Where(m => MoodleJson.String(m, "modname") == "choicegroup"
-                    && MoodleJson.Number(m, "visible") != 0 && MoodleJson.Bool(m, "uservisible") != false);
-            foreach (var m in modules)
+                    && MoodleJson.Number(m, "visible") != 0 && MoodleJson.Bool(m, "uservisible") != false
+                    && MoodleJson.Number(m, "id") is not null && MoodleJson.Number(m, "instance") is not null)
+                .Select(m => (Module: m, Instance: MoodleJson.Number(m, "instance")!.Value, When: Dates(m)))
+                .Select(m => (m.Module, m.Instance, m.When.Opens, m.When.Closes, State: StateOf(m.When.Opens, m.When.Closes, now)))
+                .Where(m => m.State != CampusVirtualChoiceState.Closed).ToList();
+            var openNow = found.Where(m => m.State == CampusVirtualChoiceState.Open).Select(m => m.Instance).ToList();
+            var picks = new Dictionary<long, IReadOnlyList<string>>();
+            if (openNow.Count > 0)
             {
-                if (MoodleJson.Number(m, "id") is not { } cmid || MoodleJson.Number(m, "instance") is not { } instance)
-                {
-                    continue;
-                }
+                groups ??= await GroupsAsync(open, cancellationToken);
+                picks = await PicksAsync(open, course, openNow, [.. groups[course]], cancellationToken);
+            }
 
-                var (opens, closes) = Dates(m);
-                var state = StateOf(opens, closes, now);
-                if (state == CampusVirtualChoiceState.Closed)
-                {
-                    continue;
-                }
+            items.AddRange(found.Select(m => new CampusVirtualSignup(MoodleJson.Number(m.Module, "id")!.Value, course, courseName, CampusVirtualChoiceKind.Group,
+                MoodleText.Formatted(MoodleJson.String(m.Module, "name") ?? ""), m.Opens, m.Closes, m.State, picks.GetValueOrDefault(m.Instance) ?? [])));
+        }
+    }
 
-                IReadOnlyList<string> chosen = [];
-                if (state == CampusVirtualChoiceState.Open)
-                {
-                    var body = await moodle.ReadChoiceGroupOptionsAsync(session, instance, open.Row.MoodleUserId, cancellationToken);
-                    chosen = [.. MoodleJson.Array(body, "options").Where(o => MoodleJson.Bool(o, "checked") == true)
-                        .Select(o => MoodleText.Formatted(MoodleJson.String(o, "name") ?? ""))];
-                }
+    /// <summary>The course groups the student is in, by course.</summary>
+    private async Task<ILookup<long, (long Id, string Name)>> GroupsAsync(OpenConnection open, CancellationToken cancellationToken) =>
+        MoodleJson.Array(await moodle.ReadAsync(open.Session, MoodleFunctions.UserGroups, new MoodleParams().Add("courseid", 0).Add("userid", open.Row.MoodleUserId),
+                cancellationToken), "groups")
+            .Where(g => MoodleJson.Number(g, "id") is not null && MoodleJson.Number(g, "courseid") is not null)
+            .ToLookup(g => MoodleJson.Number(g, "courseid")!.Value, g => (MoodleJson.Number(g, "id")!.Value, MoodleText.Formatted(MoodleJson.String(g, "name") ?? "")));
 
-                items.Add(new CampusVirtualSignup(cmid, course, courseName, CampusVirtualChoiceKind.Group, MoodleText.Formatted(MoodleJson.String(m, "name") ?? ""),
-                    opens, closes, state, chosen));
+    /// <summary>What the student picked in each of a course's group choices: <paramref name="mine"/> among its options. A group of theirs that is no
+    /// option of any was perhaps added to one since its options were read: those are read again, once for that group.</summary>
+    private async Task<Dictionary<long, IReadOnlyList<string>>> PicksAsync(OpenConnection open, long course, IReadOnlyList<long> instances,
+        IReadOnlyList<(long Id, string Name)> mine, CancellationToken cancellationToken)
+    {
+        if (mine.Count == 0)
+        {
+            return [];
+        }
+
+        var options = new Dictionary<long, IReadOnlySet<long>>();
+        var old = new List<long>();
+        foreach (var instance in instances)
+        {
+            if (cache.TryGetValue(("campus-virtual group choice options", instance), out IReadOnlySet<long>? known) && known is not null)
+            {
+                options[instance] = known;
+                old.Add(instance);
+            }
+            else
+            {
+                options[instance] = await OptionGroupsAsync(open, instance, cancellationToken);
             }
         }
 
-        var watched = await WatchedAsync(open.Session.UserId, [.. items.Select(i => i.Cmid)], cancellationToken);
-        return new CampusVirtualSignups([.. items.Select(i => i with { Watched = watched.Contains(i.Cmid) })
-            .OrderBy(i => i.State == CampusVirtualChoiceState.Open ? 0 : 1)
-            .ThenBy(i => i.State == CampusVirtualChoiceState.Open ? i.ClosesAt ?? DateTimeOffset.MaxValue : i.OpensAt ?? DateTimeOffset.MaxValue)
-            .ThenBy(i => i.Name, StringComparer.Ordinal)]);
+        var otherKey = ("campus-virtual groups that are no options", course);
+        var other = cache.TryGetValue(otherKey, out IReadOnlySet<long>? seen) && seen is not null ? seen : new HashSet<long>();
+        bool Stray(long group) => !other.Contains(group) && !options.Values.Any(o => o.Contains(group));
+        if (mine.Any(g => Stray(g.Id)))
+        {
+            foreach (var instance in old)
+            {
+                options[instance] = await OptionGroupsAsync(open, instance, cancellationToken);
+            }
+
+            cache.Set(otherKey, (IReadOnlySet<long>)new HashSet<long>(other.Concat(mine.Select(g => g.Id).Where(Stray))), OptionsKept);
+        }
+
+        return options.ToDictionary(o => o.Key, o => (IReadOnlyList<string>)[.. mine.Where(g => o.Value.Contains(g.Id)).Select(g => g.Name)]);
     }
+
+    /// <summary>The course groups that are a group choice's options, kept for every student: only their ids, no name, count or pick. What a student
+    /// sees comes from their own reads: the sign-ups from their course's contents, the group's name from the list of their groups.</summary>
+    private async Task<IReadOnlySet<long>> OptionGroupsAsync(OpenConnection open, long instance, CancellationToken cancellationToken) =>
+        cache.Set(("campus-virtual group choice options", instance), (IReadOnlySet<long>)MoodleJson.Array(
+            await moodle.ReadChoiceGroupOptionsAsync(open.Session, instance, open.Row.MoodleUserId, cancellationToken), "options")
+            .Select(o => MoodleJson.Number(o, "groupid")).OfType<long>().ToHashSet(), OptionsKept);
 
     private string ModuleUrl(string modName, long cmid) => $"{Site}/mod/{modName}/view.php?id={cmid}";
 }

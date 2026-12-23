@@ -38,6 +38,13 @@ public static class LabForums
         [24] = LabFixtures.Response("mod_forum_get_discussion_posts", "qanda before posting"),
     };
 
+    /// <summary>The course groups a student is in, as Moodle lists them.</summary>
+    public static JsonObject UserGroups(params (long Id, string Name, long Course)[] groups) => new()
+    {
+        ["groups"] = new JsonArray([.. groups.Select(g => new JsonObject { ["id"] = g.Id, ["name"] = g.Name, ["description"] = "", ["courseid"] = g.Course })]),
+        ["warnings"] = new JsonArray(),
+    };
+
     /// <summary>Makes <paramref name="moodle"/> answer the lab's forums and choices (on top of <see cref="LabFixtures.Use"/>);
     /// <paramref name="posts"/> and <paramref name="forums"/> may be changed by a test.</summary>
     public static void Use(FakeMoodle moodle, Dictionary<long, JsonNode> posts, JsonArray forums)
@@ -90,6 +97,7 @@ public static class LabForums
             _ => LabFixtures.Response("mod_choice_get_choice_results", "closed"),
         };
         moodle.Answers["mod_choicegroup_get_choicegroup_options"] = _ => LabFixtures.Response("mod_choicegroup_get_choicegroup_options");
+        moodle.Answers["core_group_get_course_user_groups"] = _ => UserGroups((1, "CTIEN4.1", 3));
     }
 
     /// <summary>The lab's C1 forums (<c>mod_forum_get_forums_by_courses</c>).</summary>
@@ -680,6 +688,120 @@ public sealed class CampusVirtualChoiceApiTests(PostgresAppFactory factory) : IC
         Assert.All(signups.Items, s => Assert.Equal((CampusVirtualChoiceState.Open, 3L), (s.State, s.CourseId)));
         Assert.Equal(["January 20", "February 3"], signups.Items.Single(s => s.Cmid == 105).Chosen);
         Assert.Equal(HttpStatusCode.NotFound, (await app.Get(student, "/me/campus-virtual/signups?course=999")).StatusCode);
+    }
+
+    private static async Task<CampusVirtualSignups> Signups(CampusVirtualApp app, CampusVirtualApp.Student student, string query = "") =>
+        await app.Read<CampusVirtualSignups>(await app.Get(student, "/me/campus-virtual/signups" + query));
+
+    /// <summary>What a student picked in a group choice is the group they are in. Which groups its options are is read once, for everybody (api#219).</summary>
+    [PostgresFact]
+    public async Task A_pick_is_the_students_group_and_the_options_are_read_once_for_everybody()
+    {
+        using var app = LabApp(factory);
+        var groups = new Dictionary<string, (long, string, long)[]>
+        {
+            ["3"] = [(1, "CTIEN4.1", 3), (5, "Optional A - Tuesday 16:00", 3)],
+            ["4"] = [(6, "Optional B - Thursday 12:00", 3), (2, "Elsewhere", 4)],
+            ["5"] = [],
+            ["6"] = [(9, "Optional C - Friday 8:00", 3)],
+        };
+        app.Moodle.Answers["core_group_get_course_user_groups"] = fields => LabForums.UserGroups(groups[fields["userid"]]);
+        int Options() => app.Moodle.CallsOf("mod_choicegroup_get_choicegroup_options").Count();
+        async Task<IReadOnlyList<string>> Picked(CampusVirtualApp.Student student) => (await Signups(app, student)).Items.Single(s => s.Cmid == 162).Chosen;
+
+        Assert.Equal(["Optional A - Tuesday 16:00"], await Picked(await app.ConnectedStudent(moodleUserId: 3)));
+        Assert.Equal(["Optional B - Thursday 12:00"], await Picked(await app.ConnectedStudent(moodleUserId: 4)));
+        Assert.Empty(await Picked(await app.ConnectedStudent(moodleUserId: 5)));
+        Assert.Equal(1, Options());
+
+        // The teacher adds a third option, and someone picks it on Campus Virtual: a group we don't know is worth one more read.
+        var more = LabFixtures.Response("mod_choicegroup_get_choicegroup_options");
+        var third = more["options"]![0]!.DeepClone();
+        (third["id"], third["groupid"], third["name"]) = (3, 9, "Optional C - Friday 8:00");
+        more["options"]!.AsArray().Add(third);
+        app.Moodle.Answers["mod_choicegroup_get_choicegroup_options"] = _ => more.DeepClone();
+        var late = await app.ConnectedStudent(moodleUserId: 6);
+        Assert.Equal(["Optional C - Friday 8:00"], await Picked(late));
+        Assert.Equal(["Optional C - Friday 8:00"], await Picked(late));
+        Assert.Equal(2, Options());
+
+        // A group that is no option of any (a year's own group) isn't looked for again and again.
+        groups["6"] = [(9, "Optional C - Friday 8:00", 3), (7, "CTIEN4.2", 3)];
+        await Picked(late);
+        await Picked(late);
+        Assert.Equal(3, Options());
+    }
+
+    [PostgresFact]
+    public async Task The_list_of_all_courses_is_kept_for_a_screen_that_opens()
+    {
+        using var app = LabApp(factory);
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        var clock = app.Accounts.Clock;
+        var choices = app.Moodle.Answers["mod_choice_get_choices_by_courses"];
+        var (opens, closes) = (clock.GetUtcNow().AddMinutes(5), clock.GetUtcNow().AddMinutes(8));
+        app.Moodle.Answers["mod_choice_get_choices_by_courses"] = fields =>
+        {
+            var all = choices(fields)!;
+            var choice = all["choices"]!.AsArray().Single(c => (long)c!["coursemodule"]! == 105)!;
+            (choice["timeopen"], choice["timeclose"]) = (opens.ToUnixTimeSeconds(), closes.ToUnixTimeSeconds());
+            return all;
+        };
+        int Reads() => app.Moodle.CallsOf("mod_choice_get_choices_by_courses").Count();
+        async Task<CampusVirtualChoiceState?> State(string query) => (await Signups(app, student, query)).Items.FirstOrDefault(s => s.Cmid == 105)?.State;
+
+        Assert.Equal(CampusVirtualChoiceState.NotOpen, await State("?fresh=false")); // no copy yet
+        var calls = app.Moodle.Calls.Count;
+        clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.Equal(CampusVirtualChoiceState.Open, await State("?fresh=false")); // by the clock, without asking
+        Assert.Equal(CampusVirtualChoiceState.Open, await State("?fresh=false&course=3"));
+        clock.Advance(TimeSpan.FromMinutes(3));
+        Assert.Null(await State("?fresh=false"));
+        Assert.Equal(calls, app.Moodle.Calls.Count);
+
+        // Read now: without fresh=false, after ten minutes, and once the student has answered one here.
+        Assert.Equal(CampusVirtualCourses.Truncated(clock.GetUtcNow()), (await Signups(app, student)).AsOf);
+        Assert.Equal(2, Reads());
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await Signups(app, student, "?fresh=false");
+        Assert.Equal(3, Reads());
+        app.Moodle.Answers["mod_choice_submit_choice_response"] = _ => LabFixtures.Response("mod_choice_submit_choice_response", "open: pick");
+        Assert.Equal(HttpStatusCode.OK, (await Answer(app, student, 104, 10)).StatusCode);
+        var before = Reads();
+        await Signups(app, student, "?fresh=false");
+        Assert.Equal(before + 1, Reads());
+    }
+
+    /// <summary>What one student's read brought says nothing to another: a sign-up hidden from them isn't in their list, and a group that Campus
+    /// Virtual doesn't show them isn't their pick.</summary>
+    [PostgresFact]
+    public async Task What_is_hidden_from_a_student_doesnt_reach_them_through_someone_elses_read()
+    {
+        using var app = LabApp(factory);
+        var contents = app.Moodle.Answers["core_course_get_contents"];
+        var hidden = false;
+        app.Moodle.Answers["core_course_get_contents"] = fields =>
+        {
+            var course = contents(fields)!;
+            foreach (var module in (course as JsonArray ?? []).SelectMany(s => s!["modules"]!.AsArray()).Where(m => hidden && (long)m!["id"]! == 162))
+            {
+                module!["uservisible"] = false;
+            }
+
+            return course;
+        };
+        app.Moodle.Answers["core_group_get_course_user_groups"] = _ => LabForums.UserGroups((5, "Optional A - Tuesday 16:00", 3));
+        Assert.Equal(["Optional A - Tuesday 16:00"], (await Signups(app, await app.ConnectedStudent(moodleUserId: 3))).Items.Single(s => s.Cmid == 162).Chosen);
+
+        // In the same group, which Campus Virtual hides from them (its own visibility setting).
+        app.Moodle.Answers["core_group_get_course_user_groups"] = _ => LabForums.UserGroups();
+        Assert.Empty((await Signups(app, await app.ConnectedStudent(moodleUserId: 4))).Items.Single(s => s.Cmid == 162).Chosen);
+
+        hidden = true;
+        var third = await app.ConnectedStudent(moodleUserId: 5);
+        Assert.DoesNotContain((await Signups(app, third)).Items, s => s.Cmid == 162);
+        Assert.DoesNotContain((await Signups(app, third, "?fresh=false")).Items, s => s.Cmid == 162);
+        Assert.Single(app.Moodle.CallsOf("mod_choicegroup_get_choicegroup_options"));
     }
 }
 
