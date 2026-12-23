@@ -1273,6 +1273,9 @@ A write answers with the page read again. What a client may conclude from anythi
 | 502 `campus-virtual-unavailable` with `mayBeWritten: true`, a dropped connection, nginx's own 502 or 504 | not known | looks first (loads the page), sends again only when it isn't there |
 | 502 `campus-virtual-unavailable` without it, `campus-virtual-error`; 504 from the API; any 4xx | wasn't made (a hand-in's 422 with `changed: true` aside) | may send it again |
 
+**`mayBeWritten: true` on any of these** means that part of it is there: a quiz's "next" saves the page's answers, then moves, and only
+the move failed (#182). Load the page again.
+
 #### Campus Virtual: limits and timeouts
 
 UPT's server isn't ours to load, and one student's use must not slow another's. Everything here is per process (stage and

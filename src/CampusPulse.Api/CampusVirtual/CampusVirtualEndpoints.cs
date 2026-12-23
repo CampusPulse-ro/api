@@ -455,7 +455,8 @@ public static partial class CampusVirtualEndpoints
     /// account 404, no key 503, no connection 409 <c>campus-virtual-not-connected</c>, a refused one 409
     /// <c>campus-virtual-reconnect</c>; a token Moodle refuses now is dropped (only that one: a token stored meanwhile
     /// stays) and answers the same; Moodle unreachable or answering an error 502; a write it refused 422. After a write that was
-    /// made, any of these is 502 <c>campus-virtual-written</c> (CampusPulse-ro/api#176).
+    /// made, any of these is 502 <c>campus-virtual-written</c> (CampusPulse-ro/api#176); any problem of a request that wrote more than
+    /// once says <c>mayBeWritten</c> when an earlier write was made (CampusPulse-ro/api#182).
     /// </summary>
     internal static async Task<Results<Ok<T>, ProblemHttpResult>> UseAsync<T>(ClaimsPrincipal principal, CampusPulseDbContext db,
         CampusVirtualConfiguration configuration, CampusVirtualConnections connections, ILoggerFactory loggers,
@@ -479,6 +480,19 @@ public static partial class CampusVirtualEndpoints
 
         // The student uses the app: the poller looks more often for a while.
         await NotificationEndpoints.TouchAsync(db, userId, cancellationToken);
+        var answer = await AnswerAsync(userId, open, connections, loggers, work);
+        if (open.Session.Writing.MayBeWritten && answer.Result is ProblemHttpResult problem)
+        {
+            problem.ProblemDetails.Extensions[CampusVirtualProblems.MayBeWritten] = true;
+        }
+
+        return answer;
+    }
+
+    /// <summary><paramref name="work"/>'s answer, or the problem its failure is.</summary>
+    private static async Task<Results<Ok<T>, ProblemHttpResult>> AnswerAsync<T>(Guid userId, OpenConnection open, CampusVirtualConnections connections,
+        ILoggerFactory loggers, Func<OpenConnection, Task<Results<Ok<T>, ProblemHttpResult>>> work)
+    {
         try
         {
             return await work(open);
@@ -504,7 +518,7 @@ public static partial class CampusVirtualEndpoints
         }
         catch (MoodleUnavailableException)
         {
-            return open.Session.Writing.Unknown ? CampusVirtualProblems.WriteUnknown() : CampusVirtualProblems.Unavailable();
+            return open.Session.Writing.MayBeWritten ? CampusVirtualProblems.WriteUnknown() : CampusVirtualProblems.Unavailable();
         }
         catch (MoodleErrorException e)
         {
