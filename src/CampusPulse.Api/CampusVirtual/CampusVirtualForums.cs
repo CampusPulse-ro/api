@@ -24,8 +24,8 @@ public sealed record ForumRef(long Cmid, long Id, long CourseId, JsonElement Set
 /// (<c>campus_virtual_discussion_reads</c>): posted or changed after that, or after they connected Campus Virtual for one
 /// never opened, is new.</para>
 /// </summary>
-public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient moodle, CampusVirtualCourseLists lists, CampusVirtualFiles files, TimeProvider time,
-    IOptions<CampusVirtualOptions> options)
+public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient moodle, CampusVirtualCourseLists lists, CampusVirtualKept kept, CampusVirtualFiles files, TimeProvider time,
+    IOptions<CampusVirtualOptions> options, IOptions<CampusVirtualPollerOptions> poller)
 {
     public const int PerPage = 20;
     public const int MaxAnnouncements = 50;
@@ -244,16 +244,18 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
 
     // --- announcements ---
 
-    /// <summary>The news forums' latest discussions of the student's courses (or of <paramref name="courseId"/>), newest
-    /// first, with the courses that have any. 404 for a course the student isn't in.</summary>
-    public async Task<CampusVirtualAnnouncements> AnnouncementsAsync(OpenConnection open, long? courseId, CancellationToken cancellationToken) =>
-        (await FeedAsync(open, courseId, fresh: false, cancellationToken)).Announcements;
+    /// <summary>
+    /// The announcements of the student's courses, or of one. <paramref name="fresh"/> false: as last read, by the poller or for a screen,
+    /// when that isn't older than the poller's interval (api#213); read now when there is no such copy.
+    /// </summary>
+    public async Task<CampusVirtualAnnouncements> AnnouncementsAsync(OpenConnection open, long? courseId, bool fresh, CancellationToken cancellationToken) =>
+        (fresh ? null : await KeptAsync(open, courseId, cancellationToken)) ?? (await FeedAsync(open, courseId, freshCourses: false, cancellationToken)).Announcements;
 
     /// <summary>Marks every announcement of the feed read: in CampusPulse, and on Campus Virtual for the forums Moodle
     /// tracks (reading an unread discussion marks it there). Answers the feed as it now stands: nothing new.</summary>
     public async Task<CampusVirtualAnnouncements> MarkAnnouncementsReadAsync(OpenConnection open, long? courseId, CancellationToken cancellationToken)
     {
-        var feed = await FeedAsync(open, courseId, fresh: true, cancellationToken); // it marks what it finds read
+        var feed = await FeedAsync(open, courseId, freshCourses: true, cancellationToken); // it marks what it finds read
         foreach (var item in feed.TrackedUnread)
         {
             await moodle.ReadAsync(open.Session, MoodleFunctions.DiscussionPosts, new MoodleParams().Add("discussionid", item)
@@ -262,44 +264,89 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
 
         var announcements = feed.Announcements;
         await MarkReadAsync(open.Session.UserId, [.. announcements.Items.Where(a => a.IsNew).Select(a => a.DiscussionId)], cancellationToken);
-        return new CampusVirtualAnnouncements([.. announcements.Items.Select(a => a with { IsNew = false })],
-            [.. announcements.Courses.Select(c => c with { NewCount = 0 })]);
+        return announcements with
+        {
+            Items = [.. announcements.Items.Select(a => a with { IsNew = false })],
+            Courses = [.. announcements.Courses.Select(c => c with { NewCount = 0 })],
+        };
     }
 
     private sealed record Feed(CampusVirtualAnnouncements Announcements, IReadOnlyList<long> TrackedUnread);
 
-    private async Task<Feed> FeedAsync(OpenConnection open, long? courseId, bool fresh, CancellationToken cancellationToken)
+    /// <summary>The kept copy as an answer; null when it can't answer: too old, a course it doesn't have (the student may have enrolled
+    /// since), or one course of a feed that was cut.</summary>
+    private async Task<CampusVirtualAnnouncements?> KeptAsync(OpenConnection open, long? courseId, CancellationToken cancellationToken)
     {
-        var session = open.Session;
-        var now = time.GetUtcNow();
-        // One course asked for: read again before saying it isn't the student's.
-        var enrolled = courseId is { } wanted
-            ? [await lists.FindAsync(open, wanted, fresh, cancellationToken) ?? throw new CampusVirtualNotFoundException()]
-            : (await lists.CoursesAsync(open, fresh, cancellationToken)).Where(c => c.EndsAt is not { } end || end > now - EndedCourseGrace);
-        var courses = enrolled.ToDictionary(c => c.Id, c => (Short: c.ShortName, Full: c.FullName));
-
-        if (courses.Count == 0)
+        if (kept.Peek<KeptAnnouncements>(open, AnnouncementsKeptFor) is not { } copy || (courseId is { } wanted && !(copy.Whole && copy.Courses.ContainsKey(wanted))))
         {
-            return new Feed(new CampusVirtualAnnouncements([], []), []);
+            return null;
         }
 
-        var forums = await moodle.ReadAsync(session, MoodleFunctions.ForumsByCourses, new MoodleParams().AddList("courseids", courses.Keys),
-            cancellationToken);
-        var news = (forums.ValueKind == JsonValueKind.Array ? forums.EnumerateArray() : Enumerable.Empty<JsonElement>())
-            .Where(f => MoodleJson.String(f, "type") == "news" && MoodleJson.Number(f, "course") is { } c && courses.ContainsKey(c))
-            .Select(f => new ForumRef(MoodleJson.Number(f, "cmid") ?? 0, MoodleJson.Number(f, "id") ?? 0, MoodleJson.Number(f, "course")!.Value, f, 0))
-            .ToList();
-        var raw = new List<(ForumRef Forum, JsonElement Discussion)>();
-        foreach (var forum in news)
+        var items = copy.Items.Where(i => courseId is null || i.CourseId == courseId).ToList();
+        if (courseId is null && kept.Peek<StudentCourseList>(open) is { } list)
         {
-            var body = await moodle.ReadAsync(session, MoodleFunctions.ForumDiscussions, new MoodleParams().Add("forumid", forum.Id)
-                .Add("sortorder", -1).Add("page", 0).Add("perpage", PerPage), cancellationToken);
-            raw.AddRange(MoodleJson.Array(body, "discussions").Select(d => (forum, d)));
+            var current = Feeding(list.Courses).Select(c => c.Id).ToHashSet();
+            if (!current.All(copy.Courses.ContainsKey))
+            {
+                return null;
+            }
+
+            items.RemoveAll(i => !current.Contains(i.CourseId)); // left since
+        }
+
+        var reads = await ReadTimesAsync(open.Session.UserId, [.. items.Where(i => i.IsNew).Select(i => i.DiscussionId)], cancellationToken);
+        return Answer([.. items.Select(i => i.IsNew && reads.TryGetValue(i.DiscussionId, out var read) && read >= copy.AsOf ? i with { IsNew = false } : i)],
+            copy.Courses, copy.AsOf);
+    }
+
+    /// <summary>As long as the poller takes to read them again for a student who isn't using the app.</summary>
+    private TimeSpan AnnouncementsKeptFor => TimeSpan.FromMinutes(Math.Max(poller.Value.AnnouncementsActiveMinutes, poller.Value.AnnouncementsIdleMinutes));
+
+    private IEnumerable<StudentCourse> Feeding(IEnumerable<StudentCourse> courses)
+    {
+        var now = time.GetUtcNow();
+        return courses.Where(c => c.EndsAt is not { } end || end > now - EndedCourseGrace);
+    }
+
+    private static CampusVirtualAnnouncements Answer(IReadOnlyList<CampusVirtualAnnouncement> items, IReadOnlyDictionary<long, StudentCourse> courses, DateTimeOffset asOf) =>
+        new(items, [.. items.GroupBy(i => i.CourseId)
+            .Select(g => new CampusVirtualAnnouncementCourse(g.Key, courses[g.Key].ShortName, courses[g.Key].FullName, g.Count(i => i.IsNew)))
+            .OrderBy(c => c.ShortName, StringComparer.Ordinal)], asOf);
+
+    private static IOrderedEnumerable<CampusVirtualAnnouncement> NewestFirst(IEnumerable<CampusVirtualAnnouncement> items) =>
+        items.OrderByDescending(i => i.PostedAt).ThenByDescending(i => i.DiscussionId);
+
+    private async Task<Feed> FeedAsync(OpenConnection open, long? courseId, bool freshCourses, CancellationToken cancellationToken)
+    {
+        var session = open.Session;
+        var asOf = CampusVirtualCourses.Truncated(time.GetUtcNow());
+        // One course asked for: read again before saying it isn't the student's.
+        var enrolled = courseId is { } wanted
+            ? [await lists.FindAsync(open, wanted, freshCourses, cancellationToken) ?? throw new CampusVirtualNotFoundException()]
+            : Feeding(await lists.CoursesAsync(open, freshCourses, cancellationToken));
+        var courses = enrolled.ToDictionary(c => c.Id);
+        var raw = new List<(ForumRef Forum, JsonElement Discussion)>();
+        if (courses.Count > 0)
+        {
+            var forums = await moodle.ReadAsync(session, MoodleFunctions.ForumsByCourses, new MoodleParams().AddList("courseids", courses.Keys),
+                cancellationToken);
+            // Campus Virtual says how many discussions the student can see in each: one without any isn't asked.
+            var news = (forums.ValueKind == JsonValueKind.Array ? forums.EnumerateArray() : Enumerable.Empty<JsonElement>())
+                .Where(f => MoodleJson.String(f, "type") == "news" && MoodleJson.Number(f, "course") is { } c && courses.ContainsKey(c)
+                    && MoodleJson.Number(f, "numdiscussions") != 0)
+                .Select(f => new ForumRef(MoodleJson.Number(f, "cmid") ?? 0, MoodleJson.Number(f, "id") ?? 0, MoodleJson.Number(f, "course")!.Value, f, 0))
+                .ToList();
+            foreach (var forum in news)
+            {
+                var body = await moodle.ReadAsync(session, MoodleFunctions.ForumDiscussions, new MoodleParams().Add("forumid", forum.Id)
+                    .Add("sortorder", -1).Add("page", 0).Add("perpage", PerPage), cancellationToken);
+                raw.AddRange(MoodleJson.Array(body, "discussions").Select(d => (forum, d)));
+            }
         }
 
         var reads = await ReadTimesAsync(session.UserId, [.. raw.Select(r => MoodleJson.Number(r.Discussion, "discussion")).OfType<long>()],
             cancellationToken);
-        var items = new List<(CampusVirtualAnnouncement Item, bool TrackedUnread)>();
+        var (items, trackedUnread) = (new List<CampusVirtualAnnouncement>(), new HashSet<long>());
         foreach (var (forum, d) in raw)
         {
             if (Summary(open, forum, d, reads) is not { } summary)
@@ -307,19 +354,38 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
                 continue;
             }
 
-            items.Add((new CampusVirtualAnnouncement(summary.Id, forum.Cmid, forum.CourseId, courses[forum.CourseId].Full, summary.Name,
+            items.Add(new CampusVirtualAnnouncement(summary.Id, forum.Cmid, forum.CourseId, courses[forum.CourseId].FullName, summary.Name,
                 Forums.Excerpt(MoodleJson.String(d, "message")), summary.AuthorName, summary.AuthorPhoto, summary.CreatedAt, summary.ModifiedAt,
-                summary.Replies, summary.IsNew, summary.HasAttachments, summary.Pinned), summary.Unread > 0));
+                summary.Replies, summary.IsNew, summary.HasAttachments, summary.Pinned));
+            if (summary.Unread > 0)
+            {
+                trackedUnread.Add(summary.Id);
+            }
         }
 
-        var ordered = items.OrderByDescending(i => i.Item.PostedAt).ThenByDescending(i => i.Item.DiscussionId).Take(MaxAnnouncements).ToList();
-        var listed = ordered.Select(i => i.Item).ToList();
-        var withAny = listed.Select(i => i.CourseId).ToHashSet();
-        var filter = courses.Where(c => withAny.Contains(c.Key))
-            .Select(c => new CampusVirtualAnnouncementCourse(c.Key, c.Value.Short, c.Value.Full, listed.Count(i => i.CourseId == c.Key && i.IsNew)))
-            .OrderBy(c => c.ShortName, StringComparer.Ordinal).ToList();
+        List<CampusVirtualAnnouncement> listed = [.. NewestFirst(items).Take(MaxAnnouncements)];
         await files.SaveAsync(cancellationToken);
-        return new Feed(new CampusVirtualAnnouncements(listed, filter), [.. ordered.Where(i => i.TrackedUnread).Select(i => i.Item.DiscussionId)]);
+        Keep(open, courseId, listed, new KeptAnnouncements(listed, courses, asOf, listed.Count == items.Count));
+        return new Feed(Answer(listed, courses, asOf), [.. listed.Select(i => i.DiscussionId).Where(trackedUnread.Contains)]);
+    }
+
+    /// <summary>Keeps the whole feed. Of one course's, only what was posted since goes into the copy there is: a student told of an
+    /// announcement finds it in the feed.</summary>
+    private void Keep(OpenConnection open, long? courseId, IReadOnlyList<CampusVirtualAnnouncement> listed, KeptAnnouncements read)
+    {
+        if (courseId is null)
+        {
+            kept.Put(open, read, read.AsOf, AnnouncementsKeptFor);
+        }
+        else if (kept.Peek<KeptAnnouncements>(open, AnnouncementsKeptFor) is { } copy && copy.Courses.ContainsKey(courseId.Value))
+        {
+            var known = copy.Items.Select(i => i.DiscussionId).ToHashSet();
+            if (listed.Where(i => i.PostedAt >= copy.AsOf && !known.Contains(i.DiscussionId)).ToList() is { Count: > 0 } added)
+            {
+                List<CampusVirtualAnnouncement> all = [.. NewestFirst(copy.Items.Concat(added))];
+                kept.Put(open, copy with { Items = [.. all.Take(MaxAnnouncements)], Whole = copy.Whole && all.Count <= MaxAnnouncements }, copy.AsOf, AnnouncementsKeptFor);
+            }
+        }
     }
 
     // --- read state ---

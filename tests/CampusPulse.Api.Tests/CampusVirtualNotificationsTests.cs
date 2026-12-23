@@ -378,6 +378,151 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         Assert.Equal(NotificationKind.Message, Assert.Single((await Inbox(app, student)).Items).Kind);
     }
 
+    private static JsonNode Announce(Lab lab, long discussion, string subject)
+    {
+        var news = lab.News["discussions"]!.AsArray();
+        var announcement = news[0]!.DeepClone();
+        (announcement["id"], announcement["discussion"], announcement["name"], announcement["subject"]) = (discussion + 10, discussion, subject, subject);
+        (announcement["created"], announcement["modified"], announcement["timemodified"]) = (lab.Later(TimeSpan.Zero), lab.Later(TimeSpan.Zero), lab.Later(TimeSpan.Zero));
+        news.Insert(0, announcement);
+        return announcement;
+    }
+
+    /// <summary>The test's now, as the API keeps times (microseconds, as Postgres).</summary>
+    private static DateTimeOffset Now(Lab lab) => CampusVirtualCourses.Truncated(lab.Clock.GetUtcNow());
+
+    /// <summary>A screen that opens gets the announcements as the poller read them, with the time; what was read since isn't new
+    /// (CampusPulse-ro/api#213).</summary>
+    [PostgresFact]
+    public async Task Announcements_open_from_the_pollers_copy()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        int Asked() => app.Moodle.CallsOf(MoodleFunctions.ForumDiscussions).Count();
+        async Task<CampusVirtualAnnouncements> Feed(string query) => await app.Read<CampusVirtualAnnouncements>(await app.Get(student, "/me/campus-virtual/announcements" + query));
+
+        // Just connected: no copy, so it is read; then that is the copy.
+        var first = await Feed("?fresh=false");
+        Assert.Equal(1, Asked());
+        Assert.Equal(Now(lab), first.AsOf);
+        lab.Clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(first.AsOf, (await Feed("?fresh=false")).AsOf);
+        Assert.Equal(1, Asked());
+
+        // The poller's read is the copy from then on, for the whole feed and for one course; an installed app reads as ever.
+        Announce(lab, 30, "Lab moved to B 012");
+        await lab.Poll(student.Id, PollChecks.Announcements);
+        var (polled, asked) = (Now(lab), Asked());
+        lab.Clock.Advance(TimeSpan.FromMinutes(5));
+        foreach (var query in (string[])["?fresh=false", "?fresh=false&course=3"])
+        {
+            var feed = await Feed(query);
+            Assert.Equal((30, true, polled), (feed.Items[0].DiscussionId, feed.Items[0].IsNew, feed.AsOf));
+            Assert.Equal([(3L, 1)], feed.Courses.Select(c => (c.CourseId, c.NewCount)));
+        }
+
+        Assert.Equal(asked, Asked());
+        Assert.Equal(HttpStatusCode.NotFound, (await app.Get(student, "/me/campus-virtual/announcements?fresh=false&course=999")).StatusCode);
+        Assert.Equal(Now(lab), (await Feed("")).AsOf);
+        Assert.Equal(asked + 1, Asked());
+
+        // Marked read: also in the copy.
+        Announce(lab, 31, "Room B 014 after all");
+        await lab.Poll(student.Id, PollChecks.Announcements);
+        Assert.True((await Feed("?fresh=false")).Items[0].IsNew);
+        await app.Read<CampusVirtualAnnouncements>(await app.Accounts.Send(HttpMethod.Post, "/me/campus-virtual/announcements/read", bearer: student.AccessToken));
+        asked = Asked();
+        var read = await Feed("?fresh=false");
+        Assert.All(read.Items, i => Assert.False(i.IsNew));
+        Assert.Equal((0, asked), (read.Courses[0].NewCount, Asked()));
+
+        // Older than the poller would leave it: read again.
+        lab.Clock.Advance(TimeSpan.FromMinutes(60));
+        Assert.Equal(Now(lab), (await Feed("?fresh=false")).AsOf);
+        Assert.Equal(asked + 1, Asked());
+    }
+
+    /// <summary>An announcement opened on its own (from its notification, say) isn't new in the copy either.</summary>
+    [PostgresFact]
+    public async Task An_announcement_read_since_the_copy_is_not_new_in_it()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        async Task<CampusVirtualAnnouncements> Feed() => await app.Read<CampusVirtualAnnouncements>(await app.Get(student, "/me/campus-virtual/announcements?fresh=false"));
+        lab.Clock.Advance(TimeSpan.FromMinutes(5));
+        lab.News["discussions"]!.AsArray().Single(d => (long)d!["discussion"]! == 13)!["timemodified"] = lab.Later(TimeSpan.Zero); // a new reply
+        await lab.Poll(student.Id, PollChecks.Announcements);
+        Assert.True((await Feed()).Items.Single(i => i.DiscussionId == 13).IsNew);
+
+        app.Moodle.Answers["mod_forum_get_discussion_posts"] = _ => LabFixtures.Response("mod_forum_get_discussion_posts", "general: thread with attachment and replies");
+        await app.Read<CampusVirtualDiscussion>(await app.Get(student, "/me/campus-virtual/discussions/13"));
+        Assert.False((await Feed()).Items.Single(i => i.DiscussionId == 13).IsNew);
+    }
+
+    /// <summary>Told of by Campus Virtual's own notification, between two reads of the announcements: the feed the student opens from it
+    /// has it, without reading the others again.</summary>
+    [PostgresFact]
+    public async Task An_announcement_told_of_is_in_the_copy()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await lab.Poll(student.Id);
+        var copied = Now(lab);
+        lab.Clock.Advance(TimeSpan.FromMinutes(2));
+        Announce(lab, 30, "Lab moved to B 012");
+        lab.Popups["notifications"]!.AsArray().Insert(0, CampusVirtualPollingRulesTests.Popup(703, "mod_forum", "posts", null, "S1-L-AC-CTIEN4-DSA: Lab moved to B 012",
+            LabFixtures.Site + "/mod/forum/discuss.php?d=30#p40", "Lab moved to B 012", """{"cmid":"42","discussionid":"30","postid":"40","courseid":"3"}"""));
+        await lab.Poll(student.Id, PollChecks.Popups);
+        Assert.Equal("discussion:30", Assert.Single((await Inbox(app, student)).Items).Target);
+
+        var asked = app.Moodle.CallsOf(MoodleFunctions.ForumDiscussions).Count();
+        var feed = await app.Read<CampusVirtualAnnouncements>(await app.Get(student, "/me/campus-virtual/announcements?fresh=false"));
+        Assert.Equal([30, 13, 12], feed.Items.Select(i => i.DiscussionId));
+        Assert.Equal((copied, asked), (feed.AsOf, app.Moodle.CallsOf(MoodleFunctions.ForumDiscussions).Count()));
+    }
+
+    /// <summary>Forums without a discussion aren't asked; a course enrolled in since the copy is read, one left since isn't shown.</summary>
+    [PostgresFact]
+    public async Task The_copy_follows_the_students_courses_and_empty_forums_are_not_asked()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var forums = LabForums.Forums();
+        foreach (var (course, id, count) in ((long, long, int)[])[(4, 91, 0), (5, 92, 1)])
+        {
+            var forum = forums[0]!.DeepClone();
+            (forum["id"], forum["cmid"], forum["course"], forum["numdiscussions"]) = (id, id + 100, course, count);
+            forums.Add(forum);
+        }
+
+        var ofCourse5 = new JsonObject { ["discussions"] = new JsonArray(lab.News["discussions"]![0]!.DeepClone()), ["warnings"] = new JsonArray() };
+        ofCourse5["discussions"]![0]!["discussion"] = 77;
+        LabForums.Use(app.Moodle, LabForums.Posts(), forums);
+        app.Moodle.Answers["mod_forum_get_forum_discussions"] = fields => fields["forumid"] == "92" ? ofCourse5.DeepClone() : lab.News.DeepClone();
+        var enrolled = app.Moodle.Answers[MoodleFunctions.UsersCourses];
+        void In(params long[] courses) => app.Moodle.Answers[MoodleFunctions.UsersCourses] = fields =>
+            new JsonArray([.. enrolled(fields)!.AsArray().Where(c => courses.Contains((long)c!["id"]!)).Select(c => c!.DeepClone())]);
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        async Task<IEnumerable<long>> Feed() =>
+            (await app.Read<CampusVirtualAnnouncements>(await app.Get(student, "/me/campus-virtual/announcements?fresh=false"))).Items.Select(i => i.DiscussionId).Order();
+
+        In(3, 4);
+        Assert.Equal([12, 13], await Feed());
+        Assert.Equal(["1"], app.Moodle.CallsOf(MoodleFunctions.ForumDiscussions).Select(c => c.Fields["forumid"])); // not 91
+
+        In(3, 4, 5);
+        Assert.Equal([12, 13], await Feed()); // the course list as kept
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses")); // refreshed
+        Assert.Equal([12, 13, 77], await Feed());
+
+        In(4, 5);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        Assert.Equal([77], await Feed());
+    }
+
     [PostgresFact]
     public async Task The_poller_tells_what_is_new_once_and_pushes_it_without_keeping_message_text()
     {

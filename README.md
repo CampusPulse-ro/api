@@ -828,7 +828,7 @@ when the Pi is busy).
 | `POST /me/campus-virtual/posts/{postId}/replies` | multipart as above (no `groupId`; `subject` defaults to Moodle's reply subject, in the student's language), when the post's own `reply` capability says yes |
 | `PATCH /me/campus-virtual/posts/{postId}` | `{ message, subject? }`: edits the student's own post while Moodle's editing time lasts (its `edit` capability) |
 | `DELETE /me/campus-virtual/posts/{postId}` | deletes it while Moodle allows (`delete`); a discussion's first post takes the discussion: `discussionDeleted` |
-| `GET /me/campus-virtual/announcements?course=` | every news forum's latest 20 discussions of the student's courses (courses that ended over 30 days ago are left out), newest first, at most 50: course, subject, a plain-text excerpt, author, `isNew`; `courses` with announcements and their new counts (the filter) |
+| `GET /me/campus-virtual/announcements?course=&fresh=` | every news forum's latest 20 discussions of the student's courses (courses that ended over 30 days ago are left out), newest first, at most 50: course, subject, a plain-text excerpt, author, `isNew`; `courses` with announcements and their new counts (the filter). `asOf`: when they were read. `fresh=false`, for a screen that opens: the [last read copy](#kept-announcements), the poller's mostly; without it, or `true` (pull to refresh), read now |
 | `POST /me/campus-virtual/announcements/read?course=` | "Mark all as read": the feed's announcements, in CampusPulse and on Campus Virtual where Moodle tracks them. Answers the feed |
 
 A message is plain text (one paragraph per line) or the composer's simple HTML (paragraphs, line breaks, bold, italic,
@@ -1364,6 +1364,19 @@ Requests at the same moment share one read; a screen never waits for the poller'
 - **It never says no.** It doesn't decide whether a change is allowed, and a course that isn't in it is looked for in a fresh list before the answer
   is 404. What a student just enrolled in is therefore missing at most from a screen opened with `fresh=false`, for 10 minutes.
 - Only the fields the screens use are kept; nothing is written to disk.
+
+<a id="kept-announcements"></a>
+**Announcements** (#213) cost a call per course, and the poller reads them for every connected student anyway. The last read, the poller's or a
+screen's, is kept in memory with its time (`asOf`), at most 50 per student, and `GET …/announcements?fresh=false` answers from it.
+- **Read now instead:** without `fresh=false`; when there is no copy (just connected, or the API restarted); when it is older than the poller's interval
+  for a student who isn't using the app (1 h); when the student's courses, as kept, have one the copy doesn't; for one course (`course=`) the copy
+  doesn't have, or when the copy was cut at 50.
+- While the student uses the app the poller reads them every 15 minutes, starting within a tick or so of their first request. So a copy from before
+  they opened the app may be up to an hour old, and one after that 15 minutes.
+- What they read since is not new in it (`campus_virtual_discussion_reads`), courses they left are not shown, and an announcement
+  they were notified of between two reads is added to it.
+- **A news forum without a discussion isn't asked**, by the screens or the poller: Campus Virtual's list of forums says how many each has
+  (`numdiscussions`).
 
 #### Campus Virtual: limits and timeouts
 

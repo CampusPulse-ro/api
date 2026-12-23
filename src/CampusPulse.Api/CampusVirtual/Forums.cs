@@ -82,8 +82,15 @@ public sealed record CampusVirtualAnnouncement(long DiscussionId, long ForumCmid
 public sealed record CampusVirtualAnnouncementCourse(long CourseId, string ShortName, string FullName, int NewCount);
 
 /// <summary>The announcements of the student's courses (or one), newest first, at most
-/// <see cref="CampusVirtualForums.MaxAnnouncements"/>: each news forum's latest 20.</summary>
-public sealed record CampusVirtualAnnouncements(IReadOnlyList<CampusVirtualAnnouncement> Items, IReadOnlyList<CampusVirtualAnnouncementCourse> Courses);
+/// <see cref="CampusVirtualForums.MaxAnnouncements"/>: each news forum's latest 20. <see cref="AsOf"/>: when they were read on
+/// Campus Virtual; what the student read since is not new.</summary>
+public sealed record CampusVirtualAnnouncements(IReadOnlyList<CampusVirtualAnnouncement> Items, IReadOnlyList<CampusVirtualAnnouncementCourse> Courses,
+    DateTimeOffset AsOf);
+
+/// <summary>The feed of all the student's courses as last read, by the poller or for a screen (CampusPulse-ro/api#213).
+/// <see cref="Courses"/>: every course that was asked for, with announcements or without. <see cref="Whole"/>: nothing was left out for
+/// being over <see cref="CampusVirtualForums.MaxAnnouncements"/>.</summary>
+public sealed record KeptAnnouncements(IReadOnlyList<CampusVirtualAnnouncement> Items, IReadOnlyDictionary<long, StudentCourse> Courses, DateTimeOffset AsOf, bool Whole);
 
 /// <summary>Reading Moodle's forum answers (lab fixtures <c>forum/</c>).</summary>
 public static partial class Forums

@@ -119,7 +119,7 @@ public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, Ca
     public async Task<bool> DisconnectAsync(Guid userId, CancellationToken cancellationToken)
     {
         var had = await db.CampusVirtualConnections.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken) > 0;
-        kept.Forget(userId);
+        kept.ForgetAll(userId);
         return had;
     }
 
@@ -154,7 +154,7 @@ public sealed partial class CampusVirtualConnections(CampusPulseDbContext db, Ca
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
-                kept.Forget(userId);
+                kept.ForgetAll(userId);
                 return row;
             }
             catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
