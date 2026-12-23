@@ -68,10 +68,11 @@ public static class ChoiceEndpoints
     }
 
     /// <summary>The open and upcoming sign-ups (choices and group choices) of the student's current courses, or of
-    /// <c>course</c>.</summary>
-    internal static Task<Results<Ok<CampusVirtualSignups>, ProblemHttpResult>> Signups(long? course, ClaimsPrincipal principal,
+    /// <c>course</c>. <paramref name="fresh"/> false, for a screen that opens: as read in the last ten minutes (<c>asOf</c>), much faster. Without
+    /// it, or true (pull to refresh): read now. Free places are the sign-up's own (<c>GET …/choices/{cmid}</c>), always read now.</summary>
+    internal static Task<Results<Ok<CampusVirtualSignups>, ProblemHttpResult>> Signups(long? course, bool? fresh, ClaimsPrincipal principal,
         CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualChoices choices,
         ILoggerFactory loggers, CancellationToken cancellationToken) =>
         CampusVirtualEndpoints.UseAsync<CampusVirtualSignups>(principal, db, configuration, connections, loggers,
-            async open => TypedResults.Ok(await choices.SignupsAsync(open, course, cancellationToken)), cancellationToken);
+            async open => TypedResults.Ok(await choices.SignupsAsync(open, course, fresh ?? true, cancellationToken)), cancellationToken);
 }

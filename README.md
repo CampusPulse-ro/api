@@ -846,7 +846,7 @@ own). Nothing else reads a discussion's posts.
 | `GET /me/campus-virtual/choices/{cmid}` | `kind` (`choice`, `group`), window and `state` (`open`, `notOpen`, `closed`), `allowMultiple` (null for a group choice: one group is joined) and `allowUpdate` (whether the answer can be changed or withdrawn later; `null` for a group choice when Campus Virtual didn't say: treat it as "maybe final" and confirm twice, as for `false`), options (`capacity`, `taken`, `full`, `chosen`, the group, the **`slot`** its name gives: weekday and time, English or Romanian, and **`clashes`**: the student's classes of other courses at that time in the next two weeks of their timetable), `canAnswer`, `canRemove` and `reason`; `watched`: the student asked to be told when it opens ([watches](#watches)) |
 | `PUT /me/campus-virtual/choices/{cmid}/answer` | `{ optionIds }`: answers (a group choice: joins that course group), checked against a fresh read: open, the choice's options, not full, one unless multiple answers are allowed (always one for a group choice), changeable. **409** `campus-virtual-choice-full` (`optionId`) when the place went first, **409** `campus-virtual-not-allowed` (`reason`), **400** (`empty`, `tooMany`, `option`). Answers the choice |
 | `DELETE …/choices/{cmid}/answer` | withdraws the answer (leaves the group) while open and changeable |
-| `GET /me/campus-virtual/signups?course=` | the open and upcoming choices and group choices of the student's current courses, open ones first (soonest closing), with the student's answer; each with `watched` (a `signupOpens` watch of the student's) |
+| `GET /me/campus-virtual/signups?course=&fresh=` | the open and upcoming choices and group choices of the student's current courses, open ones first (soonest closing), with the student's answer; each with `watched` (a `signupOpens` watch of the student's). `asOf`: when they were read; `fresh=false`, for a screen that opens: as read in the last 10 minutes ([kept](#kept-courses)) |
 
 <a id="watches"></a>**Watches: "Remind me" when it opens** (`CampusVirtualWatches`, #99; UX spec 09 §9.1, 06 §6.2): a sign-up
 (a choice or group choice, the lab slots) or a quiz that hasn't opened yet.
@@ -1364,6 +1364,14 @@ Requests at the same moment share one read; a screen never waits for the poller'
 - **It never says no.** It doesn't decide whether a change is allowed, and a course that isn't in it is looked for in a fresh list before the answer
   is 404. What a student just enrolled in is therefore missing at most from a screen opened with `fresh=false`, for 10 minutes.
 - Only the fields the screens use are kept; nothing is written to disk.
+
+<a id="kept-signups"></a>
+**Sign-ups** (#219), the list of all courses: what a student picked in the group choices comes with one call, because joining an option puts them in its
+course group and `core_group_get_course_user_groups` lists all their groups. Which groups are a group choice's options is the same for everybody: read
+once, kept 6 hours for every student (the ids only: no name, count or pick; what a student sees comes from their own reads), and read again when
+a student is in a group that no option has. The list itself is
+kept 10 minutes for the student, for `fresh=false`; open or not is by now's clock, and any change they make through the API forgets it.
+Its free places aren't in it: they are read when a sign-up is opened, always now.
 
 <a id="kept-announcements"></a>
 **Announcements** (#213) cost a call per course, and the poller reads them for every connected student anyway. The last read, the poller's or a

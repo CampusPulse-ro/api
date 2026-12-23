@@ -71,7 +71,7 @@ public sealed class CampusVirtualKept(IMemoryCache cache, TimeProvider time)
         cache.Remove((nameof(CampusVirtualKept), userId, typeof(KeptAnnouncements)));
     }
 
-    /// <summary>The student changed something: their courses are read again (their progress may have moved).</summary>
+    /// <summary>The student changed something: their courses are read again (their progress may have moved), and their sign-ups.</summary>
     public void Forget(Guid userId)
     {
         lock (_gate)
@@ -79,6 +79,7 @@ public sealed class CampusVirtualKept(IMemoryCache cache, TimeProvider time)
             cache.Remove((nameof(CampusVirtualKept), userId, typeof(StudentCourseList)));
             cache.Remove((nameof(CampusVirtualKept), userId, typeof(StudentCourseDetails)));
             cache.Remove((nameof(CampusVirtualKept), userId, typeof(StudentInstitution)));
+            cache.Remove((nameof(CampusVirtualKept), userId, typeof(KeptSignups)));
         }
     }
 

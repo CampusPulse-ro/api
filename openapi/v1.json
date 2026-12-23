@@ -9770,6 +9770,13 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "fresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -23933,7 +23940,8 @@
       },
       "CampusVirtualSignups": {
         "required": [
-          "items"
+          "items",
+          "asOf"
         ],
         "type": "object",
         "properties": {
@@ -23942,6 +23950,10 @@
             "items": {
               "$ref": "#/components/schemas/CampusVirtualSignup"
             }
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
