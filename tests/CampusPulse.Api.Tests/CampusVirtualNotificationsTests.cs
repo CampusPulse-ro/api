@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using CampusPulse.Api.CampusVirtual;
 using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Domain.Push;
 using CampusPulse.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -197,8 +198,8 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         public void Dispose() => App.Dispose();
     }
 
-    private static async Task Register(CampusVirtualApp app, CampusVirtualApp.Student student, string token) =>
-        Assert.True((await app.Accounts.Send(HttpMethod.Post, "/me/devices", new { token, platform = "android" }, student.AccessToken)).IsSuccessStatusCode);
+    private static async Task Register(CampusVirtualApp app, CampusVirtualApp.Student student, string token, params string[] channels) =>
+        Assert.True((await app.Accounts.Send(HttpMethod.Post, "/me/devices", new { token, platform = "android", channels }, student.AccessToken)).IsSuccessStatusCode);
 
     private static async Task<NotificationPage> Inbox(CampusVirtualApp app, CampusVirtualApp.Student student, Guid? before = null) =>
         await app.Read<NotificationPage>(await app.Get(student, before is { } id ? $"/me/notifications?before={id}" : "/me/notifications"));
@@ -213,7 +214,7 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         var app = lab.App;
         var student = await app.ConnectedStudent(moodleUserId: 3);
         var phone = PushTesting.NewToken();
-        await Register(app, student, phone);
+        await Register(app, student, phone, [.. PushChannels.All]);
         await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses")); // the app's home: the course rows
 
         // The first poll is the baseline: what was there before the student connected tells nothing.
@@ -264,6 +265,12 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         Assert.Equal(("Șerban Testoiu", "Ne vedem la 10?\nÎn B 012", "high", "conversation:9"), (message.GetProperty("title").GetString(),
             message.GetProperty("body").GetString(), message.GetProperty("priority").GetString(), message.GetProperty("data").GetProperty("target").GetString()));
         Assert.Equal(byKind[NotificationKind.Message].Id.ToString("D"), message.GetProperty("data").GetProperty("notificationId").GetString());
+
+        // Each kind on its own channel; only a message replaces the one shown before it, for its conversation.
+        Assert.Equal([("announcement", "courses"), ("campusVirtual", "campus-virtual"), ("grade", "grades"), ("message", "messages")],
+            pushed.Select(p => (p.GetProperty("data").GetProperty("kind").GetString()!, p.GetProperty("channelId").GetString()!)).Order());
+        Assert.Equal(("conversation:9", "conversation:9"), (message.GetProperty("tag").GetString(), message.GetProperty("threadId").GetString()));
+        Assert.All(pushed.Where(p => p.GetProperty("data").GetProperty("kind").GetString() != "message"), p => Assert.False(p.TryGetProperty("tag", out _)));
         Assert.False(await lab.Db(db => db.Notifications.AnyAsync(n => n.Title.Contains("Ne vedem") || n.Body.Contains("Ne vedem"))));
 
         // Nothing new: nothing told twice.
@@ -303,6 +310,44 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         lab.Message(9, 123, from: 4, "<p>Doi</p>");
         await lab.Poll(student.Id, PollChecks.Messages);
         Assert.Equal(["Doi"], PushedMessages(app).Select(p => p.GetProperty("body").GetString()));
+    }
+
+    /// <summary>Android shows nothing on a channel the phone doesn't have: a push names one only when the phone's last
+    /// registration listed it, so an app from before the channels keeps getting its pushes.</summary>
+    [PostgresFact]
+    public async Task A_push_names_its_channel_only_when_the_phone_has_it()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        var (phone, oldApp) = (PushTesting.NewToken(), PushTesting.NewToken());
+        Assert.True((await app.Accounts.Send(HttpMethod.Post, "/me/devices", new { token = oldApp, platform = "android" }, student.AccessToken))
+            .IsSuccessStatusCode);
+        await lab.Poll(student.Id);
+
+        async Task<Dictionary<string, string?>> ChannelsOf(long message, string text)
+        {
+            var before = PushedMessages(app).Length;
+            lab.Clock.Advance(TimeSpan.FromMinutes(2));
+            lab.Message(9, message, from: 4, $"<p>{text}</p>");
+            await lab.Poll(student.Id, PollChecks.Messages);
+            var pushed = PushedMessages(app)[before..];
+            Assert.All(pushed, p => Assert.Equal((text, "conversation:9"), (p.GetProperty("body").GetString(), p.GetProperty("tag").GetString())));
+            return pushed.ToDictionary(p => p.GetProperty("to").GetString()!, p => p.TryGetProperty("channelId", out var id) ? id.GetString() : null);
+        }
+
+        await Register(app, student, phone, "default", "messages", "from-a-newer-app");
+        Assert.Equal(new() { [phone] = "messages", [oldApp] = null }, await ChannelsOf(121, "Unu"));
+
+        // Other channels, but not this one.
+        await Register(app, student, phone, "default", "grades");
+        Assert.Equal(new() { [phone] = null, [oldApp] = null }, await ChannelsOf(122, "Doi"));
+
+        // The older app, installed over the newer one, lists none.
+        await Register(app, student, phone, "messages");
+        Assert.True((await app.Accounts.Send(HttpMethod.Post, "/me/devices", new { token = phone, platform = "android", channels = (string[]?)null },
+            student.AccessToken)).IsSuccessStatusCode);
+        Assert.Equal(new() { [phone] = null, [oldApp] = null }, await ChannelsOf(123, "Trei"));
     }
 
     [PostgresFact]

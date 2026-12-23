@@ -47,4 +47,19 @@ public sealed class PushDeviceTests
         Assert.Equal(Now, device.CreatedAt);
         Assert.Equal(Now.AddDays(1), device.LastRegisteredAt);
     }
+
+    [Fact]
+    public void A_device_keeps_the_channels_this_api_knows_once_each_and_a_registration_replaces_them()
+    {
+        var device = new PushDevice(Guid.NewGuid(), "ExponentPushToken[abc]", PushPlatform.Android, Now,
+            ["messages", "stories", null, "default", "messages", " grades", new string('x', 10_000)]);
+        Assert.Equal(["default", "messages"], device.Channels);
+
+        device.Register(device.UserId, PushPlatform.Android, Now, ["grades"]);
+        Assert.Equal(["grades"], device.Channels);
+
+        // The same phone with the app from before channels: none.
+        device.Register(device.UserId, PushPlatform.Android, Now);
+        Assert.Empty(device.Channels);
+    }
 }

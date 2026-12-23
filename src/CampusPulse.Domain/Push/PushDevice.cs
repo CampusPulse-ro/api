@@ -27,7 +27,7 @@ public sealed partial class PushDevice
     {
     }
 
-    public PushDevice(Guid userId, string token, PushPlatform platform, DateTimeOffset now)
+    public PushDevice(Guid userId, string token, PushPlatform platform, DateTimeOffset now, IEnumerable<string?>? channels = null)
     {
         if (!IsExpoToken(token))
         {
@@ -38,6 +38,7 @@ public sealed partial class PushDevice
         UserId = userId;
         Token = token;
         Platform = platform;
+        Channels = PushChannels.Known(channels);
         CreatedAt = now;
         LastRegisteredAt = now;
     }
@@ -54,12 +55,18 @@ public sealed partial class PushDevice
 
     public DateTimeOffset LastRegisteredAt { get; private set; }
 
+    /// <summary>The notification channels the app said it created (<see cref="PushChannels"/>), as of its last registration:
+    /// none for an app from before they existed. A push names one only when it is here.</summary>
+    public List<string> Channels { get; private set; } = [];
+
     /// <summary>The app registered this token again, possibly for another student (who signed in on
-    /// this phone): it belongs to <paramref name="userId"/> from now on.</summary>
-    public void Register(Guid userId, PushPlatform platform, DateTimeOffset now)
+    /// this phone): it belongs to <paramref name="userId"/> from now on. <paramref name="channels"/> replaces
+    /// what it listed before.</summary>
+    public void Register(Guid userId, PushPlatform platform, DateTimeOffset now, IEnumerable<string?>? channels = null)
     {
         UserId = userId;
         Platform = platform;
+        Channels = PushChannels.Known(channels);
         LastRegisteredAt = now;
     }
 
