@@ -195,6 +195,30 @@ public sealed class CampusVirtualQuizRulesTests
     }
 
     [Fact]
+    public void The_words_a_student_dragged_are_in_their_gaps()
+    {
+        static string Response(string html) => System.Text.RegularExpressions.Regex.Replace(
+            QuizReviewHtml.Parse("ddwtos", html, h => h).Response.Html!, "\\s+", " ");
+
+        // The lab's answer: the second word of group 1, a number group 2 doesn't have, and the first word of group 3.
+        var recorded = Recorded()[13].Html;
+        var html = Response(recorded);
+        Assert.Contains("The <select disabled=\"disabled\"><option selected=\"selected\">slow</option></select> brown "
+            + "<select disabled=\"disabled\"></select> jumped over the <select disabled=\"disabled\"><option selected=\"selected\">lazy</option></select> dog.",
+            html.Replace("  ", " ", StringComparison.Ordinal), StringComparison.Ordinal);
+        // The words to choose from don't follow the sentence.
+        Assert.DoesNotContain("assiduous", html, StringComparison.Ordinal);
+
+        // Never answered: every gap is empty.
+        var blank = Response(System.Text.RegularExpressions.Regex.Replace(recorded, "(class=\"placeinput[^>]*value=)\"\\d+\"", "$1\"0\""));
+        Assert.Equal(3, blank.Split("<select disabled=\"disabled\"></select>").Length - 1);
+
+        // A picture goes in as it is.
+        var picture = Response(recorded.Replace("choice1 group3\">lazy", "choice1 group3\"><img src=\"lazy.png\" alt=\"\">", StringComparison.Ordinal));
+        Assert.Matches("jumped over the <span[^>]*><img src=\"lazy.png\" alt=\"\"></span>", picture);
+    }
+
+    [Fact]
     public void Nothing_of_moodles_page_machinery_reaches_the_client()
     {
         foreach (var (slot, (type, html)) in Recorded())

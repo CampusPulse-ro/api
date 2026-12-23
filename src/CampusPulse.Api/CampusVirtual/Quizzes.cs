@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
@@ -334,6 +335,11 @@ public static class QuizReviewHtml
     {
         var document = Parser.ParseDocument(html);
         var question = document.QuerySelector(".que") ?? document.Body!;
+        if (type == "ddwtos")
+        {
+            ShowPlacedWords(question);
+        }
+
         foreach (var noise in question.QuerySelectorAll("script, .info, .questionflag, .accesshide, .visually-hidden, input[type=hidden], i.icon, img.icon"))
         {
             noise.Remove();
@@ -362,6 +368,50 @@ public static class QuizReviewHtml
         element.ClassList.Contains("correct") ? true
         : element.ClassList.Contains("incorrect") || element.ClassList.Contains("partiallycorrect") ? false
         : null;
+
+    /// <summary>
+    /// Puts the words the student dragged into their gaps. Moodle sends each gap empty with the word's number in a hidden
+    /// field and moves the words there by script, so without it the review is a sentence with blanks. Each gap becomes
+    /// what the review of a "select missing words" question has, a disabled select with the student's word (none: left
+    /// empty). The words to choose from, a tray on Moodle's page, would only be loose words under the sentence.
+    /// </summary>
+    private static void ShowPlacedWords(IElement question)
+    {
+        var words = question.QuerySelectorAll(".answercontainer span.draghome").ToList();
+        foreach (var gap in question.QuerySelectorAll(".qtext span.drop").ToList())
+        {
+            var place = QuizQuestionHtml.NumberedClass(gap, "place");
+            var group = QuizQuestionHtml.NumberedClass(gap, "group");
+            var placed = question.QuerySelectorAll("input.placeinput").FirstOrDefault(i => QuizQuestionHtml.NumberedClass(i, "place") == place)
+                ?.GetAttribute("value");
+            var word = int.TryParse(placed, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+                ? words.Find(w => QuizQuestionHtml.NumberedClass(w, "choice") == number && QuizQuestionHtml.NumberedClass(w, "group") == group)
+                : null;
+            if (word is not null && string.IsNullOrWhiteSpace(word.TextContent))
+            {
+                // A picture or another word without text: a select's option can't hold it.
+                gap.InnerHtml = word.InnerHtml;
+                continue;
+            }
+
+            var select = question.Owner!.CreateElement("select");
+            select.SetAttribute("disabled", "disabled");
+            if (word is not null)
+            {
+                var option = question.Owner.CreateElement("option");
+                option.SetAttribute("selected", "selected");
+                option.TextContent = word.TextContent.Trim();
+                select.AppendChild(option);
+            }
+
+            gap.Replace(select);
+        }
+
+        foreach (var tray in question.QuerySelectorAll(".answercontainer"))
+        {
+            tray.Remove();
+        }
+    }
 
     private static CampusVirtualQuizResponse Response(string type, IElement question, Func<string, string> clean)
     {
