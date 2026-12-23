@@ -24011,6 +24011,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "accessEndsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

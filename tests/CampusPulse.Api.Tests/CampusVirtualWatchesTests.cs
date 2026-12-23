@@ -213,6 +213,23 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         Assert.Empty(await lab.Watches(student));
     }
 
+    /// <summary>A watch for an opening after the access to Campus Virtual ends says so (api#181).</summary>
+    [PostgresFact]
+    public async Task A_watch_past_the_end_of_the_access_says_when_that_is()
+    {
+        using var lab = new Lab(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        lab.QuizOpens = lab.Now.AddDays(10);
+        lab.SlotsOpen = lab.Now.AddDays(100);
+
+        var before = await lab.App.Read<CampusVirtualWatchItem>(await lab.Watch(student, ExamQuiz, "quizOpens"));
+        var after = await lab.App.Read<CampusVirtualWatchItem>(await lab.Watch(student, LabSlots, "signupOpens"));
+
+        Assert.Null(before.AccessEndsAt);
+        Assert.InRange(after.AccessEndsAt!.Value, lab.Now.AddDays(83), lab.Now.AddDays(85));
+        Assert.Equal([null, after.AccessEndsAt], (await lab.Watches(student)).Select(w => w.AccessEndsAt));
+    }
+
     /// <summary>The poller takes a few students at once (api#164): each of these two polls ends only once the other has
     /// begun.</summary>
     [PostgresFact]

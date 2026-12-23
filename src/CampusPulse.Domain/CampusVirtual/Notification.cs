@@ -102,6 +102,8 @@ public sealed class NotificationSettings
     /// <summary>The openings the student asked to be reminded of (watched quizzes and sign-ups).</summary>
     public bool Reminders { get; private set; } = true;
 
+    public bool PushesAny => Messages || Grades || Announcements || CampusVirtual || Reminders;
+
     public bool Pushes(NotificationKind kind) => kind switch
     {
         NotificationKind.Message => Messages,

@@ -8,9 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace CampusPulse.Api.CampusVirtual;
 
 /// <summary>A watch as the API gives it: what it waits for, the activity (its panel opens by <see cref="Cmid"/>), when it
-/// opens as last read, and <see cref="NotifiedAt"/> once the student was told it opened (kept a day, then gone).</summary>
+/// opens as last read, and <see cref="NotifiedAt"/> once the student was told it opened (kept a day, then gone).
+/// <see cref="AccessEndsAt"/>: the access to Campus Virtual ends then, before the opening: without connecting again after it, the
+/// student isn't told (null: it lasts, as far as is known).</summary>
 public sealed record CampusVirtualWatchItem(CampusVirtualWatchKind Kind, long Cmid, long CourseId, string CourseName, string Name,
-    DateTimeOffset OpensAt, DateTimeOffset? ClosesAt, DateTimeOffset CreatedAt, DateTimeOffset? NotifiedAt);
+    DateTimeOffset OpensAt, DateTimeOffset? ClosesAt, DateTimeOffset CreatedAt, DateTimeOffset? NotifiedAt, DateTimeOffset? AccessEndsAt = null);
 
 /// <summary>The student's watches, the soonest opening first.</summary>
 public sealed record CampusVirtualWatchList(IReadOnlyList<CampusVirtualWatchItem> Items);
@@ -49,9 +51,12 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
     /// <summary>How far ahead the poller looks for the student's quizzes to follow on its own (api#101).</summary>
     public static readonly TimeSpan FollowAhead = TimeSpan.FromDays(7);
 
-    public async Task<CampusVirtualWatchList> ListAsync(Guid userId, CancellationToken cancellationToken) =>
-        new([.. (await db.CampusVirtualWatches.AsNoTracking().Where(w => w.UserId == userId && w.Asked).OrderBy(w => w.OpensAt).ThenBy(w => w.Cmid)
-            .ToListAsync(cancellationToken)).Select(Item)]);
+    public async Task<CampusVirtualWatchList> ListAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var accessEnds = await db.CampusVirtualConnections.AsNoTracking().Where(c => c.UserId == userId).Select(c => c.ExpiresAt).FirstOrDefaultAsync(cancellationToken);
+        return new([.. (await db.CampusVirtualWatches.AsNoTracking().Where(w => w.UserId == userId && w.Asked).OrderBy(w => w.OpensAt).ThenBy(w => w.Cmid)
+            .ToListAsync(cancellationToken)).Select(w => Item(w, accessEnds))]);
+    }
 
     /// <summary>
     /// The poller's look at the student's upcoming quizzes (api#101): each quiz of their current courses that opens within
@@ -98,7 +103,7 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
         var existing = await FindAsync(userId, kind, cmid, cancellationToken);
         if (existing is { Asked: true })
         {
-            return Item(existing);
+            return Item(existing, open.Row.ExpiresAt);
         }
 
         if (await db.CampusVirtualWatches.CountAsync(w => w.UserId == userId && w.Asked, cancellationToken) >= MaxPerStudent)
@@ -124,7 +129,7 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
             existing.Read(activity.Name, opens, activity.Closes, now);
             existing.Ask();
             await db.SaveChangesAsync(cancellationToken);
-            return Item(existing);
+            return Item(existing, open.Row.ExpiresAt);
         }
 
         var watch = new CampusVirtualWatch(userId, kind, cmid, activity.CourseId, await CourseNameAsync(open, activity.CourseId, cancellationToken),
@@ -140,13 +145,13 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
             db.ChangeTracker.Clear();
             if (await FindAsync(userId, kind, cmid, CancellationToken.None) is { } raced)
             {
-                return Item(raced);
+                return Item(raced, open.Row.ExpiresAt);
             }
 
             throw;
         }
 
-        return Item(watch);
+        return Item(watch, open.Row.ExpiresAt);
     }
 
     /// <summary>Watches that notified <see cref="KeepNotified"/> ago, and those whose opening passed that long ago untold (a
@@ -391,8 +396,10 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
     private Task<CampusVirtualWatch?> FindAsync(Guid userId, CampusVirtualWatchKind kind, long cmid, CancellationToken cancellationToken) =>
         db.CampusVirtualWatches.FirstOrDefaultAsync(w => w.UserId == userId && w.Kind == kind && w.Cmid == cmid, cancellationToken);
 
-    private static CampusVirtualWatchItem Item(CampusVirtualWatch w) =>
-        new(w.Kind, w.Cmid, w.CourseId, w.CourseName, w.Name, w.OpensAt, w.ClosesAt, w.CreatedAt, w.NotifiedAt);
+    /// <summary>A watch as the student sees it; <paramref name="accessEnds"/> only when that is before the opening.</summary>
+    private static CampusVirtualWatchItem Item(CampusVirtualWatch w, DateTimeOffset? accessEnds) =>
+        new(w.Kind, w.Cmid, w.CourseId, w.CourseName, w.Name, w.OpensAt, w.ClosesAt, w.CreatedAt, w.NotifiedAt,
+            w.NotifiedAt is null && accessEnds < w.OpensAt ? accessEnds : null);
 
     [LoggerMessage(EventId = 896, Level = LogLevel.Warning, Message = "Campus Virtual watch check for {UserId} failed: {Error}")]
     private static partial void LogCheckFailed(ILogger logger, Guid userId, string error);

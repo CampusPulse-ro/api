@@ -509,6 +509,8 @@ public static class Popups
 public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, TimeProvider time, IOptions<CampusVirtualPollerOptions> options,
     CampusVirtualConfiguration configuration, ILogger<CampusVirtualPoller> logger) : BackgroundService
 {
+    private const int AccessTickSeconds = 60;
+
     private DateTimeOffset _cleanedAt = DateTimeOffset.MinValue;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -519,7 +521,8 @@ public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, Tim
             return;
         }
 
-        await Task.WhenAll(EveryAsync(settings.TickSeconds, TickAsync, stoppingToken), EveryAsync(settings.WatchTickSeconds, CheckWatchesAsync, stoppingToken));
+        await Task.WhenAll(EveryAsync(settings.TickSeconds, TickAsync, stoppingToken), EveryAsync(settings.WatchTickSeconds, CheckWatchesAsync, stoppingToken),
+            EveryAsync(AccessTickSeconds, TellAccessAsync, stoppingToken));
     }
 
     private async Task EveryAsync(int seconds, Func<CancellationToken, Task> tick, CancellationToken stoppingToken)
@@ -576,6 +579,13 @@ public sealed partial class CampusVirtualPoller(IServiceScopeFactory scopes, Tim
                 LogPollFailed(logger, student.UserId, e);
             }
         });
+    }
+
+    /// <summary>Access to Campus Virtual that ended (<see cref="CampusVirtualAccessNotices"/>).</summary>
+    private async Task TellAccessAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<CampusVirtualAccessNotices>().TellAsync(cancellationToken);
     }
 
     /// <summary>The watches that are due, a few students at once, round after round while a round is full (a lab-slot sign-up many

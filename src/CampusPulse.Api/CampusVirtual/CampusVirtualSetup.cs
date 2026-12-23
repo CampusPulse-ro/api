@@ -164,6 +164,7 @@ public static partial class CampusVirtualSetup
         builder.Services.AddScoped<CampusVirtualChat>();
         builder.Services.AddScoped<Notifier>();
         builder.Services.AddScoped<CampusVirtualPolling>();
+        builder.Services.AddScoped<CampusVirtualAccessNotices>();
         builder.Services.AddOptions<CampusVirtualPollerOptions>().Bind(builder.Configuration.GetSection(CampusVirtualPollerOptions.Section))
             .Validate(o => o.TickSeconds >= 1 && o.ActiveMinutes >= 1 && o.MessagesActiveSeconds >= 1 && o.MessagesIdleMinutes >= 1
                 && o.PopupsActiveMinutes >= 1 && o.PopupsIdleMinutes >= 1 && o.AnnouncementsActiveMinutes >= 1 && o.AnnouncementsIdleMinutes >= 1

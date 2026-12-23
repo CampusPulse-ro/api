@@ -11,7 +11,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CampusPulse.Api.CampusVirtual;
 
 /// <summary>An inbox item. <see cref="Target"/>: what it opens (<c>conversation:7</c>, <c>grades:3</c> (a course),
-/// <c>discussion:13</c>, <c>quiz:119</c> and <c>choice:104</c> (an activity's panel, by cmid), or a Campus Virtual address).</summary>
+/// <c>discussion:13</c>, <c>quiz:119</c> and <c>choice:104</c> (an activity's panel, by cmid), <c>connect</c> (the screen to connect
+/// Campus Virtual), or a Campus Virtual address).</summary>
 public sealed record NotificationItem(Guid Id, NotificationKind Kind, long? CourseId, string Title, string Body, string? Target,
     DateTimeOffset CreatedAt, bool Read);
 
@@ -33,9 +34,10 @@ public sealed record CampusVirtualUnread(int Messages, int Notifications, DateTi
 /// message's text travels in the push only, never stored). <see cref="InboxOnly"/>: never pushed, whatever the settings.
 /// <see cref="TrueUntil"/>: when what it says stops being true ("opens in 10 min": at the opening): it is pushed at high priority
 /// (Android holds a normal one back on a sleeping phone), never delivered later, and takes the place of the one before it about
-/// the same thing.</summary>
+/// the same thing. <see cref="AnyKind"/>: about every kind (the access to Campus Virtual), so pushed while the student keeps any
+/// on.</summary>
 public sealed record NewNotification(NotificationKind Kind, string SourceKey, long? CourseId, string Title, string Body, string? Target,
-    string PushTitle, string PushBody, bool InboxOnly = false, DateTimeOffset? TrueUntil = null);
+    string PushTitle, string PushBody, bool InboxOnly = false, DateTimeOffset? TrueUntil = null, bool AnyKind = false);
 
 /// <summary>
 /// Stores what the poller found in the student's inbox, once per <see cref="NewNotification.SourceKey"/>, and pushes the
@@ -68,7 +70,7 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
         var settings = await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, cancellationToken)
             ?? new NotificationSettings(userId);
         var devices = await db.PushDevices.AsNoTracking().Where(d => d.UserId == userId).ToListAsync(cancellationToken);
-        var messages = fresh.Zip(rows).Where(p => !p.First.InboxOnly && settings.Pushes(p.First.Kind) && !(p.First.TrueUntil <= now))
+        var messages = fresh.Zip(rows).Where(p => !p.First.InboxOnly && (p.First.AnyKind ? settings.PushesAny : settings.Pushes(p.First.Kind)) && !(p.First.TrueUntil <= now))
             .SelectMany(p => devices.Select(d => (Device: d, Item: p.Second.Id, Message: new PushMessage(d.Token, p.First.PushTitle, p.First.PushBody)
             {
                 Data = new Dictionary<string, string>
