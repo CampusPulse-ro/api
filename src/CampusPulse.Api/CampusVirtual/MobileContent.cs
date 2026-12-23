@@ -30,7 +30,9 @@ public static partial class MobileContent
 
     public const string Questionnaire = "mod_questionnaire";
     public const string Attendance = "mod_attendance";
+    public const string ChoiceGroup = "mod_choicegroup";
     private const string View = "mobile_view_activity";
+    private const string CourseView = "mobile_course_view";
     private const string UserForm = "mobile_user_form";
 
     /// <summary>The longest session password sent.</summary>
@@ -76,6 +78,13 @@ public static partial class MobileContent
         Build(Questionnaire, View, [("questionnaireid", Id(questionnaireId)), ("surveyid", Id(surveyId)), ("cmid", Id(cmid)),
             ("courseid", Id(courseId)), ("pagenum", Page(page)), ("completed", "0"), ("rid", Rid(rid)), ("submit", "1"), ("action", "submit"),
             ("appversioncode", AppVersionCode), .. fields.Select(f => (f.Key, f.Value))]);
+
+    // --- group choice (mod_choicegroup) ---
+
+    /// <summary>A group choice as the official app opens it (a read; it records no view): the only place that says whether an
+    /// answer may be changed later (its <c>otherdata</c>'s <c>allowupdate</c>).</summary>
+    public static MoodleParams ChoiceGroupView(long cmid, long courseId) =>
+        Build(ChoiceGroup, CourseView, [("cmid", Id(cmid)), ("courseid", Id(courseId)), ("appversioncode", AppVersionCode)]);
 
     // --- attendance (mod_attendance) ---
 
@@ -160,6 +169,7 @@ public static partial class MobileContent
             (Attendance, View) when args.ContainsKey("sessid") => Exactly(args, true,
                 args.ContainsKey("studentpass") ? ["cmid", "courseid", "sessid", "status", "studentpass"] : ["cmid", "courseid", "sessid", "status"]),
             (Attendance, View) => Exactly(args, true, ["cmid", "courseid"]),
+            (ChoiceGroup, CourseView) => Exactly(args, false, ["cmid", "courseid", "appversioncode"]),
             (Attendance, UserForm) => Exactly(args, false, ["cmid", "courseid", "sessid", "appversioncode"]),
             _ => throw Refused($"{component} {method} is not a use CampusPulse makes"),
         };

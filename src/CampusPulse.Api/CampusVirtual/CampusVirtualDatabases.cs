@@ -156,7 +156,7 @@ public sealed class CampusVirtualDatabases(MoodleClient moodle, CampusVirtualFil
         var read = await moodle.ReadAsync(open.Session, MoodleFunctions.DatabaseEntry, new MoodleParams().Add("entryid", entryId)
             .Add("returncontents", true), cancellationToken);
         var entry = MoodleJson.Object(read, "entry") is { } added ? Entry(open, d, added, database.Fields)
-            : throw new MoodleWriteRefusedException([]);
+            : throw new MoodleUnavailableException("the entry it made wasn't given");
         await files.SaveAsync(cancellationToken);
         return entry;
     }

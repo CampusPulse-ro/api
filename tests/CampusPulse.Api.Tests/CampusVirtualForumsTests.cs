@@ -640,6 +640,33 @@ public sealed class CampusVirtualChoiceApiTests(PostgresAppFactory factory) : IC
         Assert.Equal(("1", "responses", "1"), (sent["choicegroupid"], sent["data[0][name]"], sent["data[0][value]"]));
     }
 
+    /// <summary>Whether a group can be left later comes from the choice's view in the official app (api#176), read once for everyone;
+    /// one that is final can't be changed once answered.</summary>
+    [PostgresFact]
+    public async Task A_group_choice_says_whether_the_group_can_be_changed()
+    {
+        foreach (var allowed in new[] { true, false })
+        {
+            using var app = LabApp(factory);
+            var student = await app.ConnectedStudent(moodleUserId: 3);
+            app.Moodle.Answers["tool_mobile_get_content"] = _ => new JsonObject
+            {
+                ["templates"] = new JsonArray(new JsonObject { ["id"] = "main", ["html"] = "<div></div>" }),
+                ["otherdata"] = new JsonArray(new JsonObject { ["name"] = "allowupdate", ["value"] = allowed ? 1 : 0 }), // as the lab gives it
+            };
+            var choice = await app.Read<CampusVirtualChoice>(await app.Get(student, "/me/campus-virtual/choices/162"));
+            Assert.Equal((allowed, true, false), (choice.AllowUpdate!.Value, choice.CanAnswer, choice.CanRemove));
+
+            var joined = LabFixtures.Response("mod_choicegroup_get_choicegroup_options", null);
+            joined["options"]![0]!["checked"] = true;
+            app.Moodle.Answers["mod_choicegroup_get_choicegroup_options"] = _ => joined.DeepClone();
+            choice = await app.Read<CampusVirtualChoice>(await app.Get(student, "/me/campus-virtual/choices/162"));
+            Assert.Equal((true, allowed, allowed, allowed ? null : CampusVirtualNotEditable.Submitted), (choice.Answered, choice.CanAnswer, choice.CanRemove, choice.Reason));
+            var asked = Assert.Single(app.Moodle.CallsOf("tool_mobile_get_content")).Fields;
+            Assert.Equal(("mod_choicegroup", "mobile_course_view", "162"), (asked["component"], asked["method"], asked["args[0][value]"]));
+        }
+    }
+
     [PostgresFact]
     public async Task Signups_list_the_open_choices_and_group_choices_of_current_courses()
     {

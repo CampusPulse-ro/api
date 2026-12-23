@@ -6,6 +6,7 @@ using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Domain.Timetable;
 using CampusPulse.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -39,9 +40,9 @@ public sealed record CampusVirtualChoiceOption(long Id, string Text, long? Group
     CampusVirtualSlot? Slot, IReadOnlyList<CampusVirtualSlotClash> Clashes);
 
 /// <summary>
-/// A choice or group choice and the student's answer (CampusPulse-ro/api#86). <see cref="AllowMultiple"/> and
-/// <see cref="AllowUpdate"/> are null for a group choice: the plugin doesn't give its settings, so Moodle's own check is
-/// the last one there. <see cref="CanAnswer"/>/<see cref="CanRemove"/>: what the API would send now (<see cref="Reason"/>
+/// A choice or group choice and the student's answer (CampusPulse-ro/api#86). <see cref="AllowMultiple"/> is null for a group
+/// choice (the API joins one group). <see cref="AllowUpdate"/>: whether the answer can be changed or withdrawn later; null for a
+/// group choice when Campus Virtual didn't say, so that it may be final (Moodle's own check is the last one there). <see cref="CanAnswer"/>/<see cref="CanRemove"/>: what the API would send now (<see cref="Reason"/>
 /// why not).
 /// </summary>
 public sealed record CampusVirtualChoice(long Cmid, long Id, long CourseId, CampusVirtualChoiceKind Kind, string Name, string IntroHtml,
@@ -154,8 +155,12 @@ public sealed record ChoiceRef(long Cmid, long Id, long CourseId, CampusVirtualC
 /// updates allowed), and the open and upcoming sign-ups of the student's courses.
 /// </summary>
 public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options,
-    TimetableCache timetable, CampusPulseDbContext db)
+    TimetableCache timetable, CampusPulseDbContext db, IMemoryCache cache)
 {
+    /// <summary>How long a group choice's <c>allowUpdate</c> is kept, for every student who opens it: a teacher's setting, and at an
+    /// opening everyone reads the choice every few seconds.</summary>
+    private static readonly TimeSpan SettingKept = TimeSpan.FromMinutes(10);
+
     private static readonly HashSet<string> NotFoundCodes = new(StringComparer.Ordinal)
     {
         "invalidrecord", "invalidcoursemodule", "invalidparameter", "requireloginerror", "nopermissions", "errorcoursecontextnotvalid",
@@ -232,12 +237,13 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualFiles
             var groupOptions = MoodleJson.Array(body, "options").Select(o => GroupOption(o, classes, choice.CourseId)).OfType<CampusVirtualChoiceOption>()
                 .ToList();
             var answered = groupOptions.Any(o => o.Chosen);
-            var (canAnswer, canRemove, reason) = Allowed(state, answered, allowUpdate: null, groupOptions);
+            var mayUpdate = await AllowUpdateAsync(session, choice, cancellationToken);
+            var (canAnswer, canRemove, reason) = Allowed(state, answered, mayUpdate, groupOptions);
             var description = files.CleanHtml(session.UserId, choice.CourseId, MoodleJson.String(choice.Source, "description"));
             await files.SaveAsync(cancellationToken);
             return new CampusVirtualChoice(choice.Cmid, choice.Id, choice.CourseId, choice.Kind,
                 MoodleText.Formatted(MoodleJson.String(choice.Source, "name") ?? ""), description, dates.Opens, dates.Closes, state,
-                null, null, answered, canAnswer, canRemove, reason, groupOptions, ModuleUrl("choicegroup", choice.Cmid));
+                null, mayUpdate, answered, canAnswer, canRemove, reason, groupOptions, ModuleUrl("choicegroup", choice.Cmid));
         }
 
         var settings = choice.Source;
@@ -313,6 +319,38 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualFiles
         var slot = ChoiceSlots.Parse(text);
         return new CampusVirtualChoiceOption(id, text, MoodleJson.Number(o, "groupid"), capacity is > 0 ? capacity : null, taken, full, chosen, slot,
             ChoiceSlots.Clashes(slot, classes, courseId));
+    }
+
+    /// <summary>Whether a group choice's answer may be changed, as its view in the official app says it; null when it doesn't (another
+    /// version of the plugin, no answer): the choice itself is still shown.</summary>
+    private async Task<bool?> AllowUpdateAsync(MoodleSession session, ChoiceRef choice, CancellationToken cancellationToken)
+    {
+        var key = (nameof(CampusVirtualChoices), choice.Cmid);
+        if (cache.TryGetValue(key, out bool? kept))
+        {
+            return kept;
+        }
+
+        try
+        {
+            var (_, data) = Questionnaires.Content(await moodle.ReadAsync(session, MoodleFunctions.MobileContent,
+                MobileContent.ChoiceGroupView(choice.Cmid, choice.CourseId), cancellationToken));
+            bool? allowed = !data.TryGetValue("allowupdate", out var value) ? null : value.ToString() switch
+            {
+                "1" => true,
+                "0" => false,
+                _ => null,
+            };
+            return cache.Set(key, allowed, SettingKept);
+        }
+        catch (Exception e) when (e is MoodleErrorException or QuestionnaireFormatException)
+        {
+            return cache.Set<bool?>(key, null, SettingKept);
+        }
+        catch (MoodleUnavailableException)
+        {
+            return null;
+        }
     }
 
     private static (bool CanAnswer, bool CanRemove, CampusVirtualNotEditable? Reason) Allowed(CampusVirtualChoiceState state, bool answered,

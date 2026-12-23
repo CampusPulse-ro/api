@@ -191,11 +191,12 @@ public static partial class SubmissionForm
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
             outcome = "timed out";
-            return CampusVirtualProblems.Unavailable();
+            return open.Session.Writing.Made ? CampusVirtualProblems.Written()
+                : open.Session.Writing.Unknown ? CampusVirtualProblems.WriteUnknown() : CampusVirtualProblems.Unavailable();
         }
         catch (Exception e) when (e is MoodleWriteRefusedException or MoodleErrorException or MoodleUnavailableException or MoodleTokenRefusedException)
         {
-            outcome = "not made: " + e.GetType().Name;
+            outcome = (open.Session.Writing.Made ? "made, not read again: " : open.Session.Writing.Unknown ? "not known: " : "not made: ") + e.GetType().Name;
             throw;
         }
         finally

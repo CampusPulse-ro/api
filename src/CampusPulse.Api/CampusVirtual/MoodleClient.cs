@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -12,9 +13,12 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <summary>One student's use of Campus Virtual: who (for the usage log) and their token (never logged).
 /// <see cref="Background"/>: the poller's or the watches' use, nobody looking: <see cref="MoodleClient"/> then refuses every
 /// write and every read with a side effect (<see cref="MoodleFunctions.SideEffectReads"/>).
-/// <see cref="Lane"/>: its calls' turn (<see cref="CampusVirtualTurns"/>) when it isn't the request's own.</summary>
+/// <see cref="Lane"/>: its calls' turn (<see cref="CampusVirtualTurns"/>) when it isn't the request's own.
+/// <see cref="Writing"/>: how far its latest write got.</summary>
 public sealed record MoodleSession(Guid UserId, string Token, long? SiteUserId = null, bool Background = false, CampusVirtualLane? Lane = null)
 {
+    public CampusVirtualWriting Writing { get; } = new();
+
     public override string ToString() => $"MoodleSession {{ UserId = {UserId} }}"; // never the token
 }
 
@@ -68,6 +72,9 @@ public sealed class UploadTooShortException(string fileName) : IOException($"{fi
 /// change of the site's settings doesn't cost every student their connection (CampusPulse-ro/api#157).</para>
 /// <para>Every call is logged once, at Information, as the usage log (#86): the account id, the function, the outcome
 /// and how long it took. Never the token, the parameters or the answer.</para>
+/// <para><b>A write that has begun is finished</b> (CampusPulse-ro/api#176): neither the request's time limit, which ends there, nor
+/// the client going away cuts it off; its own time limit does. The reads after it have <see cref="CampusVirtualWriting.ReadAgain"/>
+/// together.</para>
 /// <para>Like the other outside services it sets no proxy of its own (<see cref="HttpClient.DefaultProxy"/>: on the Pi,
 /// <c>HTTPS_PROXY</c>, whose allow-list has <c>cv.upt.ro:443</c>).</para>
 /// </summary>
@@ -352,6 +359,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         fileName = MoodleText.FileName(fileName);
         Allow(MoodleFunctions.DraftUpload, MoodleFunctions.Write, "write");
         CheckBackground(session, MoodleFunctions.DraftUpload, write: true);
+        session.Writing.Clear(); // a draft is nothing written yet
         // The file's name goes as raw UTF-8 in filename="…", as browsers send it: Moodle (PHP) reads only that parameter,
         // and stores the RFC 2047 form .NET writes for any non-ASCII name (=?utf-8?B?…?=) literally (found on the lab).
         using var form = new MultipartContent("form-data")
@@ -506,15 +514,28 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         fields.Add(new("wsfunction", function));
         fields.Add(new("moodlewsrestformat", "json"));
 
+        if (write)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            request?.HttpContext?.Features.Get<IHttpRequestTimeoutFeature>()?.DisableTimeout();
+            session.Writing.Clear();
+            cancellationToken = CancellationToken.None;
+        }
+
         var started = Stopwatch.GetTimestamp();
         var outcome = "ok";
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.CallTimeoutSeconds));
+            timeout.CancelAfter(session.Writing.TimeFor(TimeSpan.FromSeconds(options.Value.CallTimeoutSeconds)));
             using var content = new FormUrlEncodedContent(fields);
             var body = await SendAsync(session, new HttpRequestMessage(HttpMethod.Post, RestPath) { Content = content }, timeout.Token,
-                cancellationToken, e => outcome = e);
+                cancellationToken, e => outcome = e, write);
+            if (write)
+            {
+                session.Writing.Clear(); // it answered: what follows says whether it was made
+            }
+
             if (ErrorOf(body) is { } error)
             {
                 outcome = OutcomeOf(error);
@@ -529,6 +550,11 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
                 throw refused;
             }
 
+            if (write)
+            {
+                session.Writing.Done();
+            }
+
             return body;
         }
         finally
@@ -540,13 +566,18 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
     /// <summary>Sends and reads the JSON answer. Anything that isn't one is <see cref="MoodleUnavailableException"/>
     /// (<paramref name="setOutcome"/> says which); the caller's own cancellation (the client went away) propagates.</summary>
     private async Task<JsonElement> SendAsync(MoodleSession session, HttpRequestMessage message, CancellationToken timeout,
-        CancellationToken caller, Action<string> setOutcome)
+        CancellationToken caller, Action<string> setOutcome, bool write = false)
     {
         using (message)
         {
             try
             {
                 await WaitForTurnAsync(session, timeout, setOutcome);
+                if (write)
+                {
+                    session.Writing.Sent();
+                }
+
                 using var response = await http.SendAsync(message, HttpCompletionOption.ResponseContentRead, timeout);
                 if (response.StatusCode != HttpStatusCode.OK)
                 {

@@ -162,6 +162,7 @@ public sealed class CampusVirtualAttendance(MoodleClient moodle, IOptions<Campus
             body = await moodle.WriteAsync(open.Session, MoodleFunctions.MobileContent, MobileContent.AttendanceView(a.Cmid, a.CourseId), cancellationToken);
         }
 
+        open.Session.Writing.Clear(); // opening the view may record a status by itself; the student's own mark is what counts
         return (Parsed(() => AttendanceViews.ParseView(Html(body))), recorded);
     }
 
