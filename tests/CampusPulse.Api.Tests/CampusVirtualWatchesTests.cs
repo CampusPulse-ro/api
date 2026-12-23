@@ -241,7 +241,7 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         var met = 0;
         lab.App.Moodle.Override = call =>
         {
-            if (call.Function == MoodleFunctions.Conversations && both.SignalAndWait(TimeSpan.FromSeconds(15)))
+            if (call.Function == MoodleFunctions.UnreadConversationCounts && both.SignalAndWait(TimeSpan.FromSeconds(15)))
             {
                 Interlocked.Increment(ref met);
             }
@@ -252,7 +252,7 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         await lab.Poller.TickAsync(CancellationToken.None);
 
         Assert.Equal(2, met);
-        Assert.Equal(new HashSet<string?> { ana.MoodleToken, bogdan.MoodleToken }, lab.App.Moodle.CallsOf(MoodleFunctions.Conversations).Select(c => c.Token).ToHashSet());
+        Assert.Equal(new HashSet<string?> { ana.MoodleToken, bogdan.MoodleToken }, lab.App.Moodle.CallsOf(MoodleFunctions.UnreadConversationCounts).Select(c => c.Token).ToHashSet());
     }
 
     /// <summary>An opening is told at its minute while a poll is still running, to everyone who waits for it, however few a round
@@ -274,7 +274,7 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         using var release = new ManualResetEventSlim();
         lab.App.Moodle.Override = call =>
         {
-            if (call.Function == MoodleFunctions.Conversations)
+            if (call.Function == MoodleFunctions.UnreadConversationCounts)
             {
                 polling.Set();
                 release.Wait(Patience.Long);

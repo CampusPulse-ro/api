@@ -221,18 +221,32 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
     private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
 
     /// <summary>Unread conversations whose last message, from someone else, came after the last poll (and after the student
-    /// connected); the unread count for the badge. A message's text goes in the push only.</summary>
+    /// connected); the unread count for the badge. A message's text goes in the push only. The counts are asked first, and the
+    /// conversations only when something is unread: Moodle counts both with the same conditions (4.5 and 5.2), so with nothing
+    /// unread no conversation in the list would be told (api#228).</summary>
     private async Task<IReadOnlyList<NewNotification>> MessagesAsync(OpenConnection open, CampusVirtualPollState state, CancellationToken cancellationToken)
     {
         var me = open.Row.MoodleUserId;
+        var seen = state.MessagesSeenUntil ?? open.Row.ConnectedAt;
+        state.MessagesSeenUntil = seen;
+
+        // The badge: Campus Virtual's own count of unread conversations (the first page below may not hold them all).
+        state.UnreadMessages = Chats.UnreadCounts(await moodle.ReadAsync(open.Session, MoodleFunctions.UnreadConversationCounts,
+            new MoodleParams().Add("userid", me), cancellationToken)).Total;
+        if (state.UnreadMessages == 0)
+        {
+            return [];
+        }
+
         var body = await moodle.ReadAsync(open.Session, MoodleFunctions.Conversations, new MoodleParams().Add("userid", me).Add("limitfrom", 0)
             .Add("limitnum", Conversations).Add("mergeself", true), cancellationToken);
-        var seen = state.MessagesSeenUntil ?? open.Row.ConnectedAt;
         var newest = seen;
+        var unread = 0;
         var found = new List<NewNotification>();
         foreach (var c in MoodleJson.Array(body, "conversations"))
         {
             var count = MoodleJson.Number(c, "unreadcount") ?? 0;
+            unread += count > 0 ? 1 : 0;
 
             // A conversation without messages (a group no one wrote in yet) has no last one: default, not an Object.
             var last = MoodleJson.Array(c, "messages").OrderByDescending(m => MoodleJson.Number(m, "timecreated") ?? 0).FirstOrDefault();
@@ -253,10 +267,8 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
                 $"conversation:{id}", title, text.Length <= 180 ? text : string.Concat(text.AsSpan(0, 179), "…")));
         }
 
-        // The badge: Campus Virtual's own count of unread conversations, as the conversation list gives it (the first page
-        // above may not hold them all).
-        state.UnreadMessages = Chats.UnreadCounts(await moodle.ReadAsync(open.Session, MoodleFunctions.UnreadConversationCounts,
-            new MoodleParams().Add("userid", me), cancellationToken)).Total;
+        // A message that came between the two answers is told now: the badge has it too.
+        state.UnreadMessages = Math.Max(state.UnreadMessages, unread);
         state.MessagesSeenUntil = newest;
         return found;
     }
