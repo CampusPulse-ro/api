@@ -60,7 +60,7 @@ public sealed partial record CampusVirtualPopup(long Id, PopupKind Kind, string 
     public static CampusVirtualPopup Of(JsonElement n)
     {
         var custom = Custom(MoodleJson.String(n, "customdata"));
-        var url = MoodleJson.String(n, "contexturl") is { Length: > 0 } raw ? WebUtility.HtmlDecode(raw) : null;
+        var url = MoodleJson.String(n, "contexturl") is { Length: > 0 } raw ? WebAddress.Of(WebUtility.HtmlDecode(raw)) : null;
         var kind = KindOf(n, custom);
         return new CampusVirtualPopup(MoodleJson.Number(n, "id") ?? 0, kind, MoodleText.Plain(MoodleJson.String(n, "subject") ?? ""),
             MoodleText.Plain(MoodleJson.String(n, "contexturlname") ?? ""), url,

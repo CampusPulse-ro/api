@@ -84,7 +84,7 @@ public static partial class Activities
         var actionName = MoodleJson.Object(e, "action") is { } action ? MoodleText.Formatted(MoodleJson.String(action, "name") ?? "") : "";
         return new CampusVirtualDeadline(id, name, activityName.Length > 0 ? activityName : name, MoodleJson.String(e, "modulename") ?? "",
             CmidFromUrl(url) ?? MoodleJson.Number(e, "instance"), MoodleJson.String(e, "eventtype") ?? "",
-            DateTimeOffset.FromUnixTimeSeconds(timesort), MoodleJson.Bool(e, "overdue") == true, url, course,
+            DateTimeOffset.FromUnixTimeSeconds(timesort), MoodleJson.Bool(e, "overdue") == true, WebAddress.Of(url), course,
             actionName.Length > 0 ? actionName : null, null);
     }
 

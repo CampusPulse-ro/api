@@ -114,7 +114,7 @@ public static partial class StaffPages
                 continue;
             }
 
-            var profile = Uri.TryCreate(page, WebUtility.HtmlDecode(name.Groups["href"].Value), out var link) && link.Host == page.Host ? link : page;
+            var profile = Uri.TryCreate(page, WebUtility.HtmlDecode(name.Groups["href"].Value), out var link) && link.Host == page.Host && link.Scheme == page.Scheme ? link : page;
             found.Add(new StaffListing(Clean(name.Groups["name"].Value), email, profile.AbsoluteUri));
         }
 

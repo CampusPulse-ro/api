@@ -268,11 +268,12 @@ public sealed class CourseContents(Guid userId, long courseId, string siteUrl, C
 /// <summary>Reading a link item's address: its domain, the service behind it, and YouTube's embed address.</summary>
 public static class Links
 {
-    public static CampusVirtualLink Of(string url)
+    /// <summary>Null when it isn't a web page's address: the item goes out with its name only.</summary>
+    public static CampusVirtualLink? Of(string url)
     {
-        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        if (WebAddress.Parse(url) is not { } uri)
         {
-            return new CampusVirtualLink(url, "", null, null);
+            return null;
         }
 
         var host = uri.Host.ToLowerInvariant();

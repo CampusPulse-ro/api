@@ -218,12 +218,12 @@ public sealed class CampusVirtualCourseRulesTests
     [Fact]
     public void Links_say_their_service()
     {
-        var youtube = Links.Of("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10");
+        var youtube = Links.Of("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10")!;
         Assert.Equal(("youtube", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"), (youtube.Service, youtube.EmbedUrl));
-        Assert.Equal("youtube", Links.Of("https://youtu.be/dQw4w9WgXcQ").Service);
-        Assert.Equal("sharepoint", Links.Of("https://uptro.sharepoint.com/sites/x/doc.pptx").Service);
-        Assert.Equal("onedrive", Links.Of("https://uptro-my.sharepoint.com/personal/a/doc").Service);
-        var other = Links.Of("https://staff.cs.upt.ro/~a/page.html");
+        Assert.Equal("youtube", Links.Of("https://youtu.be/dQw4w9WgXcQ")!.Service);
+        Assert.Equal("sharepoint", Links.Of("https://uptro.sharepoint.com/sites/x/doc.pptx")!.Service);
+        Assert.Equal("onedrive", Links.Of("https://uptro-my.sharepoint.com/personal/a/doc")!.Service);
+        var other = Links.Of("https://staff.cs.upt.ro/~a/page.html")!;
         Assert.Equal(("staff.cs.upt.ro", (string?)null, (string?)null), (other.Domain, other.Service, other.EmbedUrl));
     }
 

@@ -30,8 +30,9 @@ public enum CampusVirtualDatabaseFieldKind
 public sealed record CampusVirtualDatabaseField(long Id, CampusVirtualDatabaseFieldKind Kind, string Name, string Description, bool Required,
     IReadOnlyList<string> Options, bool CanFill);
 
-/// <summary>A field's value in an entry, by its kind: <see cref="Text"/> (text, number, menu, radio button, URL, a location
-/// "lat, long", a picture's alternative text), <see cref="Html"/> (a text area, sanitised), <see cref="Values"/> (checkboxes,
+/// <summary>A field's value in an entry, by its kind: <see cref="Text"/> (text, number, menu, radio button, a URL field's address
+/// when it is <c>http</c> or <c>https</c>, a location "lat, long", a picture's alternative text), <see cref="Html"/> (a text area,
+/// sanitised; what a URL field has when it isn't such an address, as text), <see cref="Values"/> (checkboxes,
 /// a multi-select), <see cref="Date"/>, <see cref="Files"/> (a file or picture, through the file proxy).</summary>
 public sealed record CampusVirtualDatabaseValue(
     long FieldId,
@@ -169,6 +170,10 @@ public static partial class DatabaseActivities
                 return refs.Count > 0
                     ? new CampusVirtualDatabaseValue(field.Id, Text: field.Kind == CampusVirtualDatabaseFieldKind.Picture ? extra : null, Files: refs)
                     : null;
+            case CampusVirtualDatabaseFieldKind.Url:
+                return string.IsNullOrWhiteSpace(text) ? null
+                    : WebAddress.Of(text) is { } address ? new CampusVirtualDatabaseValue(field.Id, Text: address)
+                    : new CampusVirtualDatabaseValue(field.Id, Html: clean(MoodleText.TextToHtml(text)));
             case CampusVirtualDatabaseFieldKind.LatLong:
                 return text is not null && extra is not null ? new CampusVirtualDatabaseValue(field.Id, Text: $"{text}, {extra}") : null;
             default:
