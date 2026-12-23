@@ -1110,7 +1110,7 @@ beside it later as a channel of its own, never mixed in one thread.
 
 | Endpoint | Answers |
 |---|---|
-| `GET /me/campus-virtual/conversations?filter=&kind=&page=` | 50 a page, the latest activity first (`filter` `unread` within the page, `starred`; `kind` `private`, `group`, `self`): title, the other members (`staffIn`: the student's courses where they teach), the last message, `unread`, `starred`, `muted`, `canSend`; `unread` counts by kind (the badge) |
+| `GET /me/campus-virtual/conversations?filter=&kind=&page=` | 50 a page, the latest activity first (`filter` `unread` within the page, `starred`; `kind` `private`, `group`, `self`): title, the other members (`staffIn`: the student's courses where they teach), the last message, `unread`, `starred`, `muted`, `canSend`; `unread` counts by kind, with the starred ones only in `starred` (all together: the badge) |
 | `GET …/conversations/{id}?page=` | the conversation and 20 messages, oldest first (`page` 1 = the 20 before): `text` (as typed: one line break per break), sanitised `html`, `own`, time |
 | `POST …/conversations` | `{ userId, text }`: the first message to a person (makes the private conversation) |
 | `POST …/conversations/{id}/messages` | `{ text }`: sends; plain text, at most 4096 bytes of UTF-8 (Moodle's limit: `empty`, `tooLong`). **No confirmation dialog** in the clients: the Send button names the recipient (Sebastian's decision) |

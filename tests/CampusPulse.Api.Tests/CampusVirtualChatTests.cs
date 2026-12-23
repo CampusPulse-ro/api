@@ -446,6 +446,23 @@ public sealed class CampusVirtualChatApiTests(PostgresAppFactory factory) : ICla
         Assert.Equal(2, (await lab.App.Read<CampusVirtualUnread>(await lab.App.Get(student, "/me/campus-virtual/unread"))).Messages);
     }
 
+    /// <summary>Campus Virtual counts an unread conversation the student starred as starred only, no longer by its kind (measured on
+    /// the lab): the badge has it all the same.</summary>
+    [PostgresFact]
+    public async Task An_unread_starred_conversation_counts_on_the_messages_badge()
+    {
+        using var lab = new Lab(factory);
+        var student = await lab.App.ConnectedStudent(moodleUserId: 3);
+        lab.App.Moodle.Answers["core_message_get_unread_conversation_counts"] = _ =>
+            new JsonObject { ["favourites"] = 1, ["types"] = new JsonObject { ["1"] = 0, ["2"] = 1, ["3"] = 0 } };
+        await using (var scope = lab.App.Accounts.App.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(student.Id, PollChecks.Messages, CancellationToken.None);
+        }
+
+        Assert.Equal(2, (await lab.App.Read<CampusVirtualUnread>(await lab.App.Get(student, "/me/campus-virtual/unread"))).Messages);
+    }
+
     [PostgresFact]
     public async Task The_courses_list_says_when_the_student_last_visited_each_course()
     {
