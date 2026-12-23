@@ -87,6 +87,9 @@ public sealed class QuestionnaireLab
     /// <summary>When the response was last saved, as the start page lists it; null: as recorded.</summary>
     public DateTimeOffset? SavedAt { get; set; }
 
+    /// <summary>An answer skips the last page: a move back from past it goes to page 2, though a move on from page 2 still shows it (#200).</summary>
+    public bool SkipsLast { get; set; }
+
     /// <summary>Changes what the submitted response reads back.</summary>
     public Action<Dictionary<string, string>>? Review { get; set; }
 
@@ -140,7 +143,8 @@ public sealed class QuestionnaireLab
             answer["templates"]![0]!["html"] = StartPage((string)answer["templates"]![0]!["html"]!);
         }
 
-        if (cmid == LabQuestionnaires.Full && (action == "review" || (action == "resume" && page == "3")))
+        if (cmid == LabQuestionnaires.Full && (action == "review" || (action == "resume" && page == "3") || (action == "nextpage" && page == "2")
+            || (action == "previouspage" && page == "4" && !SkipsLast)))
         {
             // The answers as the plugin gives them: of two rows for a question, the first.
             var stored = LastPage.GroupBy(f => f.Key).ToDictionary(g => g.Key, g => g.First().Value);
@@ -151,7 +155,7 @@ public sealed class QuestionnaireLab
                 data.Remove(old);
             }
 
-            if (action == "resume")
+            if (action != "review")
             {
                 stored.TryAdd(LastPageFields.Single(f => f.StartsWith("response_11_", StringComparison.Ordinal)), "5"); // a slider's starting value
             }
@@ -253,6 +257,9 @@ public sealed class QuestionnaireLab
                 };
             case "review":
                 return "full: review";
+            case "previouspage" when page == "4":
+                Save(args, replace: true); // past the last page, the plugin empties the last
+                return SkipsLast ? "full: next from page 1" : "full: page 3, before submitting";
             case "previouspage" when page == "3":
                 Save(args, replace: true);
                 return "full: next from page 1"; // page 2
@@ -807,6 +814,64 @@ public sealed class CampusVirtualQuestionnairesTests(PostgresAppFactory factory)
         }
 
         Assert.Equal(typed, Questionnaires.ParsePage(html, stored).Questions.Single(q => q.Question.Id == slot.Question.Id).Question.Answer!.Other);
+    }
+
+    /// <summary>An answer that skips the last page ends the questionnaire, as on the website: no question that doesn't apply, and the response is
+    /// sent from there. Changed so that the page applies again, it is shown, with what was saved on it (#200).</summary>
+    [PostgresFact]
+    public async Task A_skipped_last_page_is_the_end_and_is_sent_from_there()
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+        lab.Full = QuestionnaireLab.State.InProgress;
+        var pages = $"{Base}/{LabQuestionnaires.Full}/pages";
+        async Task<CampusVirtualQuestionnairePage> Page(int page) => await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{pages}/{page}"));
+        var page2 = await Page(2);
+        var answers = page2.Questions.Where(q => q.Required).Select(q => new { questionId = q.Id, rows = q.Rows.ToDictionary(r => r.Id, _ => q.Columns[0].Value) }).ToArray();
+        async Task<CampusVirtualQuestionnairePage> Move(int page, string move) =>
+            await app.Read<CampusVirtualQuestionnairePage>(await Post(app, student, $"{pages}/{page}", new { answers = move == "next" ? answers : [], move }));
+        async Task<HttpResponseMessage> Submit(int page) => await Post(app, student, $"{Base}/{LabQuestionnaires.Full}/submit", new { page, answers = Array.Empty<object>(), confirm = true });
+
+        // It applies: shown, and what was saved on it before is still there after asking.
+        var last = await Move(2, "next");
+        Assert.Equal((3, false, 5), (last.Page, last.End, last.Questions.Count));
+        await app.Read<CampusVirtualQuestionnairePage>(await Post(app, student, $"{pages}/3", new { answers = new[] { new { questionId = last.Questions[3].Id, value = "R&D" } }, move = "previous" }));
+        last = await Move(2, "next");
+        Assert.Equal("R&D", last.Questions[3].Answer!.Value);
+        Assert.Equal("R&D", (await Page(3)).Questions[3].Answer!.Value);
+
+        // It doesn't: the end, whose page can be read again, gone back from, and sent from, with nothing left of the skipped page.
+        lab.SkipsLast = true;
+        var end = await Move(2, "next");
+        Assert.Equal((4, true, true, false, 0), (end.Page, end.End, end.HasPrevious, end.HasNext, end.Questions.Count));
+        Assert.True((await Page(4)).End);
+        Assert.Equal(2, (await Move(4, "previous")).Page);
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-not-allowed"), Pick(await Problem(await Post(app, student, $"{pages}/4", new { answers = Array.Empty<object>(), move = "next" }))));
+
+        // Changed on another device meanwhile: asked again, and not sent.
+        lab.SkipsLast = false;
+        Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-not-allowed"), Pick(await Problem(await Submit(4))));
+        Assert.Equal(QuestionnaireLab.State.InProgress, lab.Full);
+        lab.SkipsLast = true;
+        var sent = await app.Read<CampusVirtualQuestionnaire>(await Submit(4));
+        Assert.Equal((CampusVirtualQuestionnaireStatus.Sent, 0), (sent.Latest!.Status, lab.LastPage.Count));
+        Assert.Equal("4", lab.Sent.Single(a => a.GetValueOrDefault("action") == "submit")["pagenum"]);
+    }
+
+    /// <summary>Asking whether the last page applies failed: it is shown as Campus Virtual gave it, its saved answers with it.</summary>
+    [PostgresFact]
+    public async Task A_last_page_is_shown_when_it_cant_be_asked_about()
+    {
+        var (app, lab) = Lab(factory);
+        using var _ = app;
+        var student = await app.ConnectedStudent();
+        lab.Full = QuestionnaireLab.State.InProgress;
+        var page2 = await app.Read<CampusVirtualQuestionnairePage>(await app.Get(student, $"{Base}/{LabQuestionnaires.Full}/pages/2"));
+        app.Moodle.Override = call => call.Fields.Values.Contains("previouspage") ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
+        var last = await app.Read<CampusVirtualQuestionnairePage>(await Post(app, student, $"{Base}/{LabQuestionnaires.Full}/pages/2",
+            new { answers = page2.Questions.Where(q => q.Required).Select(q => new { questionId = q.Id, rows = q.Rows.ToDictionary(r => r.Id, _ => q.Columns[0].Value) }), move = "next" }));
+        Assert.Equal((3, false, 5), (last.Page, last.End, last.Questions.Count));
     }
 
     private static async Task<CampusVirtualQuestionnaire> Read(CampusVirtualApp app, CampusVirtualApp.Student student, long cmid = LabQuestionnaires.Full) =>
