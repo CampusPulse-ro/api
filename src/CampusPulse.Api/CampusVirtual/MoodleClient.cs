@@ -14,9 +14,12 @@ namespace CampusPulse.Api.CampusVirtual;
 /// <see cref="Background"/>: the poller's or the watches' use, nobody looking: <see cref="MoodleClient"/> then refuses every
 /// write and every read with a side effect (<see cref="MoodleFunctions.SideEffectReads"/>).
 /// <see cref="Lane"/>: its calls' turn (<see cref="CampusVirtualTurns"/>) when it isn't the request's own.
-/// <see cref="Writing"/>: how far its latest write got.</summary>
+/// <see cref="Writing"/>: how far its latest write got. <see cref="NotAfter"/>: a call whose turn comes at that time or later isn't sent
+/// (<see cref="MoodleTooLateException"/>).</summary>
 public sealed record MoodleSession(Guid UserId, string Token, long? SiteUserId = null, bool Background = false, CampusVirtualLane? Lane = null)
 {
+    public DateTimeOffset? NotAfter { get; init; }
+
     public CampusVirtualWriting Writing { get; } = new();
 
     public override string ToString() => $"MoodleSession {{ UserId = {UserId} }}"; // never the token
@@ -25,6 +28,9 @@ public sealed record MoodleSession(Guid UserId, string Token, long? SiteUserId =
 /// <summary>Moodle no longer accepts the token (<c>invalidtoken</c>): the student has to connect again. An
 /// <c>accessexception</c> alone doesn't say so (<see cref="MoodleClient"/> asks once more).</summary>
 public sealed class MoodleTokenRefusedException() : Exception("Campus Virtual refused the token.");
+
+/// <summary>The call's turn came after <see cref="MoodleSession.NotAfter"/>: it wasn't sent.</summary>
+public sealed class MoodleTooLateException() : Exception("The call would have come too late, so it wasn't sent.");
 
 /// <summary>No answer from Campus Virtual, or not a Moodle answer: unreachable, timed out, an HTTP error, not JSON.
 /// <see cref="Reason"/> is short and has no content in it.</summary>
@@ -79,7 +85,8 @@ public sealed class UploadTooShortException(string fileName) : IOException($"{fi
 /// <c>HTTPS_PROXY</c>, whose allow-list has <c>cv.upt.ro:443</c>).</para>
 /// </summary>
 public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtualOptions> options, ILogger<MoodleClient> logger,
-    CampusVirtualTurns? turns = null, IHttpClientFactory? clients = null, IHttpContextAccessor? request = null, CampusVirtualKept? kept = null)
+    CampusVirtualTurns? turns = null, IHttpClientFactory? clients = null, IHttpContextAccessor? request = null, CampusVirtualKept? kept = null,
+    TimeProvider? time = null)
 {
     /// <summary>The client downloads go out with: connections of their own, so large files never hold the ones calls need.</summary>
     public const string Downloads = "campus-virtual-downloads";
@@ -577,6 +584,12 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             try
             {
                 await WaitForTurnAsync(session, timeout, setOutcome);
+                if (session.NotAfter is { } last && (time ?? TimeProvider.System).GetUtcNow() >= last)
+                {
+                    setOutcome("not sent, too late");
+                    throw new MoodleTooLateException();
+                }
+
                 if (write)
                 {
                     session.Writing.Sent();

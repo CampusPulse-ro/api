@@ -148,6 +148,7 @@ public static class QuizAttemptEndpoints
 /// <list type="bullet">
 /// <item><c>sequenceCheck</c>: the essay's, from the read the files were chosen on;</item>
 /// <item><c>text</c> (optional): the essay's text, saved with them (absent: as it is);</item>
+/// <item><c>typedAt</c> (optional): when that text was typed, as an answer's <c>typedAt</c>;</item>
 /// <item><c>keep</c> (optional): a JSON array of the essay's own file ids (<c>input.essay.files[].fileId</c>) to keep;</item>
 /// <item><c>files</c> (optional): a JSON array <c>[{ "name": "sketch.png", "bytes": 12345 }]</c>, the new files;</item>
 /// <item><c>file</c>: one part per entry of <c>files</c>, in its order, after the fields, each exactly that entry's bytes.</item>
@@ -201,6 +202,12 @@ public sealed class QuizAttachmentsForm
                     ["sequenceCheck"] = Field(JsonSchemaType.Integer, "The essay's sequenceCheck, from the read the files were chosen on."),
                     ["text"] = Field(JsonSchemaType.String, "The essay's text, saved with the files (HTML for the editor, else plain text). "
                         + "Absent: the text stays."),
+                    ["typedAt"] = new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.String,
+                        Format = "date-time",
+                        Description = "When that text was typed (an answer's typedAt): what the student types while the files travel is newer.",
+                    },
                     ["keep"] = Field(JsonSchemaType.String, "JSON, [\"<fileId>\", …]: the essay's attached files to keep (input.essay.files)."),
                     ["files"] = Field(JsonSchemaType.String, "JSON, [{ \"name\": \"sketch.png\", \"bytes\": 12345 }]: the new files. The "
                         + "attachments become exactly the kept and the new ones."),
@@ -246,6 +253,7 @@ public sealed class QuizAttachmentsForm
             var reader = new MultipartReader(boundary, http.Request.Body);
             int? sequenceCheck = null;
             string? text = null;
+            DateTimeOffset? typedAt = null;
             List<SubmissionForm.DeclaredFile>? files = null;
             List<Guid>? keep = null;
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -279,6 +287,9 @@ public sealed class QuizAttachmentsForm
                     case "text" when value.Length <= QuizAnswers.MaxEssayChars:
                         text = value;
                         break;
+                    case "typedAt" when DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var typed):
+                        typedAt = typed;
+                        break;
                     case "files" when SubmissionForm.Declared(value) is { } declared:
                         files = declared;
                         break;
@@ -286,7 +297,7 @@ public sealed class QuizAttachmentsForm
                         keep = ids;
                         break;
                     default:
-                        return SubmissionForm.InvalidRequest($"The field {name} isn't one of sequenceCheck, text, keep and files, or its value isn't valid.");
+                        return SubmissionForm.InvalidRequest($"The field {name} isn't one of sequenceCheck, text, typedAt, keep and files, or its value isn't valid.");
                 }
             }
 
@@ -301,7 +312,7 @@ public sealed class QuizAttachmentsForm
             }
 
             // The essay as a fresh read shows it: it takes attachments now, unchanged since the student chose the files.
-            var essay = (await attempts.EssayForAttachmentsAsync(open, quiz, attemptId, slot, sequenceCheck.Value, token)).Input!.Essay!;
+            var essay = await attempts.EssayForAttachmentsAsync(open, quiz, attemptId, slot, sequenceCheck.Value, token);
             var rules = essay.Attachments!;
             var problems = new List<CampusVirtualInputProblem>();
             var kept = new List<CampusVirtualFileRef>();
@@ -372,7 +383,7 @@ public sealed class QuizAttachmentsForm
                 return SubmissionForm.InvalidRequest("More parts than the files field declared.");
             }
 
-            return TypedResults.Ok(await attempts.SaveAttachmentsAsync(open, quiz, attemptId, slot, sequenceCheck.Value, itemId, text, token));
+            return TypedResults.Ok(await attempts.SaveAttachmentsAsync(open, quiz, attemptId, slot, sequenceCheck.Value, itemId, text, typedAt, token));
         }), cancellationToken);
     }
 }

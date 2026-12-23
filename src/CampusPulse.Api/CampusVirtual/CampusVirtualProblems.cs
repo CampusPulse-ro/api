@@ -116,6 +116,13 @@ public static class CampusVirtualProblems
             ? new Dictionary<string, object?> { ["refusal"] = refusal }
             : new Dictionary<string, object?> { ["refusal"] = refusal, ["preventReasons"] = preventReasons });
 
+    /// <summary>The attempt's end is seconds away, or has passed and it waits for its hand-in: Moodle would end it at any other call.</summary>
+    public static ProblemHttpResult QuizHandIn(DateTimeOffset endsAt, bool filesKept = false) => Problems.Of(
+        StatusCodes.Status409Conflict, "campus-virtual-quiz-hand-in", "Hand the attempt in",
+        "The attempt ends at endsAt, and Campus Virtual would end it at any other request, without the last answers. Nothing was saved now: keep the "
+        + "answers and hand them in at endsAt with finish, timeUp: true.",
+        new Dictionary<string, object?> { ["endsAt"] = endsAt, ["filesKept"] = filesKept });
+
     public static ProblemHttpResult QuizPasswordNeeded() => Problems.Of(StatusCodes.Status409Conflict, "campus-virtual-quiz-password-needed",
         "The quiz password is needed", "This quiz has a password: start (or continue) the attempt with it.");
 

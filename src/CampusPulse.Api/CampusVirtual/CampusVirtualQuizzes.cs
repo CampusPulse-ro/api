@@ -73,8 +73,10 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
         var access = await moodle.ReadAsync(session, MoodleFunctions.QuizAccessInformation, Quiz(quiz), cancellationToken);
         var active = MoodleJson.Array(access, "activerulenames").Select(r => r.GetString()).OfType<string>().ToList();
         var rules = QuizRules.Rules(settings, active);
-        var attemptAccess = await moodle.ReadAsync(session, MoodleFunctions.QuizAttemptAccessInformation, Quiz(quiz), cancellationToken);
-        var prevent = MoodleJson.Array(access, "preventaccessreasons").Concat(MoodleJson.Array(attemptAccess, "preventnewattemptreasons"))
+        var raw = await moodle.ReadAsync(session, MoodleFunctions.QuizUserAttempts, Quiz(quiz).Add("userid", open.Row.MoodleUserId)
+            .Add("status", "all").Add("includepreviews", false), cancellationToken);
+        var prevent = MoodleJson.Array(access, "preventaccessreasons")
+            .Concat(MoodleJson.Array(await NewAttemptAsync(open, quiz, raw, cancellationToken), "preventnewattemptreasons"))
             .Select(r => MoodleText.Plain(r.GetString() ?? "")).Where(r => r.Length > 0).Distinct().ToList();
         var canStart = MoodleJson.Bool(access, "canattempt") == true && prevent.Count == 0;
 
@@ -84,8 +86,6 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
         var sumGrades = MoodleJson.Real(settings, "sumgrades");
         var canReview = MoodleJson.Bool(access, "canreviewmyattempts") == true;
         var reviewBits = (int?)MoodleJson.Number(settings, "reviewattempt");
-        var raw = await moodle.ReadAsync(session, MoodleFunctions.QuizUserAttempts, Quiz(quiz).Add("userid", open.Row.MoodleUserId)
-            .Add("status", "all").Add("includepreviews", false), cancellationToken);
         var attempts = MoodleJson.Array(raw, "attempts").Select(a =>
         {
             if (MoodleJson.Number(a, "id") is not { } id || QuizRules.AttemptStateOf(MoodleJson.String(a, "state")) is not { } attemptState)
@@ -93,10 +93,12 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
                 return null;
             }
 
+            var ends = QuizRules.DeadlineOf(settings, a);
             var finished = attemptState is CampusVirtualQuizAttemptState.Finished ? MoodleJson.Time(a, "timefinish") : null;
             var (reviewNow, reviewOpens) = QuizRules.Review(reviewBits, canReview, finished, closes, now);
             return new CampusVirtualQuizAttempt(id, (int)(MoodleJson.Number(a, "attempt") ?? 0), attemptState, MoodleJson.Time(a, "timestart"), finished,
-                Scaled(MoodleJson.Real(a, "sumgrades"), sumGrades, maxGrade), reviewNow, reviewOpens);
+                Scaled(MoodleJson.Real(a, "sumgrades"), sumGrades, maxGrade), reviewNow, reviewOpens, ends,
+                ends is { } end && QuizRules.IsEnding(end, attemptState == CampusVirtualQuizAttemptState.Overdue, time.GetUtcNow(), QuizRules.EndingMargin));
         }).OfType<CampusVirtualQuizAttempt>().OrderBy(a => a.Number).ToList();
 
         var best = await moodle.ReadAsync(session, MoodleFunctions.QuizBestGrade, Quiz(quiz).Add("userid", open.Row.MoodleUserId), cancellationToken);
@@ -118,6 +120,30 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
             canStart, prevent, [.. MoodleJson.Array(access, "accessrules").Select(r => MoodleText.Plain(r.GetString() ?? "")).Where(r => r.Length > 0)],
             attempts, bestGrade, string.IsNullOrEmpty(feedback) ? null : feedback, $"{Site}/mod/quiz/view.php?id={quiz.Cmid}",
             QuizRules.RestrictionsOf(rules, reason, policy.Value), watched);
+    }
+
+    /// <summary>What Moodle says of starting another attempt. That call looks at the open attempt's time too, and would end it: it isn't made
+    /// while one waits for its hand-in (<see cref="QuizRules.IsEnding"/>), when no other could start anyway.</summary>
+    private async Task<JsonElement> NewAttemptAsync(OpenConnection open, QuizRef quiz, JsonElement attempts, CancellationToken cancellationToken)
+    {
+        var deadlines = MoodleJson.Array(attempts, "attempts")
+            .Select(a => (Ends: QuizRules.DeadlineOf(quiz.Settings, a), Overdue: QuizRules.AttemptStateOf(MoodleJson.String(a, "state")) == CampusVirtualQuizAttemptState.Overdue))
+            .Where(a => a.Ends is not null).ToList();
+        var now = time.GetUtcNow();
+        if (deadlines.Any(a => QuizRules.IsEnding(a.Ends!.Value, a.Overdue, now, QuizRules.EndingMargin)))
+        {
+            return default;
+        }
+
+        try
+        {
+            return await moodle.ReadAsync(open.Session with { NotAfter = deadlines.Where(a => a.Ends > now).Min(a => a.Ends) - QuizRules.EndingMargin },
+                MoodleFunctions.QuizAttemptAccessInformation, Quiz(quiz), cancellationToken);
+        }
+        catch (MoodleTooLateException)
+        {
+            return default;
+        }
     }
 
     private static double? Scaled(double? sum, double? quizSum, double? maxGrade) =>
