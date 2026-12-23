@@ -9091,6 +9091,13 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "fresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -18176,7 +18183,8 @@
       "CampusVirtualAnnouncements": {
         "required": [
           "items",
-          "courses"
+          "courses",
+          "asOf"
         ],
         "type": "object",
         "properties": {
@@ -18191,6 +18199,10 @@
             "items": {
               "$ref": "#/components/schemas/CampusVirtualAnnouncementCourse"
             }
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

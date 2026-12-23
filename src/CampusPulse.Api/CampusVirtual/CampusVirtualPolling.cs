@@ -264,7 +264,7 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
     /// <summary>Announcements posted since the last poll (the feed reads discussions, never their posts).</summary>
     private async Task<IReadOnlyList<NewNotification>> AnnouncementsAsync(OpenConnection open, CampusVirtualPollState state, CancellationToken cancellationToken)
     {
-        var feed = await forums.AnnouncementsAsync(open, null, cancellationToken);
+        var feed = await forums.AnnouncementsAsync(open, null, fresh: true, cancellationToken);
         var seen = state.AnnouncementsSeenUntil ?? open.Row.ConnectedAt;
         var found = feed.Items.Where(a => a.PostedAt > seen).Select(Announcement).ToList();
         state.AnnouncementsSeenUntil = feed.Items.Select(a => a.PostedAt).OfType<DateTimeOffset>().Append(seen).Max();
@@ -367,7 +367,7 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
     {
         try
         {
-            var feed = await forums.AnnouncementsAsync(open, courseId, cancellationToken);
+            var feed = await forums.AnnouncementsAsync(open, courseId, fresh: true, cancellationToken);
             return feed.Items.FirstOrDefault(a => a.DiscussionId == discussionId) is { } found ? Announcement(found) : null;
         }
         catch (Exception e) when (e is MoodleErrorException or CampusVirtualNotFoundException)

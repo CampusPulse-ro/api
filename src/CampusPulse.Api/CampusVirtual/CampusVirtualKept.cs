@@ -50,11 +50,28 @@ public sealed class CampusVirtualKept(IMemoryCache cache, TimeProvider time)
         return await answer.WaitAsync(cancellationToken);
     }
 
-    /// <summary>What is kept already, without asking; null when nothing is.</summary>
-    public T? Peek<T>(OpenConnection open) where T : class =>
+    /// <summary>What is kept already, without asking, when it isn't older than <paramref name="maxAge"/> (<see cref="For"/>); null when nothing is.</summary>
+    public T? Peek<T>(OpenConnection open, TimeSpan? maxAge = null) where T : class =>
         cache.TryGetValue((nameof(CampusVirtualKept), open.Session.UserId, typeof(T)), out Entry? kept) && kept is { Read.IsCompletedSuccessfully: true }
-            && kept.Connection.AsSpan().SequenceEqual(open.Row.Nonce) && time.GetUtcNow() - kept.At < For ? ((Task<T>)kept.Read).Result : null;
+            && kept.Connection.AsSpan().SequenceEqual(open.Row.Nonce) && time.GetUtcNow() - kept.At < (maxAge ?? For) ? ((Task<T>)kept.Read).Result : null;
 
+    /// <summary>Keeps what was just read, for at most <paramref name="maxAge"/>, in place of what was.</summary>
+    public void Put<T>(OpenConnection open, T value, DateTimeOffset at, TimeSpan maxAge) where T : class
+    {
+        lock (_gate)
+        {
+            cache.Set((nameof(CampusVirtualKept), open.Session.UserId, typeof(T)), new Entry(Task.FromResult(value), open.Row.Nonce!, at, false), maxAge);
+        }
+    }
+
+    /// <summary>The connection is gone or another one: nothing of it stays.</summary>
+    public void ForgetAll(Guid userId)
+    {
+        Forget(userId);
+        cache.Remove((nameof(CampusVirtualKept), userId, typeof(KeptAnnouncements)));
+    }
+
+    /// <summary>The student changed something: their courses are read again (their progress may have moved).</summary>
     public void Forget(Guid userId)
     {
         lock (_gate)

@@ -126,12 +126,14 @@ public static class ForumEndpoints
                 : TypedResults.Ok(new CampusVirtualPostDeleted(true, null));
         }, cancellationToken);
 
-    /// <summary>The announcements (news forums) of the student's courses, or of <c>course</c>, newest first.</summary>
-    internal static Task<Results<Ok<CampusVirtualAnnouncements>, ProblemHttpResult>> Announcements(long? course, ClaimsPrincipal principal,
+    /// <summary>The announcements (news forums) of the student's courses, or of <c>course</c>, newest first. <paramref name="fresh"/> false,
+    /// for a screen that opens: as last read, by the poller too (<c>asOf</c>), which is much faster. Without it, or true (pull to refresh):
+    /// read now.</summary>
+    internal static Task<Results<Ok<CampusVirtualAnnouncements>, ProblemHttpResult>> Announcements(long? course, bool? fresh, ClaimsPrincipal principal,
         CampusPulseDbContext db, CampusVirtualConfiguration configuration, CampusVirtualConnections connections, CampusVirtualForums forums,
         ILoggerFactory loggers, CancellationToken cancellationToken) =>
         CampusVirtualEndpoints.UseAsync<CampusVirtualAnnouncements>(principal, db, configuration, connections, loggers,
-            async open => TypedResults.Ok(await forums.AnnouncementsAsync(open, course, cancellationToken)), cancellationToken);
+            async open => TypedResults.Ok(await forums.AnnouncementsAsync(open, course, fresh ?? true, cancellationToken)), cancellationToken);
 
     /// <summary>"Mark all as read": every announcement of the feed (or of <c>course</c>), in CampusPulse and, where Moodle
     /// tracks the forum, on Campus Virtual. Answers the feed with nothing new.</summary>
