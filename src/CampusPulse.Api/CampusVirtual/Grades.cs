@@ -1,15 +1,18 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using AngleSharp.Html.Parser;
 
 namespace CampusPulse.Api.CampusVirtual;
 
 /// <summary>
 /// A student's grades in a course (CampusPulse-ro/api#86), from <c>gradereport_user_get_grade_items</c>: raw numbers,
 /// never Campus Virtual's localised strings ("8,50"); items grouped by category, with each category's subtotal (its
-/// <c>category</c> item) and name (from <c>core_grades_get_gradeitems</c>, asked only when one shows:
+/// <c>category</c> item) and name (<see cref="CategoryNames"/>, asked for only when one shows:
 /// <see cref="ShowsCategoryNames"/>); hidden items left out; the course total apart.
 /// "New" is a grade that appeared or changed since the student's last visit to the course, by what CampusPulse kept.
 /// </summary>
-public static class Grades
+public static partial class Grades
 {
     /// <summary>Whether <see cref="Build"/> shows a category's name: only when the report has an item in one below the course's own
     /// (whose heading has none). Otherwise the names needn't be asked for (api#230).</summary>
@@ -19,6 +22,39 @@ public static class Grades
         var top = TopCategory(items);
         return items.Where(IsGraded).Any(i => CategoryOf(i, top) != top);
     }
+
+    /// <summary>
+    /// The categories' names by id, from the student's grade table (<c>gradereport_user_get_grades_table</c>, api#232). It is HTML
+    /// made for people, so only what is certain is taken: a category's row says its id twice (the row's own and its link's), and
+    /// its name is the text of the one <c>span</c> beside that link (Moodle 5.2 and 5.3). Any other row gives no name.
+    /// </summary>
+    public static IReadOnlyDictionary<long, string> CategoryNames(JsonElement table)
+    {
+        var parser = new HtmlParser();
+        var names = new List<(long Id, string Name)>();
+        foreach (var row in MoodleJson.Array(table, "tables").SelectMany(t => MoodleJson.Array(t, "tabledata")))
+        {
+            if (MoodleJson.Object(row, "itemname") is not { } cell || CategoryRow().Match(MoodleJson.String(cell, "id") ?? "") is not { Success: true } match
+                || !long.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            {
+                continue;
+            }
+
+            using var document = parser.ParseDocument(MoodleJson.String(cell, "content") ?? "");
+            var links = document.QuerySelectorAll("[data-categoryid]");
+            var spans = links.Length == 1 && links[0].GetAttribute("data-categoryid") == match.Groups[1].Value
+                ? links[0].ParentElement!.Children.Where(c => c.LocalName == "span").ToList() : [];
+            if (spans.Count == 1 && spans[0].TextContent.Trim() is { Length: > 0 } name)
+            {
+                names.Add((id, name));
+            }
+        }
+
+        return names.Distinct().GroupBy(n => n.Id).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single().Name);
+    }
+
+    [GeneratedRegex("^cat_([0-9]+)_[0-9]+$")]
+    private static partial Regex CategoryRow();
 
     /// <summary>The report's items without the hidden ones.</summary>
     private static List<JsonElement> Shown(JsonElement body) => [.. MoodleJson.Array(MoodleJson.Array(body, "usergrades").FirstOrDefault(), "gradeitems")
@@ -70,8 +106,7 @@ public static class Grades
                     MoodleJson.Bool(item, "locked") == true, MoodleJson.Time(item, "gradedategraded"), isNew, MoodleJson.Time(item, "gradedatesubmitted")));
             }
 
-            var name = group.Key == topCategory ? null
-                : group.Select(i => MoodleJson.Number(i, "id")).OfType<long>().Select(categoryNames.GetValueOrDefault).FirstOrDefault(n => n is not null);
+            var name = group.Key == topCategory ? null : categoryNames.GetValueOrDefault(group.Key);
             categories.Add(new CampusVirtualGradeCategory(group.Key, name, totals.TryGetValue(group.Key, out var total) ? ValueOf(total) : null, list));
         }
 

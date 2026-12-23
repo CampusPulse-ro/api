@@ -492,17 +492,13 @@ public sealed partial class CampusVirtualCourses(CampusPulseDbContext db, Moodle
             throw new CampusVirtualNoAccessException(row.Structure is not null);
         }
 
-        var categoryNames = new Dictionary<long, string>();
+        IReadOnlyDictionary<long, string> categoryNames = new Dictionary<long, string>();
         try
         {
-            var items = Grades.ShowsCategoryNames(body) ? await moodle.ReadAsync(open.Session, MoodleFunctions.GradeItemCategories,
-                new MoodleParams().Add("courseid", courseId), cancellationToken) : default;
-            foreach (var item in MoodleJson.Array(items, "gradeItems"))
+            if (Grades.ShowsCategoryNames(body))
             {
-                if (MoodleJson.Number(item, "id") is { } id && MoodleJson.String(item, "category") is { } name)
-                {
-                    categoryNames[id] = MoodleText.Formatted(name);
-                }
+                categoryNames = Grades.CategoryNames(await moodle.ReadAsync(open.Session, MoodleFunctions.GradesTable,
+                    new MoodleParams().Add("courseid", courseId).Add("userid", open.Row.MoodleUserId), cancellationToken));
             }
         }
         catch (MoodleErrorException)

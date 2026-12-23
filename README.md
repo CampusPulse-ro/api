@@ -1296,7 +1296,7 @@ reads (`core_webservice_get_site_info`, `core_calendar_get_action_events_by_time
 `core_files_get_unused_draft_itemid`, `core_user_get_users_by_field` only as `field=id` with one id, the token's own, to
 read its email and cohort code: any other lookup is refused before it goes out, `core_enrol_get_users_courses`,
 `core_course_get_courses_by_field`, `core_course_get_contents`, `core_course_get_course_module`,
-`core_message_get_member_info`, `gradereport_user_get_grade_items`, `core_grades_get_gradeitems`,
+`core_message_get_member_info`, `gradereport_user_get_grade_items`, `gradereport_user_get_grades_table`,
 `mod_page_get_pages_by_courses`, file fetches from `/webservice/pluginfile.php`, `mod_forum_get_forums_by_courses`,
 `mod_forum_get_forum_access_information`, `mod_forum_can_add_discussion`, `mod_forum_get_forum_discussions`,
 `mod_forum_get_discussion_posts`, `mod_forum_get_discussion_post`, `core_group_get_activity_allowed_groups` only with the
@@ -1333,6 +1333,22 @@ questionnaire page, submitting it, opening the attendance (it can record a statu
 `tool_mobile_call_external_functions` (it would call anything), `tool_mobile_get_autologin_key`, anything that changes
 the account, or any `*_view_*` function but `mod_quiz_view_attempt` (they record views and completion): those are refused
 even if added to a list. The office-file converter comes in a later PR.
+
+**What newer Moodle versions change for these calls.** Compared on 2026-12-23: the code of every core function on the two
+lists in Moodle 5.2.3 (the test lab's) with 5.2.6 and 5.3.2, and the changes to what they rest on (the token's sign-in,
+uploads, file fetches, messages, quiz attempts, the grade report). The next check starts from these versions.
+
+| Function | Change | For students |
+|---|---|---|
+| `core_grades_get_gradeitems` | 5.1.9, 5.2.5 and 5.3.1 (MDL-89455): only with the right to see everybody's grades | no longer called: the grade headings' names come from `gradereport_user_get_grades_table` (#232) |
+| `mod_quiz_get_quizzes_by_courses`, `core_calendar_get_action_events_by_timesort` | 5.3 (MDL-82521): a quiz can have a due date besides its closing time, with a calendar event of its own | such a quiz would be in Deadlines twice (#233) |
+| `mod_assign_get_submission_status` | 5.3 (MDL-89346): with several markers, each one's feedback comes in `markerfeedback` too | not read: only the feedback given as the assignment's is shown |
+| `gradereport_user_get_grade_items` | 5.3 (MDL-64304): a category's item has the category's name and its `parentcategoryid` | none; the names' own call could go |
+
+The other core functions are the same, or differ only in fields the API doesn't read. The stricter checks of 5.2.5 in
+forums, lessons, feedback and quizzes concern teachers' pages, or ids that don't belong together. **Not covered:** functions
+of plugins (`mod_choicegroup_*`, the questionnaire and attendance screens of `tool_mobile_get_content`), which have versions of
+their own.
 
 **Usage log:** every call is one Information line, `Campus Virtual <function> for <account id>: <outcome> in <n> ms`
 (outcomes: `ok`, `token-refused`, `error <moodle code>`, `refused`, `unreachable`, `timeout`, `http-<status>`,
