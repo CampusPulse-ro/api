@@ -190,22 +190,19 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
                 }
             }
 
+            // A student's own file that a course has too (a template handed in as it was) is the course's from now on. In one
+            // statement: from the moment the course's file has this content, its preview is no longer one that goes after a day.
             await db.Database.ExecuteSqlRawAsync("""
+                WITH the_courses AS (
+                    UPDATE document_previews SET user_id = NULL WHERE {4} AND sha256 = {1} AND user_id IS NOT NULL)
                 INSERT INTO campus_virtual_file_contents (source_key, sha256, size, seen_at) VALUES ({0}, {1}, {2}, {3})
                 ON CONFLICT (source_key) DO UPDATE SET sha256 = excluded.sha256, size = excluded.size, seen_at = excluded.seen_at
-                """, [job.SourceKey!, sha256, size, time.GetUtcNow()], cancellationToken);
+                """, [job.SourceKey!, sha256, size, time.GetUtcNow(), owner is null], cancellationToken);
             if (await db.DocumentPreviews.AsNoTracking().FirstOrDefaultAsync(p => p.Sha256 == sha256, cancellationToken) is { } known
                 && (known.Outcome != PreviewOutcome.Ready || File.Exists(DocumentConversions.PreviewPath(cache, sha256)))
                 && !known.MayRetry(Version, time.GetUtcNow()))
             {
-                // The same content under another file (or an earlier version of this one): converted once only. A student's own
-                // file that a course has too (a template handed in as it was) is the course's from now on.
-                if (owner is null && known.UserId is not null)
-                {
-                    await db.DocumentPreviews.Where(p => p.Sha256 == sha256)
-                        .ExecuteUpdateAsync(u => u.SetProperty(p => p.UserId, (Guid?)null), cancellationToken);
-                }
-
+                // The same content under another file (or an earlier version of this one): converted once only.
                 return await FinishAsync(db, job, null, "known", null, cancellationToken);
             }
 
