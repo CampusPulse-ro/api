@@ -46,12 +46,13 @@ public sealed record ChatConversation(ChatChannel Channel, string Id, ChatConver
     CampusVirtualFileRef? Photo, int MemberCount, IReadOnlyList<ChatPerson> Members, ChatMessage? LastMessage, int Unread, bool Starred,
     bool Muted, bool CanSend);
 
-/// <summary>Unread conversations by kind, and starred ones with unread messages.</summary>
+/// <summary>Unread conversations by kind, the starred ones apart: a starred conversation counts as <see cref="Starred"/> only, as
+/// Campus Virtual counts.</summary>
 public sealed record ChatUnreadCounts(int Private, int Group, int Self, int Starred)
 {
-    /// <summary>Every unread conversation (the Messages badge): starred ones are counted in their kind already.</summary>
+    /// <summary>Every unread conversation (the Messages badge).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public int Total => Private + Group + Self;
+    public int Total => Private + Group + Self + Starred;
 }
 
 /// <summary>A page of the student's conversations (50, the latest activity first); <see cref="More"/> when there may be

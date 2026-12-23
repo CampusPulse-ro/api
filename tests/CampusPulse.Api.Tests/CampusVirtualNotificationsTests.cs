@@ -211,10 +211,10 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
             moodle.Answers["core_message_get_conversations"] = _ => Conversations.DeepClone();
             moodle.Answers["core_message_get_unread_conversation_counts"] = _ =>
             {
-                // As Moodle counts them: conversations with unread messages, by type.
-                var unread = Conversations["conversations"]!.AsArray().Where(c => ((int?)c!["unreadcount"] ?? 0) > 0).ToList();
-                int Of(int type) => unread.Count(c => (int)c!["type"]! == type);
-                return new JsonObject { ["favourites"] = 0, ["types"] = new JsonObject { ["1"] = Of(1), ["2"] = Of(2), ["3"] = Of(3) } };
+                // As Moodle counts them: conversations with unread messages, by type, a starred one as starred only.
+                var unread = Conversations["conversations"]!.AsArray().Where(c => ((int?)c!["unreadcount"] ?? 0) > 0).ToLookup(c => (bool?)c!["isfavourite"] == true);
+                int Of(int type) => unread[false].Count(c => (int)c!["type"]! == type);
+                return new JsonObject { ["favourites"] = unread[true].Count(), ["types"] = new JsonObject { ["1"] = Of(1), ["2"] = Of(2), ["3"] = Of(3) } };
             };
             moodle.Answers["message_popup_get_popup_notifications"] = _ => Popups.DeepClone();
             var discussions = moodle.Answers["mod_forum_get_forum_discussions"];
