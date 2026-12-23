@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CampusPulse.Api.CampusVirtual;
+using CampusPulse.Api.Timetable;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Domain.Push;
 using CampusPulse.Infrastructure;
@@ -30,10 +31,10 @@ public sealed class CampusVirtualPollingRulesTests
 
     /// <summary>One of Campus Virtual's notifications, shaped as <c>message_popup_get_popup_notifications</c> answers.</summary>
     public static JsonObject Popup(long id, string component, string eventType, string? messageType, string subject = "Subject",
-        string url = LabFixtures.Site + "/course/view.php?id=3", string urlName = "Distributed systems and algorithms") => new()
+        string url = LabFixtures.Site + "/course/view.php?id=3", string urlName = "Distributed systems and algorithms", string? custom = null, long from = 5) => new()
         {
             ["id"] = id,
-            ["useridfrom"] = 5,
+            ["useridfrom"] = from,
             ["useridto"] = 3,
             ["subject"] = subject,
             ["shortenedsubject"] = subject,
@@ -47,7 +48,7 @@ public sealed class CampusVirtualPollingRulesTests
             ["deleted"] = false,
             ["component"] = component,
             ["eventtype"] = eventType,
-            ["customdata"] = messageType is null ? null : JsonSerializer.Serialize(new { messagetype = messageType, courseid = "3" }),
+            ["customdata"] = custom ?? (messageType is null ? null : JsonSerializer.Serialize(new { messagetype = messageType, courseid = "3" })),
         };
 
     [Fact]
@@ -94,21 +95,84 @@ public sealed class CampusVirtualPollingRulesTests
         Assert.Equal(double.MaxValue, rates.Lateness(null, Now)); // never polled
     }
 
+    private static readonly NoticeCourse Dsa = new(3, "Distributed systems and algorithms", "S1-L-AC-CTIEN4-DSA");
+
+    /// <summary>Campus Virtual's notifications as the lab's Moodle 5.2 stored them for a student in Romanian, and what we say instead.</summary>
+    [Theory]
+    [InlineData("mod_quiz", "quiz_open_soon", "Se deschide în Wednesday, 23 December 2026, 13:10: Lab test (opens in a few hours)", "Lab test (opens in a few hours)",
+        "/mod/quiz/view.php?id=191", """{"quizid":"17","timeopen":"1798024205","overridetype":"none"}""",
+        "Lab test (opens in a few hours) opens Wed 23 Dec, 13:10", "quiz:191", "cv:quiz-opens:191:")]
+    [InlineData("mod_assign", "assign_due_soon", "Se trimte în Thursday, 24 December 2026, 23:43: Essay (document type group, images allowed)",
+        "Essay (document type group, images allowed)", "/mod/assign/view.php?id=84&amp;action=view", """{"assignmentid":41,"duedate":1798148599}""",
+        "Essay (document type group, images allowed) is due Thu 24 Dec, 23:43", "/mod/assign/view.php?id=84&action=view", "cv:due:84:")]
+    [InlineData("mod_assign", "assign_overdue", "Depășit: Lab 3 (text and files, drafts, statement)", "Lab 3 (text and files, drafts, statement)",
+        "/mod/assign/view.php?id=82&amp;action=view", """{"assignmentid":39,"duedate":1797889399,"cutoffdate":"0"}""",
+        "Lab 3 (text and files, drafts, statement) was due Mon 21 Dec, 23:43 and wasn't handed in. Late work is accepted",
+        "/mod/assign/view.php?id=82&action=view", "cv:due:82:")]
+    [InlineData("mod_assign", "assign_overdue", "Depășit: Lab 3", "Lab 3", "/mod/assign/view.php?id=82", """{"assignmentid":39,"duedate":1797889399,"cutoffdate":"1798148599"}""",
+        "Lab 3 was due Mon 21 Dec, 23:43 and wasn't handed in. Late work is accepted until Thu 24 Dec, 23:43", "/mod/assign/view.php?id=82", "cv:due:82:")]
+    [InlineData("mod_assign", "assign_notification", "Răspunsul pentru sarcina Team project (group submission) a fost trimis.", "Team project (group submission)",
+        "/mod/assign/view.php?id=92", """{"cmid":"92","instance":"49","messagetype":"submissionreceiptother","blindmarking":false,"courseid":"3"}""",
+        "Team project (group submission) was handed in for you", "/mod/assign/view.php?id=92", null)]
+    [InlineData("mod_forum", "posts", "S1-L-AC-CTIEN4-DSA: web280 text my07s0ao", "web280 text my07s0ao", "/mod/forum/discuss.php?d=61#p149",
+        """{"cmid":"149","instance":"13","discussionid":"61","postid":"149","courseid":"3"}""", "New discussion: web280 text my07s0ao", "discussion:61", null)]
+    [InlineData("mod_forum", "posts", "S1-L-AC-CTIEN4-DSA: Re: web280 text my07s0ao", "web280 text my07s0ao", "/mod/forum/discuss.php?d=61#p150",
+        """{"cmid":"149","instance":"13","discussionid":"61","postid":"150","courseid":"3"}""", "New reply: web280 text my07s0ao", "discussion:61", null)]
+    [InlineData("mod_quiz", "attempt_overdue", "Attempt now overdue: Lab test", "Lab test", "/mod/quiz/view.php?id=191", """{"cmid":"191","instance":"17","attemptid":"9"}""",
+        "Lab test: your time is up and the attempt isn't handed in. Hand it in now, or it won't count", "quiz:191", null)]
+    public void What_we_know_is_told_in_our_words_from_the_data(string component, string eventType, string subject, string name, string url, string custom,
+        string line, string target, string? replaces)
+    {
+        var popup = CampusVirtualPopup.Of(JsonSerializer.SerializeToElement(Popup(900, component, eventType, null, subject, LabFixtures.Site + url, name, custom)));
+        var now = new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero);
+
+        var notice = CampusVirtualNotices.Of(popup, Dsa, now)!;
+
+        Assert.Equal((Dsa.Name, line, line, 3L), (notice.Title, notice.Body, notice.PushBody, notice.CourseId!.Value));
+        Assert.Equal(target.StartsWith('/') ? LabFixtures.Site + target : target, notice.Target);
+        Assert.Equal((replaces, replaces + "cv:900"), (notice.Replaces, notice.SourceKey));
+        Assert.Equal(name, CampusVirtualNotices.Of(popup, null, now)!.Title); // a course the app doesn't list: the activity
+    }
+
+    [Fact]
+    public void What_is_over_is_said_as_past_or_not_at_all_and_an_unknown_kind_stays_without_its_repeat()
+    {
+        static CampusVirtualPopup Read(string component, string eventType, string subject, string url, string name, string? custom) =>
+            CampusVirtualPopup.Of(JsonSerializer.SerializeToElement(Popup(900, component, eventType, null, subject, LabFixtures.Site + url, name, custom)));
+        var later = new DateTimeOffset(2026, 12, 25, 10, 0, 0, TimeSpan.Zero);
+
+        // Read late (the API was down): a quiz that opened meanwhile did; a due date that passed is told by "overdue", or not at all.
+        Assert.Equal("Lab test opened Wed 23 Dec, 13:10", CampusVirtualNotices.Of(Read("mod_quiz", "quiz_open_soon", "x", "/mod/quiz/view.php?id=191", "Lab test",
+            """{"quizid":"17","timeopen":"1798024205"}"""), Dsa, later)!.Body);
+        Assert.Null(CampusVirtualNotices.Of(Read("mod_assign", "assign_due_soon", "x", "/mod/assign/view.php?id=84", "Essay", """{"duedate":1798148599}"""), Dsa, later));
+        // The weekly digest names no assignment and no course; Moodle sends it seven days ahead.
+        var digest = CampusVirtualNotices.Of(Read("mod_assign", "assign_due_digest", "Aveți sarcini de lucru care trebuie predate în 7 zile.", "", "", null), null, Now)!;
+        Assert.Equal(("Due in a week", $"You have assignments due on {RomanianTime.Local(Now.AddDays(7)).ToString("ddd d MMM", System.Globalization.CultureInfo.GetCultureInfo("en-GB"))}"),
+            (digest.Title, digest.Body));
+
+        var welcome = CampusVirtualNotices.Of(Read("moodle", "enrolcoursewelcomemessage", "Bine ai venit la Web programming", "/user/view.php?id=3&amp;course=7",
+            "Web programming", null), null, later)!;
+        Assert.Equal(("Bine ai venit la Web programming", "", "cv:900", (string?)null), (welcome.Title, welcome.Body, welcome.SourceKey, welcome.Replaces));
+        Assert.Equal("Programming", CampusVirtualNotices.Of(Read("mod_x", "y", "Something new", "/", "Programming", null), null, later)!.Body);
+    }
+
     [Fact]
     public void Campus_virtuals_own_notifications_are_told_apart()
     {
         var recorded = LabFixtures.Element("message_popup_get_popup_notifications").GetProperty("notifications").EnumerateArray()
             .ToDictionary(n => n.GetProperty("id").GetInt64());
-        Assert.Equal(PopupKind.OwnReceipt, Popups.KindOf(recorded[632])); // "You submitted your answer to Lab 3", as the lab sends it
-        Assert.Equal(PopupKind.Other, Popups.KindOf(recorded[627])); // a course's welcome
+        Assert.Equal(PopupKind.OwnReceipt, CampusVirtualPopup.KindOf(recorded[632])); // "You submitted your answer to Lab 3", as the lab sends it
+        Assert.Equal(PopupKind.Other, CampusVirtualPopup.KindOf(recorded[627])); // a course's welcome
 
         static JsonElement Of(JsonObject popup) => JsonSerializer.SerializeToElement(popup);
-        Assert.Equal(PopupKind.Grading, Popups.KindOf(Of(Popup(1, "mod_assign", "assign_notification", "feedbackavailable"))));
-        Assert.Equal(PopupKind.Grading, Popups.KindOf(Of(Popup(2, "mod_quiz", "attempt_grading_complete", null))));
-        Assert.Equal(PopupKind.Other, Popups.KindOf(Of(Popup(3, "mod_forum", "posts", null))));
+        Assert.Equal(PopupKind.Grading, CampusVirtualPopup.KindOf(Of(Popup(1, "mod_assign", "assign_notification", "feedbackavailable"))));
+        Assert.Equal(PopupKind.Grading, CampusVirtualPopup.KindOf(Of(Popup(2, "mod_quiz", "attempt_grading_complete", null))));
+        Assert.Equal(PopupKind.ForumPost, CampusVirtualPopup.KindOf(Of(Popup(3, "mod_forum", "posts", null))));
+        Assert.Equal(PopupKind.HandedInForYou, CampusVirtualPopup.KindOf(Of(Popup(5, "mod_assign", "assign_notification", "submissionreceiptother"))));
+        Assert.Equal(PopupKind.OwnReceipt, CampusVirtualPopup.KindOf(Of(Popup(6, "mod_assign", "assign_notification", "submissionreceiptother", from: 3)))); // handed in for the group
         var broken = Popup(4, "mod_assign", "assign_notification", null);
         broken["customdata"] = "{not json";
-        Assert.Equal(PopupKind.Other, Popups.KindOf(Of(broken)));
+        Assert.Equal(PopupKind.Other, CampusVirtualPopup.KindOf(Of(broken)));
     }
 
     [Fact]
@@ -338,12 +402,13 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         (announcement["message"], announcement["attachment"], announcement["attachments"]) = ("<p>Wednesday's lab is in B 012.</p>", false, new JsonArray());
         news.Insert(0, announcement);
         var popups = lab.Popups["notifications"]!.AsArray();
-        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(700, "mod_forum", "posts", null, "Re: Exam date",
-            LabFixtures.Site + "/mod/forum/discuss.php?d=13&amp;parent=17#p51", "Exam date announced"));
+        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(700, "mod_forum", "posts", null, "S1-L-AC-CTIEN4-DSA: Re: Exam date announced",
+            LabFixtures.Site + "/mod/forum/discuss.php?d=13#p51", "Exam date announced", """{"cmid":"42","discussionid":"13","postid":"51","courseid":"3"}"""));
         popups.Insert(0, CampusVirtualPollingRulesTests.Popup(701, "mod_assign", "assign_notification", "submissionreceipt", "Ați trimis răspunsul la Lab 1"));
-        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(702, "mod_assign", "assign_notification", "feedbackavailable", "Feedback for Homework 2"));
-        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(703, "mod_forum", "posts", null, "Lab moved to B 012",
-            LabFixtures.Site + "/mod/forum/discuss.php?d=30#p40", "Announcements"));
+        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(702, "mod_assign", "assign_notification", "feedbackavailable", "Feedback for Homework 2",
+            LabFixtures.Site + "/mod/assign/view.php?id=86", "Homework 2 (submitted, awaiting grading)", """{"cmid":"86","messagetype":"feedbackavailable","courseid":"3"}"""));
+        popups.Insert(0, CampusVirtualPollingRulesTests.Popup(703, "mod_forum", "posts", null, "S1-L-AC-CTIEN4-DSA: Lab moved to B 012",
+            LabFixtures.Site + "/mod/forum/discuss.php?d=30#p40", "Lab moved to B 012", """{"cmid":"42","discussionid":"30","postid":"40","courseid":"3"}"""));
         lab.Grade(9.25);
 
         // The announcement first: Campus Virtual's notification about it (703) then tells nothing more. Then only messages and
@@ -359,7 +424,7 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
             byKind[NotificationKind.Message].Target));
         Assert.Equal(("Distributed systems and algorithms", "Homework 2 (submitted, awaiting grading): 9.25 / 10", "grades:3", (long?)3),
             (byKind[NotificationKind.Grade].Title, byKind[NotificationKind.Grade].Body, byKind[NotificationKind.Grade].Target, byKind[NotificationKind.Grade].CourseId));
-        Assert.Equal(("Re: Exam date", "Exam date announced", LabFixtures.Site + "/mod/forum/discuss.php?d=13&parent=17#p51"),
+        Assert.Equal(("Distributed systems and algorithms", "New reply: Exam date announced", "discussion:13"),
             (byKind[NotificationKind.CampusVirtual].Title, byKind[NotificationKind.CampusVirtual].Body, byKind[NotificationKind.CampusVirtual].Target));
         Assert.Equal(("Lab moved to B 012", "discussion:30"), (byKind[NotificationKind.Announcement].Body, byKind[NotificationKind.Announcement].Target));
 
@@ -385,6 +450,82 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         await lab.Poll(student.Id);
         Assert.Equal(4, (await Inbox(app, student)).Items.Count);
         Assert.Equal(4, PushedMessages(app).Length);
+    }
+
+    /// <summary>One notice for each event, whichever is read first (api#195): an announcement, a deadline that is moved and then passed,
+    /// something graded with a grade and with comments only.</summary>
+    [PostgresFact]
+    public async Task One_event_is_one_item_in_the_inbox()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await Register(app, student, PushTesting.NewToken(), [.. PushChannels.All]);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        await lab.Poll(student.Id);
+        var popups = lab.Popups["notifications"]!.AsArray();
+        long id = 800;
+        void Popup(string component, string eventType, string subject, string url, string name, object custom) =>
+            popups.Insert(0, CampusVirtualPollingRulesTests.Popup(id++, component, eventType, null, subject, LabFixtures.Site + url, name, JsonSerializer.Serialize(custom)));
+        async Task Poll(PollChecks checks)
+        {
+            lab.Clock.Advance(TimeSpan.FromMinutes(1)); // the inbox is ordered by the instant
+            await lab.Poll(student.Id, checks);
+        }
+
+        async Task<List<string>> Bodies() => [.. (await Inbox(app, student)).Items.Select(i => $"{i.Kind}: {i.Body}")];
+
+        // An announcement whose notification is read before the announcements check comes to it: told as the announcement, once.
+        lab.Clock.Advance(TimeSpan.FromMinutes(5));
+        var news = lab.News["discussions"]!.AsArray();
+        var announcement = news[0]!.DeepClone();
+        (announcement["id"], announcement["discussion"], announcement["name"], announcement["subject"]) = (40, 30, "Lab moved", "Lab moved");
+        (announcement["created"], announcement["modified"], announcement["timemodified"]) = (lab.Later(TimeSpan.Zero), lab.Later(TimeSpan.Zero), lab.Later(TimeSpan.Zero));
+        news.Insert(0, announcement);
+        Popup("mod_forum", "posts", "S1-L-AC-CTIEN4-DSA: Lab moved", "/mod/forum/discuss.php?d=30#p40", "Lab moved", new { cmid = "42", discussionid = "30", postid = "40", courseid = "3" });
+        await Poll(PollChecks.Popups);
+        await Poll(PollChecks.Announcements);
+        Assert.Equal(["Announcement: Lab moved"], await Bodies());
+        Assert.Single(PushedMessages(app));
+
+        // A reply in it is another event.
+        Popup("mod_forum", "posts", "S1-L-AC-CTIEN4-DSA: Re: Lab moved", "/mod/forum/discuss.php?d=30#p41", "Lab moved", new { cmid = "42", discussionid = "30", postid = "41", courseid = "3" });
+        await Poll(PollChecks.Popups);
+        Assert.Equal(["CampusVirtual: New reply: Lab moved", "Announcement: Lab moved"], await Bodies());
+
+        // A deadline: due, moved, and passed, each in the place of the one before, on the phone too.
+        const string lab1 = "Lab 1 report (online text, max 200 words)";
+        var due = lab.Later(TimeSpan.FromHours(30));
+        Popup("mod_assign", "assign_due_soon", "x", "/mod/assign/view.php?id=80&amp;action=view", lab1, new { assignmentid = 37, duedate = due });
+        await Poll(PollChecks.Popups);
+        Popup("mod_assign", "assign_due_soon", "x", "/mod/assign/view.php?id=80&amp;action=view", lab1, new { assignmentid = 37, duedate = due + 3600 });
+        await Poll(PollChecks.Popups);
+        Assert.Equal(3, (await Bodies()).Count);
+        Assert.StartsWith($"CampusVirtual: {lab1} is due ", (await Bodies())[0], StringComparison.Ordinal);
+        lab.Clock.Advance(TimeSpan.FromHours(32));
+        Popup("mod_assign", "assign_overdue", "x", "/mod/assign/view.php?id=80&amp;action=view", lab1, new { assignmentid = 37, duedate = due + 3600, cutoffdate = "0" });
+        await Poll(PollChecks.Popups);
+        var bodies = await Bodies();
+        Assert.Equal(3, bodies.Count);
+        Assert.StartsWith($"CampusVirtual: {lab1} was due ", bodies[0], StringComparison.Ordinal);
+        Assert.Single(PushedMessages(app).TakeLast(3).Select(p => p.GetProperty("tag").GetString()).Distinct());
+
+        // Several found at once: the newest first, as they were sent.
+        Popup("moodle", "enrolcoursewelcomemessage", "First", "/user/view.php?id=3", "", new { });
+        Popup("moodle", "enrolcoursewelcomemessage", "Second", "/user/view.php?id=3", "", new { });
+        Popup("moodle", "enrolcoursewelcomemessage", "Third", "/user/view.php?id=3", "", new { });
+        await Poll(PollChecks.Popups);
+        Assert.Equal(["Third", "Second", "First"], (await Inbox(app, student)).Items.Take(3).Select(i => i.Title));
+
+        // Graded: the grade alone; with comments only, that there are some; and those of an activity whose grade was just told, nothing more.
+        lab.Grade(9.25);
+        Popup("mod_assign", "assign_notification", "x", "/mod/assign/view.php?id=86", "Homework 2", new { cmid = "86", messagetype = "feedbackavailable", courseid = "3" });
+        Popup("mod_assign", "assign_notification", "x", "/mod/assign/view.php?id=81", "Lab 2 code", new { cmid = "81", messagetype = "feedbackavailable", courseid = "3" });
+        await Poll(PollChecks.Popups);
+        Popup("mod_assign", "assign_notification", "x", "/mod/assign/view.php?id=86", "Homework 2", new { cmid = "86", messagetype = "feedbackavailable", courseid = "3" });
+        await Poll(PollChecks.Popups);
+        Assert.Equal(["Grade: Homework 2 (submitted, awaiting grading): 9.25 / 10", "Grade: New feedback on Lab 2 code"], (await Bodies()).Take(2).Order()); // told by two checks at one instant of the test's clock
+        Assert.Equal(8, (await Bodies()).Count);
     }
 
     [PostgresFact]

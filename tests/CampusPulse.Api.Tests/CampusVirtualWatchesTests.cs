@@ -476,6 +476,47 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         Assert.False((await app.Read<CampusVirtualQuiz>(await app.Get(other, $"/me/campus-virtual/quizzes/{ExamQuiz}"))).Watched);
     }
 
+    /// <summary>A quiz's opening is one item (api#195): Campus Virtual's notice of the days before, until ours of the last minutes takes its
+    /// place; and one read after ours isn't added.</summary>
+    [PostgresFact]
+    public async Task Campus_virtuals_notice_of_an_opening_gives_way_to_ours()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        Assert.True((await app.Accounts.Send(HttpMethod.Post, "/me/devices", new { token = PushTesting.NewToken(), platform = "android" }, student.AccessToken)).IsSuccessStatusCode);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        var popups = new System.Text.Json.Nodes.JsonArray();
+        app.Moodle.Answers["message_popup_get_popup_notifications"] = _ => new System.Text.Json.Nodes.JsonObject { ["notifications"] = popups.DeepClone(), ["unreadcount"] = popups.Count };
+        (lab.QuizOpens, lab.QuizCloses) = (lab.Now.AddHours(5), lab.Now.AddHours(6));
+        void Moodles(long id) => popups.Insert(0, CampusVirtualPollingRulesTests.Popup(id, "mod_quiz", "quiz_open_soon", null, "Se deschide în …: Exam quiz (opens later)",
+            $"{LabFixtures.Site}/mod/quiz/view.php?id={ExamQuiz}", "Exam quiz (opens later)", $$"""{"quizid":"9","timeopen":"{{lab.QuizOpens!.Value.ToUnixTimeSeconds()}}","overridetype":"none"}"""));
+        async Task Poll(PollChecks checks)
+        {
+            await using var scope = app.Accounts.App.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<CampusVirtualPolling>().PollAsync(student.Id, checks, CancellationToken.None);
+        }
+
+        await Poll(PollChecks.Popups | PollChecks.Quizzes); // the first read is the baseline
+        Moodles(900);
+        await Poll(PollChecks.Popups);
+        var early = Assert.Single(await lab.Inbox(student));
+        Assert.Equal((NotificationKind.CampusVirtual, "Software testing and quality", $"quiz:{ExamQuiz}", 4L), (early.Kind, early.Title, early.Target, early.CourseId));
+        Assert.StartsWith("Exam quiz (opens later) opens ", early.Body, StringComparison.Ordinal);
+        Assert.Equal(1, lab.Pushes);
+
+        lab.Clock.Advance(TimeSpan.FromMinutes(290));
+        Assert.Equal(1, await lab.Check());
+        var soon = Assert.Single(await lab.Inbox(student));
+        Assert.Equal(NotificationKind.QuizOpens, soon.Kind);
+        Assert.StartsWith("Exam quiz (opens later) opens in 10 min, at ", soon.Body, StringComparison.Ordinal);
+
+        Moodles(901);
+        await Poll(PollChecks.Popups);
+        Assert.Equal(soon.Id, Assert.Single(await lab.Inbox(student)).Id);
+        Assert.Equal(1, lab.Pushes);
+    }
+
     [PostgresFact]
     public async Task An_upcoming_quiz_the_student_didnt_watch_is_told_soon_in_the_inbox_only()
     {

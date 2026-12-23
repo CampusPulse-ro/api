@@ -35,9 +35,14 @@ public sealed record CampusVirtualUnread(int Messages, int Notifications, DateTi
 /// <see cref="TrueUntil"/>: when what it says stops being true ("opens in 10 min": at the opening): it is pushed at high priority
 /// (Android holds a normal one back on a sleeping phone), never delivered later, and takes the place of the one before it about
 /// the same thing. <see cref="AnyKind"/>: about every kind (the access to Campus Virtual), so pushed while the student keeps any
-/// on.</summary>
+/// on. <see cref="Replaces"/>: the start of the source keys of earlier items about the same event, whose place this one takes in the
+/// inbox and on the phones ("due Thursday", then "overdue").</summary>
 public sealed record NewNotification(NotificationKind Kind, string SourceKey, long? CourseId, string Title, string Body, string? Target,
-    string PushTitle, string PushBody, bool InboxOnly = false, DateTimeOffset? TrueUntil = null, bool AnyKind = false);
+    string PushTitle, string PushBody, bool InboxOnly = false, DateTimeOffset? TrueUntil = null, bool AnyKind = false, string? Replaces = null)
+{
+    /// <summary>What a push takes the place of, on the phone: the one shown for the same target (Apple takes 64 bytes at most).</summary>
+    public string? PushReplaces => TrueUntil is not null || (Replaces is not null && Target is { Length: > 0 and <= 64 }) ? Target : Replaces;
+}
 
 /// <summary>
 /// Stores what the poller found in the student's inbox, once per <see cref="NewNotification.SourceKey"/>, and pushes the
@@ -56,16 +61,22 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
         var keys = found.Select(f => f.SourceKey).Distinct().ToList();
         var known = await db.Notifications.AsNoTracking().Where(n => n.UserId == userId && keys.Contains(n.SourceKey)).Select(n => n.SourceKey)
             .ToListAsync(cancellationToken);
-        var fresh = found.Where(f => !known.Contains(f.SourceKey)).DistinctBy(f => f.SourceKey).ToList();
+        // Of several about the same event found at once, the first: they come newest first.
+        var fresh = found.Where(f => !known.Contains(f.SourceKey)).DistinctBy(f => f.SourceKey).DistinctBy(f => f.Replaces ?? f.SourceKey).ToList();
         if (fresh.Count == 0)
         {
             return [];
         }
 
         var now = time.GetUtcNow();
-        var rows = fresh.Select(f => new Notification(userId, f.Kind, f.SourceKey, f.CourseId, f.Title, f.Body, f.Target, now)).ToList();
+        // A millisecond apart: the inbox is ordered by the instant (in the id), and they come newest first.
+        var rows = fresh.Select((f, i) => new Notification(userId, f.Kind, f.SourceKey, f.CourseId, f.Title, f.Body, f.Target, now.AddMilliseconds(-i))).ToList();
         db.Notifications.AddRange(rows);
         await db.SaveChangesAsync(cancellationToken);
+        foreach (var (item, row) in fresh.Zip(rows).Where(p => p.First.Replaces is not null))
+        {
+            await db.Notifications.Where(n => n.UserId == userId && n.Id != row.Id && n.SourceKey.StartsWith(item.Replaces!)).ExecuteDeleteAsync(cancellationToken);
+        }
 
         var settings = await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, cancellationToken)
             ?? new NotificationSettings(userId);
@@ -84,7 +95,7 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
                 ChannelId = d.ChannelFor(ChannelOf(p.First.Kind)),
                 // The latest message of a conversation takes the place of the one before it.
                 Thread = p.First.Kind == NotificationKind.Message ? p.First.Target : null,
-            }.ReplacingOn(d, p.First.TrueUntil is null ? null : p.First.Target))))
+            }.ReplacingOn(d, p.First.PushReplaces))))
             .ToList();
         var tickets = messages.Count > 0 ? await push.SendEachAsync([.. messages.Select(m => (m.Device, m.Message))], cancellationToken) : [];
         retries.Add(messages.Zip(tickets).Select(p => (p.First.Device, p.First.Item, p.First.Message, p.Second)));

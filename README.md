@@ -1116,9 +1116,15 @@ What it finds, each once (a unique source key per student):
 - **grade**: a grade item that got a grade or a new one since the poller last read that course's grade report (the same
   snapshot as "new since your last visit"). Body: `<item>: 9.25 / 10`.
 - **campusVirtual**: Campus Virtual's own notifications (`message_popup_get_popup_notifications`), newer than the last
-  seen. Left out: the receipt of the student's own hand-in (`submissionreceipt`), a forum notification about a
-  discussion already announced, and grading ones (`feedbackavailable`, quiz graded), which bring the grades check
-  forward instead, so the grade itself is told.
+  seen, **in our words** (#195, `CampusVirtualNotices`): title, the course; body, a line written from the notification's data (in
+  English: the API doesn't know the app's language). A quiz opens, its time ran out, or it was handed in; an assignment is due, was due,
+  is due in a week, or was handed in by someone else; a new discussion or reply. Any other kind is told as Campus Virtual wrote it,
+  without a second line that repeats the first. Left out: the receipt of the student's own hand-in, also the one for their group.
+- **One event, one item.** A later notice takes the place of the earlier one, **which leaves the inbox** (its push is replaced on the
+  phone): our "opens in 10 min" that of Campus Virtual's from the days before (and Campus Virtual's isn't added after ours),
+  "was due" that of "is due", a moved date that of the old one. A notification about an announcement is told as the announcement, also
+  when it is read first. A grading one (`feedbackavailable`, quiz graded) brings the grades check forward, and the grade is told;
+  when there is none to tell (comments only), a **grade** item says "New feedback on …" and opens the activity.
 - **quizOpens**, **signupOpens**: the openings the student watches ([watches](#watches)), at their minute, pushed with high
   priority and never after they stop being true (the opening, the closing), whatever
   the polls above; and, in the inbox only, the quizzes of their courses about to open that they didn't watch.
