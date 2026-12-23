@@ -22,6 +22,8 @@ namespace CampusPulse.Api.CampusVirtual;
 /// is.</item>
 /// <item><c>acceptStatement</c> (optional, <c>true</c>/<c>false</c>): the student accepted the assignment's statement,
 /// needed to save an assignment without drafts that has one (a save there submits).</item>
+/// <item><c>modifiedAt</c> (optional): <c>submission.modifiedAt</c> as the client showed it, empty when it was null. When the
+/// submission isn't that version any more, nothing is sent: 409 <c>campus-virtual-submission-changed</c>.</item>
 /// <item><c>keep</c> (optional): a JSON array of the submission's own file ids (<c>files[].fileId</c> of its status), the
 /// files to keep: they are copied into the new set before the new files.</item>
 /// <item><c>files</c> (optional): a JSON array <c>[{ "name": "report.pdf", "bytes": 12345 }]</c>, the new files. With
@@ -81,6 +83,9 @@ public sealed class SaveSubmissionForm
                     ["text"] = Field(JsonSchemaType.String, "The new online text, plain text, one paragraph per line. Absent: the text stays."),
                     ["acceptStatement"] = Field(JsonSchemaType.Boolean, "true when the student accepted the assignment's statement: needed to "
                         + "save an assignment without drafts that has one (such a save submits)."),
+                    ["modifiedAt"] = Field(JsonSchemaType.String, "submission.modifiedAt as the client showed it when the student confirmed, "
+                        + "as it came; empty when it was null. When the submission isn't that version any more (another device, Campus "
+                        + "Virtual in a browser), nothing is sent: 409 campus-virtual-submission-changed, read it again. Absent: not checked."),
                     ["keep"] = Field(JsonSchemaType.String, "JSON, [\"<fileId>\", …]: submitted files to keep (their fileId in the "
                         + "submission's files), copied into the new set before the new files."),
                     ["files"] = Field(JsonSchemaType.String, "JSON, [{ \"name\": \"report.pdf\", \"bytes\": 12345 }]: the new files. With keep "
@@ -125,7 +130,7 @@ public static partial class SubmissionForm
     public static async Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SaveAsync(long courseId,
         long assignmentId, HttpContext http, ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration,
         CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualFiles campusFiles, CampusVirtualAssignmentExtensions extensions,
-        TimeProvider time, IOptions<CampusVirtualOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
+        SubmissionLocks locks, TimeProvider time, IOptions<CampusVirtualOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         // This endpoint alone takes large bodies (files); everything else keeps Limits:MaxRequestBodyBytes.
         if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
@@ -144,7 +149,7 @@ public static partial class SubmissionForm
             async open =>
             {
                 var result = await FinishAsync(http, loggers, options.Value, open, "submission save",
-                    token => SaveCoreAsync(courseId, assignmentId, http, boundary, open, moodle, campusFiles, extensions, time, token));
+                    token => SaveCoreAsync(courseId, assignmentId, http, boundary, open, moodle, campusFiles, extensions, locks, time, token));
                 if (result.Result is Ok<CampusVirtualAssignmentDetail>)
                 {
                     // "N of M handed in" is counted again at the next poll.
@@ -205,8 +210,9 @@ public static partial class SubmissionForm
 
     private static async Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SaveCoreAsync(long courseId, long assignmentId,
         HttpContext http, string boundary, OpenConnection open, MoodleClient moodle, CampusVirtualFiles campusFiles,
-        CampusVirtualAssignmentExtensions extensions, TimeProvider time, CancellationToken token)
+        CampusVirtualAssignmentExtensions extensions, SubmissionLocks locks, TimeProvider time, CancellationToken token)
     {
+        using var turn = await locks.EnterAsync(open.Session.UserId, assignmentId, token);
         var rules = await CampusVirtualEndpoints.FindAssignmentAsync(moodle, open, courseId, assignmentId, token);
         if (rules is null)
         {
@@ -223,6 +229,7 @@ public static partial class SubmissionForm
         var reader = new MultipartReader(boundary, http.Request.Body);
         string? text = null;
         bool? acceptStatement = null;
+        DateTimeOffset? shown = null;
         List<DeclaredFile>? files = null;
         List<Guid>? keep = null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -256,6 +263,11 @@ public static partial class SubmissionForm
                 case "acceptStatement" when bool.TryParse(value, out var accepted):
                     acceptStatement = accepted;
                     break;
+                case "modifiedAt" when value.Length == 0:
+                    break;
+                case "modifiedAt" when DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at):
+                    shown = at;
+                    break;
                 case "files" when Declared(value) is { } declared:
                     files = declared;
                     break;
@@ -263,7 +275,8 @@ public static partial class SubmissionForm
                     keep = ids;
                     break;
                 default:
-                    return InvalidRequest($"The field {name} isn't one of text, acceptStatement, keep and files, or its value isn't valid.");
+                    return InvalidRequest($"The field {name} isn't one of text, acceptStatement, modifiedAt, keep and files, or its value isn't "
+                        + "valid.");
             }
         }
 
@@ -271,6 +284,11 @@ public static partial class SubmissionForm
         if (section is not null && (files is null || HeaderUtilities.RemoveQuotes(disposition!.Name).Value != "file"))
         {
             return InvalidRequest("File parts are named file and come after the files field that declares them.");
+        }
+
+        if (seen.Contains("modifiedAt") && before.ChangedSince(shown))
+        {
+            return CampusVirtualProblems.SubmissionChanged();
         }
 
         // The checks of mobile's saveSubmission, before anything is written.
@@ -393,6 +411,22 @@ public static partial class SubmissionForm
         if (section is not null)
         {
             return InvalidRequest("More parts than the files field declared.");
+        }
+
+        // The files took their time (minutes, on a slow connection): work saved elsewhere meanwhile would be
+        // replaced by this save, whatever the client sent.
+        if (sendsFiles && kept.Count + (files?.Count ?? 0) > 0)
+        {
+            var now = await CampusVirtualEndpoints.ReadSubmissionAsync(moodle, open, assignmentId, token);
+            if (now.ChangedSince(before.ModifiedAt))
+            {
+                return CampusVirtualProblems.SubmissionChanged();
+            }
+
+            if (Assignments.Allowed(rules, now, time.GetUtcNow()) is { Edit: false } refused)
+            {
+                return CampusVirtualProblems.NotAllowed(refused.Reason);
+            }
         }
 
         await moodle.WriteAsync(open.Session, MoodleFunctions.SaveSubmission,

@@ -88,6 +88,9 @@ public sealed class FakeMoodle : HttpMessageHandler
         public List<string> TextFiles { get; set; } = [];
         public List<(string Name, long Bytes)> Files { get; set; } = [];
 
+        /// <summary>When it was last changed (Unix seconds); every save and submit moves it on.</summary>
+        public long ModifiedAt { get; set; } = 1764100000;
+
         /// <summary>The student's extension (Unix seconds), as <c>lastattempt.extensionduedate</c>.</summary>
         public long? ExtensionDue { get; set; }
     }
@@ -474,7 +477,7 @@ public sealed class FakeMoodle : HttpMessageHandler
                     ["userid"] = 3,
                     ["attemptnumber"] = 0,
                     ["timecreated"] = 1764000000,
-                    ["timemodified"] = 1764100000,
+                    ["timemodified"] = s.ModifiedAt,
                     ["status"] = s.Status,
                     ["groupid"] = 0,
                     ["assignment"] = assignmentId,
@@ -590,6 +593,7 @@ public sealed class FakeMoodle : HttpMessageHandler
         }
 
         s.Status = (string?)rules["submissiondrafts"]?.ToString() == "1" ? "draft" : "submitted";
+        s.ModifiedAt += 60;
         return Json(Array.Empty<object>());
     }
 
@@ -611,6 +615,7 @@ public sealed class FakeMoodle : HttpMessageHandler
 
         var s = Submissions[id];
         s.Status = "submitted";
+        s.ModifiedAt += 60;
         s.CanEdit = false;
         s.CanSubmit = false;
         return Json(Array.Empty<object>());

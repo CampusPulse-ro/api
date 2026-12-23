@@ -109,9 +109,14 @@ public sealed class CampusVirtualApp : IDisposable
     /// <summary>A submission save as the apps send it: the fields, then one part per file.</summary>
     public Task<HttpResponseMessage> Save(Student student, long course, long assignment, string? text = null, bool? acceptStatement = null,
         IReadOnlyList<(string Name, byte[] Bytes)>? files = null, string? declared = null, IReadOnlyList<Guid>? keep = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? modifiedAt = null)
     {
         var form = new MultipartFormDataContent();
+        if (modifiedAt is not null)
+        {
+            form.Add(new StringContent(modifiedAt), "modifiedAt");
+        }
+
         if (text is not null)
         {
             form.Add(new StringContent(text), "text");

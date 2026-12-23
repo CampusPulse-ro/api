@@ -42,8 +42,9 @@ public sealed record ConnectCampusVirtualRequest(string Token);
 public sealed record SetCompletionRequest(bool Done);
 
 /// <summary>Body of <c>POST …/submission/submit-for-grading</c>: the student accepted the assignment's statement (needed
-/// when it has one).</summary>
-public sealed record SubmitForGradingRequest(bool AcceptStatement = false);
+/// when it has one), and the <see cref="ModifiedAt"/> of the submission they confirmed on: when it isn't the version there any
+/// more, nothing is submitted (409 <c>campus-virtual-submission-changed</c>). Without it, whatever is there is.</summary>
+public sealed record SubmitForGradingRequest(bool AcceptStatement = false, DateTimeOffset? ModifiedAt = null);
 
 /// <summary>The student's own submission. <see cref="Text"/>: the online text as plain text (one line per paragraph).
 /// <see cref="TextHasEmbeddedFiles"/>: it has images or other media (pasted on the website), which changing it from here would
@@ -393,13 +394,15 @@ public static partial class CampusVirtualEndpoints
     /// <summary>Submits the saved draft for grading; after it the student can't change it (clients confirm twice). Sent
     /// only when a fresh read offers it (a draft, drafts on, Moodle's <c>cansubmit</c>; 409 <c>campus-virtual-not-allowed</c>)
     /// and, when the assignment has a statement, it was accepted (400 <c>campus-virtual-invalid-input</c>,
-    /// <c>statement</c>). Answers the assignment read again.</summary>
+    /// <c>statement</c>). 409 <c>campus-virtual-submission-changed</c> when the draft isn't the one the student confirmed on.
+    /// Answers the assignment read again.</summary>
     internal static Task<Results<Ok<CampusVirtualAssignmentDetail>, ProblemHttpResult>> SubmitForGrading(long courseId, long assignmentId,
         SubmitForGradingRequest request, ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration,
         CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualFiles files, CampusVirtualAssignmentExtensions extensions,
-        TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken) =>
+        SubmissionLocks locks, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken) =>
         UseAsync<CampusVirtualAssignmentDetail>(principal, db, configuration, connections, loggers, async open =>
         {
+            using var turn = await locks.EnterAsync(open.Session.UserId, assignmentId, cancellationToken);
             var rules = await FindAssignmentAsync(moodle, open, courseId, assignmentId, cancellationToken);
             if (rules is null)
             {
@@ -407,6 +410,11 @@ public static partial class CampusVirtualEndpoints
             }
 
             var before = await ReadSubmissionAsync(moodle, open, assignmentId, cancellationToken);
+            if (request.ModifiedAt is { } seen && before.ChangedSince(seen))
+            {
+                return CampusVirtualProblems.SubmissionChanged();
+            }
+
             var actions = Assignments.Allowed(rules, before, time.GetUtcNow());
             if (!actions.SubmitForGrading)
             {
