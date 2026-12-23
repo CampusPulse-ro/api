@@ -186,6 +186,6 @@ public static class PushTesting
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    public static Task<HttpResponseMessage> Register(HttpClient client, string oid, string token, string platform = "android") =>
-        client.SendAsync(Request(HttpMethod.Post, "/me/devices", oid, new { token, platform }));
+    public static Task<HttpResponseMessage> Register(HttpClient client, string oid, string token, string platform = "android", string[]? channels = null) =>
+        client.SendAsync(Request(HttpMethod.Post, "/me/devices", oid, new { token, platform, channels }));
 }

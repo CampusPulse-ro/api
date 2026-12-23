@@ -410,10 +410,8 @@ public sealed class PushTests(PostgresAppFactory factory) : IClassFixture<Postgr
         var oid = NewOid();
         await SignIn(client, oid);
         var tokens = new[] { NewToken(), NewToken() };
-        foreach (var token in tokens)
-        {
-            await Register(client, oid, token);
-        }
+        await Register(client, oid, tokens[0], channels: ["default", "messages"]);
+        await Register(client, oid, tokens[1]); // an app from before the channels
 
         var response = await SendTest(client, oid);
 
@@ -425,6 +423,7 @@ public sealed class PushTests(PostgresAppFactory factory) : IClassFixture<Postgr
         {
             Assert.Equal(PushEndpoints.TestTitle, m.GetProperty("title").GetString());
             Assert.Equal("CampusPulse test notification", m.GetProperty("body").GetString());
+            Assert.Equal(m.GetProperty("to").GetString() == tokens[0] ? "default" : null, m.TryGetProperty("channelId", out var channel) ? channel.GetString() : null);
         });
         Assert.Null(send.Authorization);   // no Push:Expo:AccessToken configured
         await using var db = factory.CreateDbContext();

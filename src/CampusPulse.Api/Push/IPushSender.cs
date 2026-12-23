@@ -21,9 +21,9 @@ public interface IPushSender
 /// 4 KiB at most), <see cref="HighPriority"/> for something due soon (delivered at once, waking a sleeping Android phone;
 /// otherwise Android may hold it back to save battery), and <see cref="TimeToLive"/>, how long it's worth delivering to
 /// a phone that is offline (otherwise the push services keep it up to four weeks). <see cref="ChannelId"/>: the Android
-/// channel it arrives on, only one the device listed (Android shows nothing on a channel it doesn't have); null is the app's
-/// default one. <see cref="Thread"/>: what it belongs to (a conversation): on Android it replaces the one shown for the same
-/// thing, on iOS they are grouped.</summary>
+/// channel it arrives on, only one the device listed (Android shows nothing on a channel it doesn't have); null leaves it to
+/// Android, which has a "Miscellaneous" one for that. <see cref="Thread"/>: what it belongs to (a conversation): on Android it replaces the one shown for the same
+/// thing, on iOS they are stacked.</summary>
 public sealed record PushMessage(string To, string Title, string Body)
 {
     public IReadOnlyDictionary<string, string>? Data { get; init; }

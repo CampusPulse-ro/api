@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CampusPulse.Api.Reminders;
+using CampusPulse.Domain.Push;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,6 +95,8 @@ public sealed class ClassReminderSenderTests(ImportedTimetable timetable) : ICla
         var clock = new TestClock(October7At0800 - TimeSpan.FromMinutes(20) + TimeSpan.FromSeconds(30));
         using var app = Start(expo, clock);
         var (oid, userId, token) = await Student(app.Client, minutesBefore: 15);
+        var newer = NewToken(); // the same student's phone with an app that has channels
+        await Register(app.Client, oid, newer, channels: [.. PushChannels.All]);
 
         // 07:40:30 and 07:44:30 in Bucharest: not yet due.
         Assert.Equal(ClassReminderTick.Nothing, await app.Sender.TickAsync(default));
@@ -114,6 +117,8 @@ public sealed class ClassReminderSenderTests(ImportedTimetable timetable) : ICla
         Assert.Equal("Course · K210", message.GetProperty("body").GetString());
         Assert.Equal("high", message.GetProperty("priority").GetString());
         Assert.Equal(870, message.GetProperty("ttl").GetInt32()); // until the class starts, 14.5 minutes
+        Assert.False(message.TryGetProperty("channelId", out _));
+        Assert.Equal("default", Assert.Single(MessagesTo(expo, newer)).GetProperty("channelId").GetString());
         var data = message.GetProperty("data");
         Assert.Equal("classReminder", data.GetProperty("type").GetString());
         // As GET /me/timetable writes them, so the app can find the class.
