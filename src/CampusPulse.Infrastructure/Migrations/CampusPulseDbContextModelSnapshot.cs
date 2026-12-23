@@ -1199,6 +1199,40 @@ namespace CampusPulse.Infrastructure.Migrations
                     b.ToTable("semester_breaks", (string)null);
                 });
 
+            modelBuilder.Entity("CampusPulse.Domain.Timetable.StudentSemester", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("SemesterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("semester_id");
+
+                    b.Property<Guid?>("StudyGroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("study_group_id");
+
+                    b.Property<DateTimeOffset?>("SubjectsAnsweredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("subjects_answered_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId", "SemesterId")
+                        .HasName("pk_student_semesters");
+
+                    b.HasIndex("SemesterId")
+                        .HasDatabaseName("ix_student_semesters_semester_id");
+
+                    b.HasIndex("StudyGroupId")
+                        .HasDatabaseName("ix_student_semesters_study_group_id");
+
+                    b.ToTable("student_semesters", (string)null);
+                });
+
             modelBuilder.Entity("CampusPulse.Domain.Timetable.StudentSettings", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -2108,6 +2142,29 @@ namespace CampusPulse.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_semester_breaks_semesters_semester_id");
+                });
+
+            modelBuilder.Entity("CampusPulse.Domain.Timetable.StudentSemester", b =>
+                {
+                    b.HasOne("CampusPulse.Domain.Timetable.Semester", null)
+                        .WithMany()
+                        .HasForeignKey("SemesterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_student_semesters_semesters_semester_id");
+
+                    b.HasOne("CampusPulse.Domain.Timetable.StudyGroup", null)
+                        .WithMany()
+                        .HasForeignKey("StudyGroupId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_student_semesters_study_groups_study_group_id");
+
+                    b.HasOne("CampusPulse.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_student_semesters_users_user_id");
                 });
 
             modelBuilder.Entity("CampusPulse.Domain.Timetable.StudentSettings", b =>

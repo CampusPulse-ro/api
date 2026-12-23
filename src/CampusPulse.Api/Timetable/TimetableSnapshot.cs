@@ -19,10 +19,12 @@ public sealed class TimetableSnapshot
 {
     private readonly IReadOnlyList<Semester> _semesters;
     private readonly Dictionary<Guid, StudyGroup> _groups;
+    private readonly Dictionary<(Guid Semester, GroupPlace Place), StudyGroup> _groupByPlace;
     private readonly Dictionary<Guid, StudyGroupResponse> _groupResponses;
     private readonly Dictionary<Guid, Subject> _subjects;
     private readonly Dictionary<Guid, WeeklyClass[]> _weekByGroup;
     private readonly Dictionary<Guid, WeeklyClass> _offers;
+    private readonly HashSet<Guid> _facultative;
     private readonly Dictionary<Guid, IReadOnlyList<ProgrammeResponse>> _programmesBySemester;
     private readonly Dictionary<(Guid Semester, Guid Programme, int Year), IReadOnlyList<ChoiceSubjectResponse>> _choices;
     private readonly ILookup<(Guid Semester, Guid Programme, int Year), TimetableNoteResponse> _notes;
@@ -37,6 +39,7 @@ public sealed class TimetableSnapshot
         var semestersById = semesters.ToDictionary(s => s.Id);
         var programmesById = programmes.ToDictionary(p => p.Id);
         _groups = groups.ToDictionary(g => g.Id);
+        _groupByPlace = groups.Where(g => g.RetiredAt == null).ToDictionary(g => (g.SemesterId, GroupPlace.Of(g)));
         _groupResponses = groups.ToDictionary(g => g.Id, g => StudyGroupResponse.Of(g, programmesById[g.ProgrammeId]));
         _subjects = subjects.ToDictionary(s => s.Id);
         var roomCodes = rooms.ToDictionary(r => r.Id, r => r.Code);
@@ -67,6 +70,7 @@ public sealed class TimetableSnapshot
             .GroupBy(x => x.StudyGroupId, x => x.Slot)
             .ToDictionary(g => g.Key, g => g.Select(Weekly).ToArray());
         _offers = offers.ToDictionary(o => o.Id, Offered);
+        _facultative = [.. offers.GroupBy(o => o.SubjectId).Where(s => s.All(o => o.Kinds.HasFlag(ActivityKinds.Facultative))).Select(s => s.Key)];
 
         // GET /timetable/programmes: each semester's offered groups, by programme code, year, series, group, subgroup.
         _programmesBySemester = groups.Where(g => g.RetiredAt == null).GroupBy(g => g.SemesterId).ToDictionary(s => s.Key,
@@ -166,6 +170,114 @@ public sealed class TimetableSnapshot
 
     public StudyGroupResponse? GroupResponse(Guid? id) => id is { } groupId ? _groupResponses.GetValueOrDefault(groupId) : null;
 
+    public Semester? Semester(Guid id) => _semesters.FirstOrDefault(s => s.Id == id);
+
+    /// <summary>The next semester to begin after <paramref name="today"/> that isn't the current one: what a student can settle ahead.</summary>
+    public Semester? NextSemester(DateOnly today) => CurrentSemester(today) is { } current
+        ? _semesters.Where(s => s.WeekCount > 0 && s.FirstDay > today && s.FirstDay > current.FirstDay).MinBy(s => s.FirstDay) : null;
+
+    /// <summary>The student's group in <paramref name="semester"/> (CampusPulse-ro/api#187): the one they picked for it, else theirs when it is
+    /// that semester's, else the group in the same place (<see cref="GroupPlace"/>) of the same academic year. Null when that semester
+    /// doesn't have it: the student is asked, never given another.</summary>
+    public StudyGroup? GroupIn(StudentTimetableChoices student, Semester semester)
+    {
+        if (student.Semesters.FirstOrDefault(s => s.SemesterId == semester.Id)?.StudyGroupId is { } ahead
+            && _groups.GetValueOrDefault(ahead) is { RetiredAt: null } chosen && chosen.SemesterId == semester.Id)
+        {
+            return chosen;
+        }
+
+        if (student.StudyGroupId is not { } picked || _groups.GetValueOrDefault(picked) is not { } group)
+        {
+            return null;
+        }
+
+        if (group.SemesterId == semester.Id)
+        {
+            return group.RetiredAt is null ? group : null;
+        }
+
+        return Semester(group.SemesterId)?.AcademicYear == semester.AcademicYear ? _groupByPlace.GetValueOrDefault((semester.Id, GroupPlace.Of(group))) : null;
+    }
+
+    /// <summary>The student's group as it is on <paramref name="day"/>: in the semester that is current then, else the one they had
+    /// before it.</summary>
+    public StudyGroup? GroupOn(StudentTimetableChoices student, DateOnly day) =>
+        CurrentSemester(day) is { } semester ? GroupIn(student, semester) ?? GroupBefore(student, semester)
+            : student.StudyGroupId is { } picked ? _groups.GetValueOrDefault(picked) : null;
+
+    /// <summary>The student's group in the latest semester before <paramref name="semester"/> where they had one, else the one they
+    /// picked.</summary>
+    public StudyGroup? GroupBefore(StudentTimetableChoices student, Semester semester) =>
+        _semesters.Where(s => s.WeekCount > 0 && s.FirstDay < semester.FirstDay).OrderByDescending(s => s.FirstDay)
+            .Select(s => GroupIn(student, s)).FirstOrDefault(g => g is not null)
+        ?? (student.StudyGroupId is { } picked ? _groups.GetValueOrDefault(picked) : null);
+
+    private static int StartOf(Semester semester) =>
+        int.TryParse(semester.AcademicYear.AsSpan(0, Math.Min(4, semester.AcademicYear.Length)), out var year) ? year : 0;
+
+    /// <summary>The group to offer first, never to choose, to a student whose group (<paramref name="group"/>, of an earlier semester or gone
+    /// from this one) <paramref name="semester"/> doesn't have: the same programme, series, group and subgroup in the year of study they
+    /// are in by now (one up for each academic year since); else the only one with that group and subgroup in another series, unless it was
+    /// there beside theirs in the same academic year: those are other people. Null when there is none like it.</summary>
+    public StudyGroup? SuggestedGroup(StudyGroup group, Semester semester)
+    {
+        if (Semester(group.SemesterId) is not { } had || StartOf(semester) < StartOf(had))
+        {
+            return null;
+        }
+
+        var years = StartOf(semester) - StartOf(had);
+        var place = GroupPlace.Of(group) with { Year = group.Year + years };
+        if (_groupByPlace.TryGetValue((semester.Id, place), out var same))
+        {
+            return same;
+        }
+
+        var beside = years > 0 ? [] : _groups.Values.Where(g => g.SemesterId == had.Id).Select(GroupPlace.Of).ToHashSet();
+        var alike = _groupByPlace.Where(g => g.Key.Semester == semester.Id && g.Key.Place with { Series = place.Series } == place && !beside.Contains(g.Key.Place))
+            .Select(g => g.Value).ToList();
+        return alike.Count == 1 ? alike[0] : null;
+    }
+
+    /// <summary>Whether a student of <paramref name="group"/> can be expected to have a group in <paramref name="semester"/>. Not when their
+    /// studies ended: the group was in the last year of a programme of several (a programme of one year, as CTI-RO's common first one, goes
+    /// on in others). Not when the semester has no group of the programme at all: its workbook isn't imported yet.</summary>
+    public bool IsExpectedIn(StudyGroup group, Semester semester)
+    {
+        var years = Semester(group.SemesterId) is { } had ? StartOf(semester) - StartOf(had) : 0;
+        var last = _groups.Values.Where(g => g.SemesterId == group.SemesterId && g.ProgrammeId == group.ProgrammeId).Max(g => g.Year);
+        return (last == 1 || group.Year + years <= last) && _groupByPlace.Keys.Any(k => k.Semester == semester.Id && k.Place.ProgrammeId == group.ProgrammeId);
+    }
+
+    /// <summary>The semesters that aren't over on <paramref name="today"/> and have days from <paramref name="from"/> to
+    /// <paramref name="to"/>.</summary>
+    private IEnumerable<Semester> StillIn(DateOnly from, DateOnly to, DateOnly today) =>
+        _semesters.Where(s => s.WeekCount > 0 && s.FirstDay <= to && from <= s.LastDay && s.LastDay >= today);
+
+    /// <summary>Whether a week from <paramref name="from"/> to <paramref name="to"/> is empty because its semester doesn't have the
+    /// student's group, so that they have to pick again: only for a semester that isn't over on <paramref name="today"/>.</summary>
+    public bool NeedsAnotherGroup(StudentTimetableChoices student, DateOnly from, DateOnly to, DateOnly today) =>
+        student.GroupIds.Any() && StillIn(from, to, today).Any(s => GroupIn(student, s) is null);
+
+    /// <summary>Whether classes may be missing from a week because the student hasn't answered its semester's subjects step
+    /// (<see cref="AsksForSubjects"/>).</summary>
+    public bool NeedsSubjects(StudentTimetableChoices student, DateOnly from, DateOnly to, DateOnly today) =>
+        StillIn(from, to, today).Any(s => AsksForSubjects(student, s));
+
+    /// <summary>Whether the student's group has optional subjects or lab times to pick in <paramref name="semester"/> and they neither chose any
+    /// nor said that they take none. Those classes aren't in their timetable until they choose. Facultative subjects (pedagogy, psychology: extras
+    /// on top of the year's) are asked for only when the student took one in the semester before.</summary>
+    public bool AsksForSubjects(StudentTimetableChoices student, Semester semester) =>
+        GroupIn(student, semester) is { } group
+        && Choices(group).Any(s => s.Choice != SubjectChoice.Fixed && (!_facultative.Contains(s.Id) || TookFacultative(student, semester)))
+        && student.Semesters.FirstOrDefault(s => s.SemesterId == semester.Id)?.SubjectsAnsweredAt is null
+        && !student.Subjects.Any(p => Subject(p.SubjectId)?.SemesterId == semester.Id);
+
+    private bool TookFacultative(StudentTimetableChoices student, Semester semester) =>
+        _semesters.Where(s => s.WeekCount > 0 && s.FirstDay < semester.FirstDay).MaxBy(s => s.FirstDay) is { } before
+        && student.Subjects.Any(p => _facultative.Contains(p.SubjectId) && Subject(p.SubjectId)?.SemesterId == before.Id);
+
     public Subject? Subject(Guid id) => _subjects.GetValueOrDefault(id);
 
     public bool HasOffer(Guid id) => _offers.ContainsKey(id);
@@ -195,11 +307,13 @@ public sealed class TimetableSnapshot
 
     /// <summary>A student's classes from <paramref name="from"/> to <paramref name="to"/> (both included): their group's,
     /// minus the optional subjects they didn't choose, plus the offered slots they picked. Without a group only the
-    /// picks.</summary>
+    /// picks. Each date has the classes of its own semester's group (<see cref="GroupIn"/>), so importing the next semester neither
+    /// empties this one nor waits for the student to pick again.</summary>
     public IReadOnlyList<OccurrenceResponse> ForStudent(StudentTimetableChoices student, DateOnly from, DateOnly to)
     {
         var chosen = student.Subjects.Select(c => c.SubjectId).ToHashSet();
-        var grid = student.StudyGroupId is { } groupId ? _weekByGroup.GetValueOrDefault(groupId) ?? [] : [];
+        // A class happens on its own semester's dates only, so the groups of every semester can go together.
+        var grid = _semesters.Select(s => GroupIn(student, s)?.Id).OfType<Guid>().SelectMany(id => _weekByGroup.GetValueOrDefault(id) ?? []);
         var picks = student.Subjects.Select(c => c.OfferedSlotId).OfType<Guid>().Distinct()
             .Select(id => _offers.GetValueOrDefault(id)).OfType<WeeklyClass>();
         // A student's own timetable: an optional subject's classes only when they chose it.

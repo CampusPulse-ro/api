@@ -89,27 +89,51 @@ public sealed record TimetableNoteResponse(string Text);
 
 /// <summary>Body of <c>GET /me/timetable</c> and <c>GET /timetable/groups/{id}</c>: the classes from
 /// <see cref="From"/> to <see cref="To"/> (dates included), in date and time order, and the notes of the
-/// group's year (sport, tutoring hours, rotas written out).</summary>
+/// group's year (sport, tutoring hours, rotas written out). A student's: <see cref="StudyGroup"/> is their group in these dates'
+/// semester (<see cref="SemesterId"/>), and <see cref="PickGroupAgain"/> says that this semester doesn't have it, so that these days are empty
+/// until they pick one of its groups. <see cref="ChooseSubjects"/>: optional classes and labs may be missing from these days, because the
+/// student hasn't answered this semester's subjects step. Neither for a semester that is over. Both can be settled before the semester
+/// begins: <c>GET /timetable/programmes?semesterId=</c>, then <c>PUT /me/settings</c>, <c>PUT /me/subjects/{subjectId}</c> and
+/// <c>PUT /me/semesters/{semesterId}/subjects-answered</c>.</summary>
 public sealed record TimetableResponse(
     DateOnly From,
     DateOnly To,
     StudyGroupResponse? StudyGroup,
     IReadOnlyList<OccurrenceResponse> Occurrences,
-    IReadOnlyList<TimetableNoteResponse> Notes);
+    IReadOnlyList<TimetableNoteResponse> Notes,
+    bool PickGroupAgain = false,
+    bool ChooseSubjects = false,
+    Guid? SemesterId = null);
 
-/// <summary>Body of <c>GET /me/settings</c>. <see cref="NoLongerOffered"/>: the group isn't in the latest
+/// <summary>Body of <c>GET /me/settings</c>: the student's group in the current semester (the same programme, year, series, group and
+/// subgroup as the one they picked, within an academic year). <see cref="NoLongerOffered"/>: the group isn't in the latest
 /// import of its workbook (the student picks again). <see cref="FromAnotherSemester"/>: it belongs to a
-/// semester that isn't the current one (a new semester was imported).</summary>
-public sealed record StudentSettingsResponse(StudyGroupResponse? StudyGroup, bool NoLongerOffered, bool FromAnotherSemester);
+/// semester that isn't the current one, which doesn't have it (the student picks again). <see cref="SuggestedGroup"/>: with either of
+/// them, the current semester's group to offer first, so that picking again is one tap (the same one, a year of study up in a new
+/// academic year); null when there is none like it. Never chosen for the student. <see cref="ChooseSubjects"/>: the group has optional
+/// subjects or lab times to pick in the current semester (<see cref="SemesterId"/>), and the student neither chose any nor said that they
+/// take none (<c>PUT /me/semesters/{semesterId}/subjects-answered</c>): until then those classes are missing from their timetable.
+/// <see cref="NextSemester"/>: the one to begin after the current, once it is imported.</summary>
+public sealed record StudentSettingsResponse(StudyGroupResponse? StudyGroup, bool NoLongerOffered, bool FromAnotherSemester,
+    StudyGroupResponse? SuggestedGroup = null, bool ChooseSubjects = false, Guid? SemesterId = null, NextSemesterResponse? NextSemester = null);
 
-/// <summary>Body of <c>PUT /me/settings</c>: the student's study group, or null to clear it.</summary>
+/// <summary>The next semester for a student, who can settle it before it begins without changing this one. <see cref="StudyGroup"/>: their group
+/// there (by its place, or picked ahead); null with <see cref="PickGroupAgain"/>: it doesn't have theirs, pick one of
+/// <c>GET /timetable/programmes?semesterId=</c>, <see cref="SuggestedGroup"/> first. <see cref="ChooseSubjects"/>: as in the settings, for that
+/// semester (<c>GET /timetable/groups/{id}/choices</c> with its group).</summary>
+public sealed record NextSemesterResponse(Guid SemesterId, string AcademicYear, int Number, DateOnly StartsOn, StudyGroupResponse? StudyGroup,
+    bool PickGroupAgain, StudyGroupResponse? SuggestedGroup, bool ChooseSubjects);
+
+/// <summary>Body of <c>PUT /me/settings</c>: the student's study group, or null to clear it. A group of a semester still to come is theirs
+/// for that semester only; until then nothing changes.</summary>
 public sealed record UpdateStudentSettingsRequest(Guid? StudyGroupId);
 
 /// <summary>A subject the student chose. <see cref="NoLongerOffered"/>: the latest import of its workbook
 /// doesn't have it any more. <see cref="CampusVirtualUrl"/>: its course page on Campus Virtual, null when it has
-/// none we know of.</summary>
+/// none we know of. <see cref="FromAnotherSemester"/>: it belongs to a semester that isn't the current one (an optional subject of
+/// semester 1, in semester 2).</summary>
 public sealed record StudentSubjectResponse(Guid SubjectId, string Name, string? ShortName, string? CampusVirtualUrl, SubjectChoice Choice,
-    Guid? OfferedSlotId, bool NoLongerOffered);
+    Guid? OfferedSlotId, bool NoLongerOffered, bool FromAnotherSemester = false);
 
 /// <summary>Body of <c>PUT /me/subjects/{subjectId}</c>: the offered slot picked, or null for none yet.</summary>
 public sealed record PickSubjectRequest(Guid? OfferedSlotId);
@@ -148,6 +172,8 @@ public static class TimetableEndpoints
     {
         services.Configure<TimetableCacheOptions>(configuration.GetSection(TimetableCacheOptions.Section));
         services.AddSingleton<TimetableCache>();
+        services.AddSingleton<StudyGroupNotices>();
+        services.AddHostedService(provider => provider.GetRequiredService<StudyGroupNotices>());
         return services;
     }
 
@@ -190,6 +216,11 @@ public static class TimetableEndpoints
         timetable.MapPut("/me/settings", UpdateSettings)
             .WithName("UpdateStudentSettings")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        timetable.MapPut("/me/semesters/{semesterId:guid}/subjects-answered", AnswerSubjects)
+            .WithName("AnswerStudentSubjects")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status401Unauthorized);
 
@@ -250,14 +281,15 @@ public static class TimetableEndpoints
             today, semester.WeekOf(today)));
     }
 
-    /// <summary>The current semester's programmes, their years and study groups: what a student picks
-    /// their group from.</summary>
-    internal static async Task<Results<Ok<IReadOnlyList<ProgrammeResponse>>, ProblemHttpResult>> GetProgrammes(TimetableCache cache,
+    /// <summary>The programmes of the current semester, or of <paramref name="semesterId"/> (to pick a group ahead), their years and study
+    /// groups: what a student picks their group from.</summary>
+    internal static async Task<Results<Ok<IReadOnlyList<ProgrammeResponse>>, ProblemHttpResult>> GetProgrammes(Guid? semesterId, TimetableCache cache,
         TimeProvider time, CancellationToken cancellationToken)
     {
         var today = Today(time);
-        var timetable = await cache.GetAsync(t => t.CurrentSemester(today) is not null, idsFromDatabase: false, cancellationToken);
-        return timetable.CurrentSemester(today) is { } semester ? TypedResults.Ok(timetable.Programmes(semester.Id)) : NoTimetable();
+        Semester? Wanted(TimetableSnapshot t) => semesterId is { } id ? t.Semester(id) : t.CurrentSemester(today);
+        var timetable = await cache.GetAsync(t => Wanted(t) is not null, idsFromDatabase: false, cancellationToken);
+        return Wanted(timetable) is { } semester ? TypedResults.Ok(timetable.Programmes(semester.Id)) : semesterId is null ? NoTimetable() : NoSemester();
     }
 
     /// <summary>A study group's classes, optional subjects included (marked).</summary>
@@ -290,31 +322,39 @@ public static class TimetableEndpoints
     internal static async Task<Results<Ok<StudentSettingsResponse>, ProblemHttpResult>> GetSettings(ClaimsPrincipal principal,
         CampusPulseDbContext db, TimetableCache cache, TimeProvider time, CancellationToken cancellationToken)
     {
-        if (await StudyGroupOfAsync(db, principal, cancellationToken) is not { } student)
-        {
-            return MeEndpoint.NoAccount();
-        }
-
-        return TypedResults.Ok(await SettingsResponseAsync(cache, student.StudyGroupId, time, cancellationToken));
+        return await StudentTimetableChoices.ForCallerAsync(db, principal, cancellationToken) is { } student
+            ? TypedResults.Ok(await SettingsResponseAsync(cache, student, time, cancellationToken)) : MeEndpoint.NoAccount();
     }
 
-    /// <summary>The settings body for <paramref name="groupId"/>, which comes from the database (the student's row, or a
-    /// group just checked there), so the cache checks at once if it doesn't have it yet.</summary>
-    private static async Task<StudentSettingsResponse> SettingsResponseAsync(TimetableCache cache, Guid? groupId, TimeProvider time,
+    /// <summary>The settings body. The student's groups come from the database, so the cache checks at once if it doesn't have them yet.</summary>
+    private static async Task<StudentSettingsResponse> SettingsResponseAsync(TimetableCache cache, StudentTimetableChoices student, TimeProvider time,
         CancellationToken cancellationToken)
     {
-        var timetable = await cache.GetAsync(t => groupId is null || t.Group(groupId.Value) is not null, idsFromDatabase: true, cancellationToken);
-        if (groupId is null || timetable.Group(groupId.Value) is not { } group)
+        var timetable = await cache.GetAsync(t => student.GroupIds.All(id => t.Group(id) is not null), idsFromDatabase: true, cancellationToken);
+        var today = Today(time);
+        var current = timetable.CurrentSemester(today);
+        var next = timetable.NextSemester(today) is { } coming ? NextResponse(timetable, student, coming) : null;
+        if (timetable.GroupOn(student, today) is not { } group)
         {
-            return new StudentSettingsResponse(null, false, false);
+            return new StudentSettingsResponse(null, false, false, SemesterId: current?.Id, NextSemester: next);
         }
 
-        var current = timetable.CurrentSemester(Today(time));
-        return new StudentSettingsResponse(timetable.GroupResponse(group.Id), group.RetiredAt is not null,
-            current is not null && current.Id != group.SemesterId);
+        var (gone, elsewhere) = (group.RetiredAt is not null, current is not null && current.Id != group.SemesterId);
+        return new StudentSettingsResponse(timetable.GroupResponse(group.Id), gone, elsewhere,
+            current is not null && (gone || elsewhere) ? timetable.GroupResponse(timetable.SuggestedGroup(group, current)?.Id) : null,
+            current is not null && timetable.AsksForSubjects(student, current), current?.Id, next);
     }
 
-    /// <summary>Sets the student's study group (null clears it). 400 for a group that doesn't exist.</summary>
+    private static NextSemesterResponse NextResponse(TimetableSnapshot timetable, StudentTimetableChoices student, Semester semester)
+    {
+        var (group, before) = (timetable.GroupIn(student, semester), timetable.GroupBefore(student, semester));
+        return new NextSemesterResponse(semester.Id, semester.AcademicYear, semester.Number, semester.FirstDay, timetable.GroupResponse(group?.Id),
+            group is null && before is not null, group is null && before is not null ? timetable.GroupResponse(timetable.SuggestedGroup(before, semester)?.Id) : null,
+            timetable.AsksForSubjects(student, semester));
+    }
+
+    /// <summary>Sets the student's study group (null clears it). 400 for a group that doesn't exist. A group of a semester still to come is
+    /// kept for that semester alone, so that today's timetable stays (CampusPulse-ro/api#187).</summary>
     internal static async Task<Results<Ok<StudentSettingsResponse>, ProblemHttpResult>> UpdateSettings(
         UpdateStudentSettingsRequest request, ClaimsPrincipal principal, CampusPulseDbContext db, TimetableCache cache, TimeProvider time,
         CancellationToken cancellationToken)
@@ -331,10 +371,30 @@ public static class TimetableEndpoints
                 detail: "studyGroupId must be one of GET /timetable/programmes (a group no longer offered can't be picked).");
         }
 
+        var timetable = await cache.GetAsync(t => request.StudyGroupId is not { } id || t.Group(id) is not null, idsFromDatabase: true, cancellationToken);
+        var today = Today(time);
+        var semester = request.StudyGroupId is { } wanted && timetable.Group(wanted) is { } group ? timetable.Semester(group.SemesterId) : null;
+        var ahead = semester is not null && semester.FirstDay > today && semester.Id != timetable.CurrentSemester(today)?.Id;
+
         for (var attempt = 1; ; attempt++)
         {
             try
             {
+                var semesters = await db.StudentSemesters.Where(s => s.UserId == user.Id).ToListAsync(cancellationToken);
+                if (ahead)
+                {
+                    SemesterOf(db, semesters, user.Id, semester!.Id, time).SetStudyGroup(request.StudyGroupId, time.GetUtcNow());
+                    await db.SaveChangesAsync(cancellationToken);
+                    return TypedResults.Ok(await SettingsResponseAsync(cache, (await StudentTimetableChoices.LoadAsync(db, [user.Id], cancellationToken))[0], time,
+                        cancellationToken));
+                }
+
+                // The pick counts from now on: one made ahead for the same semester is over, and with none all are.
+                foreach (var earlier in semesters.Where(s => s.StudyGroupId is not null && (request.StudyGroupId is null || s.SemesterId == semester?.Id)))
+                {
+                    earlier.SetStudyGroup(null, time.GetUtcNow());
+                }
+
                 var settings = await db.StudentSettings.SingleOrDefaultAsync(s => s.UserId == user.Id, cancellationToken);
                 if (settings is null)
                 {
@@ -344,7 +404,8 @@ public static class TimetableEndpoints
 
                 settings.SetStudyGroup(request.StudyGroupId, time.GetUtcNow());
                 await db.SaveChangesAsync(cancellationToken);
-                return TypedResults.Ok(await SettingsResponseAsync(cache, request.StudyGroupId, time, cancellationToken));
+                return TypedResults.Ok(await SettingsResponseAsync(cache, (await StudentTimetableChoices.LoadAsync(db, [user.Id], cancellationToken))[0], time,
+                    cancellationToken));
             }
             catch (DbUpdateException e) when (attempt == 1 && IsRace(e))
             {
@@ -358,8 +419,50 @@ public static class TimetableEndpoints
         }
     }
 
+    private static StudentSemester SemesterOf(CampusPulseDbContext db, IEnumerable<StudentSemester> semesters, Guid userId, Guid semesterId, TimeProvider time)
+    {
+        var semester = semesters.FirstOrDefault(s => s.SemesterId == semesterId);
+        if (semester is null)
+        {
+            semester = new StudentSemester(userId, semesterId, time.GetUtcNow());
+            db.StudentSemesters.Add(semester);
+        }
+
+        return semester;
+    }
+
+    /// <summary>The student has answered the semester's subjects step, with subjects chosen or with none (<c>chooseSubjects</c> is false from
+    /// then on). Choosing one answers it too. 404 for an unknown semester.</summary>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> AnswerSubjects(Guid semesterId, ClaimsPrincipal principal, CampusPulseDbContext db,
+        TimeProvider time, CancellationToken cancellationToken)
+    {
+        if (await UserAsync(db, principal, cancellationToken) is not { } user)
+        {
+            return MeEndpoint.NoAccount();
+        }
+
+        if (!await db.Semesters.AnyAsync(s => s.Id == semesterId, cancellationToken))
+        {
+            return NoSemester();
+        }
+
+        await SubjectsAnsweredAsync(db, user.Id, semesterId, time, cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>One statement, so that two requests at once, or an account deleted meanwhile, are no conflict.</summary>
+    private static Task SubjectsAnsweredAsync(CampusPulseDbContext db, Guid userId, Guid semesterId, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        return db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO student_semesters (user_id, semester_id, subjects_answered_at, updated_at)
+            SELECT u.id, {semesterId}, {now}, {now} FROM users u WHERE u.id = {userId} FOR KEY SHARE
+            ON CONFLICT (user_id, semester_id) DO UPDATE SET subjects_answered_at = COALESCE(student_semesters.subjects_answered_at, excluded.subjects_answered_at)
+            """, cancellationToken);
+    }
+
     internal static async Task<Results<Ok<IReadOnlyList<StudentSubjectResponse>>, ProblemHttpResult>> GetSubjects(
-        ClaimsPrincipal principal, CampusPulseDbContext db, TimetableCache cache, CancellationToken cancellationToken)
+        ClaimsPrincipal principal, CampusPulseDbContext db, TimetableCache cache, TimeProvider time, CancellationToken cancellationToken)
     {
         if (await StudentTimetableChoices.ForCallerAsync(db, principal, cancellationToken) is not { } student)
         {
@@ -367,12 +470,14 @@ public static class TimetableEndpoints
         }
 
         var timetable = await cache.GetAsync(t => student.Subjects.All(p => t.Subject(p.SubjectId) is not null), idsFromDatabase: true, cancellationToken);
+        var current = timetable.CurrentSemester(Today(time))?.Id;
         IReadOnlyList<StudentSubjectResponse> body = [.. student.Subjects
             .Select(p => (Pick: p, Subject: timetable.Subject(p.SubjectId)))
             .Where(x => x.Subject is not null)
             .OrderBy(x => x.Subject!.Name, StringComparer.InvariantCulture)
             .Select(x => new StudentSubjectResponse(x.Subject!.Id, x.Subject.Name, x.Subject.ShortName,
-                CampusVirtual.CourseUrl(x.Subject.CampusVirtualCourseId), x.Subject.Choice, x.Pick.OfferedSlotId, x.Subject.RetiredAt is not null))];
+                CampusVirtual.CourseUrl(x.Subject.CampusVirtualCourseId), x.Subject.Choice, x.Pick.OfferedSlotId, x.Subject.RetiredAt is not null,
+                x.Subject.SemesterId != current))];
         return TypedResults.Ok(body);
     }
 
@@ -428,6 +533,7 @@ public static class TimetableEndpoints
 
                 pick.Pick(request.OfferedSlotId, time.GetUtcNow());
                 await db.SaveChangesAsync(cancellationToken);
+                await SubjectsAnsweredAsync(db, user.Id, subject.SemesterId, time, cancellationToken);
                 return TypedResults.Ok(new StudentSubjectResponse(subject.Id, subject.Name, subject.ShortName,
                     CampusVirtual.CourseUrl(subject.CampusVirtualCourseId), subject.Choice, pick.OfferedSlotId, NoLongerOffered: false));
             }
@@ -444,11 +550,17 @@ public static class TimetableEndpoints
 
     /// <summary>Drops an optional subject (or a pick): 204, also when there was nothing to drop.</summary>
     internal static async Task<Results<NoContent, ProblemHttpResult>> DropSubject(Guid subjectId, ClaimsPrincipal principal,
-        CampusPulseDbContext db, CancellationToken cancellationToken)
+        CampusPulseDbContext db, TimeProvider time, CancellationToken cancellationToken)
     {
         if (await UserAsync(db, principal, cancellationToken) is not { } user)
         {
             return MeEndpoint.NoAccount();
+        }
+
+        if (await db.Subjects.Where(s => s.Id == subjectId && db.StudentSubjects.Any(c => c.UserId == user.Id && c.SubjectId == subjectId))
+            .Select(s => (Guid?)s.SemesterId).SingleOrDefaultAsync(cancellationToken) is { } semesterId)
+        {
+            await SubjectsAnsweredAsync(db, user.Id, semesterId, time, cancellationToken); // taking none is an answer too
         }
 
         await db.StudentSubjects.Where(s => s.UserId == user.Id && s.SubjectId == subjectId).ExecuteDeleteAsync(cancellationToken);
@@ -475,9 +587,17 @@ public static class TimetableEndpoints
             return MeEndpoint.NoAccount();
         }
 
-        var timetable = await cache.GetAsync(t => (student.StudyGroupId is not { } groupId || t.Group(groupId) is not null)
+        var timetable = await cache.GetAsync(t => student.GroupIds.All(id => t.Group(id) is not null)
             && student.Subjects.All(s => s.OfferedSlotId is not { } offerId || t.HasOffer(offerId)), idsFromDatabase: true, cancellationToken);
-        return TypedResults.Ok(TimetableResponseOf(timetable, student.StudyGroupId, first, last, timetable.ForStudent(student, first, last)));
+        var classes = timetable.ForStudent(student, first, last);
+        // The group and its year's notes: of the semester these days are in (outside teaching weeks, of the one that is current then).
+        var day = timetable.SemesterOn(last) is null ? first : last;
+        return TypedResults.Ok(TimetableResponseOf(timetable, timetable.GroupOn(student, day)?.Id, first, last, classes) with
+        {
+            PickGroupAgain = timetable.NeedsAnotherGroup(student, first, last, Today(time)),
+            ChooseSubjects = timetable.NeedsSubjects(student, first, last, Today(time)),
+            SemesterId = timetable.CurrentSemester(day)?.Id,
+        });
     }
 
     internal static async Task<Ok<IReadOnlyList<RoomResponse>>> GetRooms(TimetableCache cache, CancellationToken cancellationToken) =>
@@ -510,16 +630,6 @@ public static class TimetableEndpoints
         new(from, to, timetable.GroupResponse(groupId), occurrences, timetable.Notes(groupId));
 
 
-    /// <summary>The signed-in student's id and study group, or null without an account. One query.</summary>
-    private static async Task<(Guid UserId, Guid? StudyGroupId)?> StudyGroupOfAsync(CampusPulseDbContext db, ClaimsPrincipal principal,
-        CancellationToken cancellationToken)
-    {
-        var row = await Caller.Users(db, principal).AsNoTracking()
-            .Select(u => new { u.Id, StudyGroupId = db.StudentSettings.Where(s => s.UserId == u.Id).Select(s => s.StudyGroupId).FirstOrDefault() })
-            .SingleOrDefaultAsync(cancellationToken);
-        return row is null ? null : (row.Id, row.StudyGroupId);
-    }
-
     private static Task<User?> UserAsync(CampusPulseDbContext db, ClaimsPrincipal principal, CancellationToken cancellationToken) =>
         MeEndpoint.FindUserAsync(db, principal, cancellationToken);
 
@@ -549,6 +659,8 @@ public static class TimetableEndpoints
         detail: $"from must not be after to, the range is at most {MaxRangeDays} days, and both are in 2000-2100 (dates as yyyy-MM-dd).");
 
     private static ProblemHttpResult NoGroup() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such study group");
+
+    private static ProblemHttpResult NoSemester() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such semester");
 
     private static ProblemHttpResult NoTimetable() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound,
         title: "No timetable", detail: "No semester has been imported yet.");

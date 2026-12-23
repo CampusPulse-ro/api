@@ -113,11 +113,15 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
         // One list per run, so a second workbook sees the first one's new groups and subjects.
         var groups = await db.StudyGroups.Where(g => g.SemesterId == current.Id).ToListAsync(cancellationToken);
         var subjects = await db.Subjects.Where(s => s.SemesterId == current.Id).ToListAsync(cancellationToken);
+        // The academic year's other semester: its students are this one's too, by their group's place (#187).
+        var sisters = await db.StudyGroups.AsNoTracking()
+            .Where(g => g.SemesterId != current.Id && db.Semesters.Any(s => s.Id == g.SemesterId && s.AcademicYear == academicYear))
+            .ToListAsync(cancellationToken);
 
         var refused = false;
         foreach (var file in toImport)
         {
-            var impact = await WriteFileAsync(current, programmes, rooms, groups, subjects, file, overridesSha256, now, cancellationToken);
+            var impact = await WriteFileAsync(current, programmes, rooms, groups, sisters, subjects, file, overridesSha256, now, cancellationToken);
             output.WriteLine($"-- {file.FileName} (source {file.Source}) for students: {impact.GroupsNoLongerOffered} whose study group is no "
                 + $"longer offered, {impact.ChoicesNoLongerOffered} chosen subjects no longer offered (both kept, shown as such), "
                 + $"{impact.PicksCleared} picked offered slots cleared (the offer changed or went)");
@@ -131,6 +135,7 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        await PrintStudentsAsync(current, groups, sisters, cancellationToken);
 
         // Rooms no class or offer uses any more (renamed, or read as their own rooms by a newer parser: #66) go, so
         // GET /rooms lists only rooms of some timetable. Nothing else refers to a room; one the overrides describe stays.
@@ -163,6 +168,25 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
         await transaction.CommitAsync(cancellationToken);
         output.WriteLine($"Imported {toImport.Count} workbook(s) into {current.AcademicYear} semester {current.Number}.");
         return ImportExit.Done;
+    }
+
+    /// <summary>How many students of the academic year's other semester have their group in this one (they see it on this semester's
+    /// dates, whenever it is imported), and whose don't (they are asked to pick again).</summary>
+    private async Task PrintStudentsAsync(Semester semester, List<StudyGroup> groups, List<StudyGroup> sisters, CancellationToken cancellationToken)
+    {
+        // Printed also when it is nobody: a line that isn't there tells nothing.
+        var ids = sisters.Select(g => g.Id).ToList();
+        var students = (await db.StudentSettings.Where(s => s.StudyGroupId != null && ids.Contains(s.StudyGroupId.Value)).GroupBy(s => s.StudyGroupId!.Value)
+            .Select(g => new { Group = g.Key, Count = g.Count() }).ToListAsync(cancellationToken)).ToDictionary(g => g.Group, g => g.Count);
+        var here = groups.Where(g => g.RetiredAt is null).Select(GroupPlace.Of).ToHashSet();
+        var (with, without) = (sisters.Where(g => students.ContainsKey(g.Id) && here.Contains(GroupPlace.Of(g))).ToList(),
+            sisters.Where(g => students.ContainsKey(g.Id) && !here.Contains(GroupPlace.Of(g))).ToList());
+        var names = await db.Programmes.ToDictionaryAsync(p => p.Id, p => p.Code, cancellationToken);
+        output.WriteLine($"-- students of {semester.AcademicYear}'s other semester: {with.Sum(g => students[g.Id])} have their group in semester "
+            + $"{semester.Number}, {without.Sum(g => students[g.Id])} don't and will be asked to pick again"
+            + (without.Count == 0 ? "" : ": " + string.Join(", ", without
+                .Select(g => $"{names.GetValueOrDefault(g.ProgrammeId)} y{g.Year} {g.Series}{(g.Series.Length > 0 ? " " : "")}{g.Label} ({students[g.Id]})")
+                .Order(StringComparer.Ordinal))));
     }
 
     private async Task<Semester> EnsureSemesterAsync(ImportOverrides overrides, DateTimeOffset now, CancellationToken cancellationToken)
@@ -243,7 +267,7 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
     }
 
     private async Task<Impact> WriteFileAsync(Semester semester, Dictionary<string, Programme> programmes, Dictionary<string, Room> rooms,
-        List<StudyGroup> groups, List<Subject> subjects, ImportFile file, string overridesSha256, DateTimeOffset now,
+        List<StudyGroup> groups, List<StudyGroup> sisters, List<Subject> subjects, ImportFile file, string overridesSha256, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         var parsed = file.Parsed;
@@ -276,10 +300,13 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
             group.Retire(now);
         }
 
-        var retiredGroupIds = retiredGroups.Select(g => g.Id).ToList();
+        var retiredPlaces = retiredGroups.Select(GroupPlace.Of).ToHashSet();
+        var retiredGroupIds = retiredGroups.Concat(sisters.Where(g => retiredPlaces.Contains(GroupPlace.Of(g)))).Select(g => g.Id).ToList();
         var groupsNoLongerOffered = retiredGroupIds.Count == 0
             ? 0
-            : await db.StudentSettings.CountAsync(s => s.StudyGroupId != null && retiredGroupIds.Contains(s.StudyGroupId.Value), cancellationToken);
+            : await db.StudentSettings.Where(s => s.StudyGroupId != null && retiredGroupIds.Contains(s.StudyGroupId.Value)).Select(s => s.UserId)
+                .Union(db.StudentSemesters.Where(s => s.StudyGroupId != null && retiredGroupIds.Contains(s.StudyGroupId.Value)).Select(s => s.UserId))
+                .CountAsync(cancellationToken);
 
         // Subjects: by programme, year and name (ignoring case and diacritics). The source's others are retired.
         var subjectIds = new Dictionary<SubjectKey, Guid>();

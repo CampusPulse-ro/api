@@ -27,6 +27,15 @@ public sealed class NotificationTextsTests
             (NotificationTexts.ClassStarts("MSA", 15), "MSA in 15 min", "MSA în 15 min"),
             (NotificationTexts.ClassDetails([ActivityKind.Lab, ActivityKind.Project], "303CP", "Mobile Systems"), "Lab + Project · 303CP", "Laborator + Proiect · 303CP"),
             (NotificationTexts.ClassDetails([], null, "Mobile Systems"), "Mobile Systems", "Mobile Systems"),
+            (NotificationTexts.PickGroup(2), "Pick your group for semester 2", "Alege-ți grupa pentru semestrul 2"),
+            (NotificationTexts.GroupIsGone("Calculatoare și Tehnologia Informației (RO)", 1, "D", "1.1"),
+                "Your group (Calculatoare și Tehnologia Informației (RO), year 1, series D, 1.1) isn't in the new timetable. Until you pick one, your week is empty and you get no class reminders.",
+                "Grupa ta (Calculatoare și Tehnologia Informației (RO), anul 1, seria D, 1.1) nu e în noul orar. Până alegi alta, săptămâna ta e goală și nu primești mementouri pentru ore."),
+            (NotificationTexts.GroupIsGone("Master SE", 1, "", "1"), "Your group (Master SE, year 1, 1) isn't in the new timetable. Until you pick one, your week is empty and you get no class reminders.",
+                "Grupa ta (Master SE, anul 1, 1) nu e în noul orar. Până alegi alta, săptămâna ta e goală și nu primești mementouri pentru ore."),
+            (NotificationTexts.ChooseSubjects(2), "Choose your subjects for semester 2", "Alege-ți materiile pentru semestrul 2"),
+            (NotificationTexts.SubjectsAreMissing(2), "Semester 2 has optional subjects or lab times for you to pick. Until you choose, they aren't in your timetable and you get no reminders for them.",
+                "În semestrul 2 ai de ales materii opționale sau ore de laborator. Până le alegi, nu apar în orar și nu primești mementouri pentru ele."),
             (NotificationTexts.QuizOpensIn("Test 1", 10, Now.AddMinutes(10), Now), "Test 1 opens in 10 min, at 12:10", "Test 1 se deschide în 10 min, la 12:10"),
             (NotificationTexts.QuizIsOpen("Test 1", Now.AddHours(2), Now), "Test 1 is open, closes 14:00", "Test 1 s-a deschis, se închide la 14:00"),
             (NotificationTexts.QuizIsOpen("Test 1", Thursday, Now), "Test 1 is open, closes Thu 24 Dec, 23:43", "Test 1 s-a deschis, se închide joi, 24 dec., 23:43"),
@@ -70,7 +79,7 @@ public sealed class NotificationTextsTests
         // None is missing here: every line of the file has its pair above.
         var names = typeof(NotificationTexts).GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
             .Where(m => m is System.Reflection.MethodInfo { ReturnType: var type } && type == typeof(Words) || m is System.Reflection.FieldInfo).Select(m => m.Name).Distinct();
-        Assert.Equal(22, names.Count());
+        Assert.Equal(26, names.Count());
     }
 
     [Theory]

@@ -64,6 +64,7 @@ public sealed class PerUserDataTests
         Assert.Contains("push_receipts_pending", walk.Reached);
         Assert.Contains("student_settings", walk.Reached);
         Assert.Contains("student_subjects", walk.Reached);
+        Assert.Contains("student_semesters", walk.Reached);
         Assert.Contains("reminder_settings", walk.Reached);
         Assert.Contains("class_reminders_sent", walk.Reached);
         Assert.Contains("campus_virtual_connections", walk.Reached);
@@ -232,6 +233,7 @@ public sealed class PerUserDataDatabaseTests(PostgresAppFactory factory) : IClas
         Assert.Contains(keys, k => k.Table == "push_receipts_pending");
         Assert.Contains(keys, k => k.Table == "student_settings");
         Assert.Contains(keys, k => k.Table == "student_subjects");
+        Assert.Contains(keys, k => k.Table == "student_semesters");
         Assert.Contains(keys, k => k.Table == "reminder_settings");
         Assert.Contains(keys, k => k.Table == "class_reminders_sent");
         Assert.True(offenders.Count == 0, "Not ON DELETE CASCADE: "

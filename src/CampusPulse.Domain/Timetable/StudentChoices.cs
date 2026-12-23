@@ -62,3 +62,42 @@ public sealed class StudentSubject
         UpdatedAt = now;
     }
 }
+
+/// <summary>
+/// What a student settled for one semester: their group in it, picked before it began (null: it is the one in the place of
+/// <see cref="StudentSettings.StudyGroupId"/>), and when they answered its subjects step (null: not yet), with subjects or with none.
+/// Every semester has subjects of its own, so its optional ones and lab times are asked for once each semester (CampusPulse-ro/api#187).
+/// Deleted with the account and with the semester; the group becomes null if its row is ever deleted.
+/// </summary>
+public sealed class StudentSemester
+{
+    private StudentSemester()
+    {
+    }
+
+    public StudentSemester(Guid userId, Guid semesterId, DateTimeOffset now)
+    {
+        UserId = userId;
+        SemesterId = semesterId;
+        UpdatedAt = now;
+    }
+
+    public Guid UserId { get; private set; }
+
+    public Guid SemesterId { get; private set; }
+
+    public Guid? StudyGroupId { get; private set; }
+
+    public DateTimeOffset? SubjectsAnsweredAt { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    public void SetStudyGroup(Guid? studyGroupId, DateTimeOffset now)
+    {
+        StudyGroupId = studyGroupId;
+        UpdatedAt = now;
+    }
+
+    /// <summary>The first answer counts: from then on they aren't asked again.</summary>
+    public void AnswerSubjects(DateTimeOffset now) => SubjectsAnsweredAt ??= now;
+}

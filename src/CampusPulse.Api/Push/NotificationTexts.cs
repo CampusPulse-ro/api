@@ -42,6 +42,20 @@ public static class NotificationTexts
         }));
     }
 
+    // --- a new semester ---
+
+    public static Words PickGroup(int semester) => new($"Pick your group for semester {semester}", $"Alege-ți grupa pentru semestrul {semester}");
+
+    public static Words GroupIsGone(string programme, int year, string series, string group) => new(
+        $"Your group ({programme}, year {year}{(series.Length > 0 ? $", series {series}" : "")}, {group}) isn't in the new timetable. Until you pick one, your week is empty and you get no class reminders.",
+        $"Grupa ta ({programme}, anul {year}{(series.Length > 0 ? $", seria {series}" : "")}, {group}) nu e în noul orar. Până alegi alta, săptămâna ta e goală și nu primești mementouri pentru ore.");
+
+    public static Words ChooseSubjects(int semester) => new($"Choose your subjects for semester {semester}", $"Alege-ți materiile pentru semestrul {semester}");
+
+    public static Words SubjectsAreMissing(int semester) => new(
+        $"Semester {semester} has optional subjects or lab times for you to pick. Until you choose, they aren't in your timetable and you get no reminders for them.",
+        $"În semestrul {semester} ai de ales materii opționale sau ore de laborator. Până le alegi, nu apar în orar și nu primești mementouri pentru ele.");
+
     // --- quizzes ---
 
     public static Words QuizOpensIn(string quiz, int minutes, DateTimeOffset opens, DateTimeOffset now) =>
