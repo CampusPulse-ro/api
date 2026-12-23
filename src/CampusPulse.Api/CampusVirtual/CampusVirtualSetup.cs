@@ -167,8 +167,9 @@ public static partial class CampusVirtualSetup
         builder.Services.AddOptions<CampusVirtualPollerOptions>().Bind(builder.Configuration.GetSection(CampusVirtualPollerOptions.Section))
             .Validate(o => o.TickSeconds >= 1 && o.ActiveMinutes >= 1 && o.MessagesActiveSeconds >= 1 && o.MessagesIdleMinutes >= 1
                 && o.PopupsActiveMinutes >= 1 && o.PopupsIdleMinutes >= 1 && o.AnnouncementsActiveMinutes >= 1 && o.AnnouncementsIdleMinutes >= 1
-                && o.GradesActiveMinutes >= 1 && o.GradesIdleMinutes >= 1 && o.CountsHours >= 1 && o.MaxStudentsPerTick >= 1,
-                "Every CampusVirtual:Poller interval and MaxStudentsPerTick must be at least 1.")
+                && o.GradesActiveMinutes >= 1 && o.GradesIdleMinutes >= 1 && o.CountsHours >= 1 && o.MaxStudentsPerTick >= 1
+                && o.StudentsAtOnce >= 1 && o.WatchTickSeconds >= 1 && o.MaxWatchesPerTick >= 1,
+                "Every CampusVirtual:Poller interval, MaxStudentsPerTick, MaxWatchesPerTick and StudentsAtOnce must be at least 1.")
             .ValidateOnStart();
         builder.Services.AddSingleton<CampusVirtualPoller>();
         builder.Services.AddHostedService(provider => provider.GetRequiredService<CampusVirtualPoller>());

@@ -22,8 +22,10 @@ public enum CampusVirtualConnectionStatus
 public sealed record OpenConnection(MoodleSession Session, CampusVirtualConnection Row)
 {
     /// <summary>The same connection used with nobody looking (the poller, the watches): no writes, no reads with a side effect
-    /// (<see cref="MoodleSession.Background"/>).</summary>
-    public OpenConnection InBackground() => this with { Session = Session with { Background = true } };
+    /// (<see cref="MoodleSession.Background"/>). Its calls go last (<see cref="CampusVirtualTurns"/>), unless
+    /// <paramref name="lane"/> says otherwise: a watch the student waits for.</summary>
+    public OpenConnection InBackground(CampusVirtualLane lane = CampusVirtualLane.Background) =>
+        this with { Session = Session with { Background = true, Lane = lane } };
 }
 
 /// <summary>

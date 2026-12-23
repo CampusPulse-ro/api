@@ -60,15 +60,15 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
 
     private sealed class Lab : IDisposable
     {
-        public Lab(PostgresAppFactory factory)
+        public Lab(PostgresAppFactory factory, Dictionary<string, string>? settings = null)
         {
             // The check reads every student's due watches: each test starts without the earlier tests' (one at a time here).
             using (var db = factory.CreateDbContext())
             {
-                db.Database.ExecuteSqlRaw("DELETE FROM campus_virtual_watches");
+                db.Database.ExecuteSqlRaw("DELETE FROM campus_virtual_watches; DELETE FROM campus_virtual_connections;");
             }
 
-            App = new CampusVirtualApp(factory, baseUrl: LabFixtures.Site);
+            App = new CampusVirtualApp(factory, baseUrl: LabFixtures.Site, settings: settings);
             var moodle = App.Moodle;
             LabFixtures.Use(moodle);
             LabForums.Use(moodle, LabForums.Posts(), LabForums.Forums()); // the choices
@@ -122,8 +122,14 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         public async Task<int> Check(int max = 20)
         {
             await using var scope = App.Accounts.App.Services.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>()
-                .CheckDueAsync(scope.ServiceProvider.GetRequiredService<CampusVirtualConnections>(), max, CancellationToken.None);
+            var watches = scope.ServiceProvider.GetRequiredService<CampusVirtualWatches>();
+            var due = await watches.DueAsync(max, CancellationToken.None);
+            foreach (var (userId, theirs) in due)
+            {
+                await watches.CheckStudentAsync(scope.ServiceProvider.GetRequiredService<CampusVirtualConnections>(), userId, theirs, CancellationToken.None);
+            }
+
+            return due.Sum(d => d.Watches.Count);
         }
 
         /// <summary>One poll of the student's upcoming quizzes (the poller's check).</summary>
@@ -147,6 +153,8 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
 
         public async Task<IReadOnlyList<NotificationItem>> Inbox(CampusVirtualApp.Student student) =>
             (await App.Read<NotificationPage>(await App.Get(student, "/me/notifications"))).Items;
+
+        public CampusVirtualPoller Poller => App.Accounts.App.Services.GetRequiredService<CampusVirtualPoller>();
 
         public int Pushes => App.Moodle.Expo.Sends.Sum(s => s.Body.GetArrayLength());
 
@@ -203,6 +211,73 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
         // Disconnecting Campus Virtual drops them.
         Assert.Equal(HttpStatusCode.NoContent, (await app.Accounts.Send(HttpMethod.Delete, "/me/campus-virtual", bearer: student.AccessToken)).StatusCode);
         Assert.Empty(await lab.Watches(student));
+    }
+
+    /// <summary>The poller takes a few students at once (api#164): each of these two polls ends only once the other has
+    /// begun.</summary>
+    [PostgresFact]
+    public async Task Students_are_polled_at_once()
+    {
+        using var lab = new Lab(factory);
+        var (ana, bogdan) = (await lab.App.ConnectedStudent(moodleUserId: 3), await lab.App.ConnectedStudent(moodleUserId: 3));
+        using var both = new Barrier(2);
+        var met = 0;
+        lab.App.Moodle.Override = call =>
+        {
+            if (call.Function == MoodleFunctions.Conversations && both.SignalAndWait(TimeSpan.FromSeconds(15)))
+            {
+                Interlocked.Increment(ref met);
+            }
+
+            return null;
+        };
+
+        await lab.Poller.TickAsync(CancellationToken.None);
+
+        Assert.Equal(2, met);
+        Assert.Equal(new HashSet<string?> { ana.MoodleToken, bogdan.MoodleToken }, lab.App.Moodle.CallsOf(MoodleFunctions.Conversations).Select(c => c.Token).ToHashSet());
+    }
+
+    /// <summary>An opening is told at its minute while a poll is still running, to everyone who waits for it, however few a round
+    /// takes (api#164).</summary>
+    [PostgresFact]
+    public async Task An_opening_is_told_while_polls_run_and_to_everyone()
+    {
+        using var lab = new Lab(factory, new() { ["CampusVirtual:Poller:MaxWatchesPerTick"] = "1" });
+        CampusVirtualApp.Student[] students = [await lab.App.ConnectedStudent(moodleUserId: 3), await lab.App.ConnectedStudent(moodleUserId: 3),
+            await lab.App.ConnectedStudent(moodleUserId: 3)];
+        lab.SlotsOpen = lab.Now.AddHours(1);
+        foreach (var student in students)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await lab.Watch(student, LabSlots, "signupOpens")).StatusCode);
+        }
+
+        lab.Clock.Advance(TimeSpan.FromHours(1).Add(TimeSpan.FromSeconds(1)));
+        using var polling = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        lab.App.Moodle.Override = call =>
+        {
+            if (call.Function == MoodleFunctions.Conversations)
+            {
+                polling.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            }
+
+            return null;
+        };
+        var polls = Task.Run(() => lab.Poller.TickAsync(CancellationToken.None));
+        Assert.True(polling.Wait(TimeSpan.FromSeconds(20)));
+
+        await lab.Poller.CheckWatchesAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+
+        foreach (var student in students)
+        {
+            Assert.Contains(await lab.Inbox(student), n => n.Kind == NotificationKind.SignupOpens);
+        }
+
+        Assert.False(polls.IsCompleted);
+        release.Set();
+        await polls;
     }
 
     [PostgresFact]

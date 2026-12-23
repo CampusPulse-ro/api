@@ -22,7 +22,7 @@ public sealed record CampusVirtualWatchRequest(long? Cmid, CampusVirtualWatchKin
 /// The student's "Remind me" for an opening (CampusPulse-ro/api#99; UX spec 09 §9.1, 06 §6.2): a quiz that hasn't opened
 /// (a notice 10 minutes before and one when it opens) or a sign-up, lab slots or a choice (a notice when it opens). A watch
 /// is made only for an activity a fresh read says is the student's, of that kind, and not open yet. The poller
-/// (<see cref="CheckDueAsync"/>) reads Campus Virtual for a watch only when it is due (around its opening, and every few
+/// (<see cref="CheckStudentAsync"/>) reads Campus Virtual for a watch only when it is due (around its opening, and every few
 /// hours before in case the teacher moved it), through the global cap, and notifies through the inbox and push
 /// (<see cref="Notifier"/>, the <c>reminders</c> setting), once per event.
 /// </summary>
@@ -184,68 +184,78 @@ public sealed partial class CampusVirtualWatches(CampusPulseDbContext db, Moodle
     private static bool SoonWanted(CampusVirtualWatch watch) =>
         watch.Kind == CampusVirtualWatchKind.QuizOpens && watch.SoonAt is null && watch.CreatedAt < watch.OpensAt - SoonBefore;
 
-    /// <summary>
-    /// The poller's part: reads Campus Virtual for at most <paramref name="max"/> watches that are due (the most overdue
-    /// first), with each student's own connection, and notifies what opened or opens soon. A moved opening is followed; a
-    /// watch whose activity closed or went away ends without a notice. Answers how many were read. Watches that notified a
-    /// day ago go.
-    /// </summary>
-    public async Task<int> CheckDueAsync(CampusVirtualConnections connections, int max, CancellationToken cancellationToken)
+    /// <summary>At most <paramref name="max"/> watches that are due, the most overdue first, by student.</summary>
+    public async Task<IReadOnlyList<(Guid UserId, IReadOnlyList<(CampusVirtualWatchKind Kind, long Cmid)> Watches)>> DueAsync(int max,
+        CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
 
         // Narrowed in the database (near the opening, or not read for a while; only students whose connection Campus Virtual
-        // still takes, so a refused one's watches never use up the tick), then exactly here.
+        // still takes, so a refused one's watches never use up the round), then exactly here.
         var (near, stale, recent) = (now + SoonBefore, now - RefreshEvery, now - MinCheckGap);
         var usable = db.CampusVirtualConnections.Where(c => c.Ciphertext != null && c.RefusedAt == null).Select(c => c.UserId);
-        var candidates = await db.CampusVirtualWatches
+        var candidates = await db.CampusVirtualWatches.AsNoTracking()
             .Where(w => w.NotifiedAt == null && w.CheckedAt <= recent && (w.Asked || w.SoonAt == null)
                 && (w.OpensAt <= near || (w.Asked && w.CheckedAt <= stale)) && usable.Contains(w.UserId))
             .OrderBy(w => w.OpensAt).Take(max * 4).ToListAsync(cancellationToken);
-        var due = candidates.Where(w => DueAt(w) <= now).OrderBy(w => DueAt(w)).Take(max).ToList();
-        foreach (var student in due.GroupBy(w => w.UserId))
+        return [.. candidates.Where(w => DueAt(w) <= now).OrderBy(w => DueAt(w)).Take(max).GroupBy(w => w.UserId)
+            .Select(g => (g.Key, (IReadOnlyList<(CampusVirtualWatchKind, long)>)[.. g.Select(w => (w.Kind, w.Cmid))]))];
+    }
+
+    /// <summary>
+    /// The poller's part: reads Campus Virtual for one student's due <paramref name="watches"/>, with their own connection, and
+    /// notifies what opened or opens soon. A moved opening is followed; a watch whose activity closed or went away ends without a
+    /// notice. Its calls go as a screen's, before the poller's own checks: the student asked to hear at the minute.
+    /// </summary>
+    public async Task CheckStudentAsync(CampusVirtualConnections connections, Guid userId, IReadOnlyList<(CampusVirtualWatchKind Kind, long Cmid)> watches,
+        CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var due = (await db.CampusVirtualWatches.Where(w => w.UserId == userId && w.NotifiedAt == null).ToListAsync(cancellationToken))
+            .Where(w => watches.Contains((w.Kind, w.Cmid)) && DueAt(w) <= now).OrderBy(w => DueAt(w)).ToList();
+        if (due.Count == 0)
         {
-            var found = new List<NewNotification>();
-            var (opened, _) = await connections.OpenAsync(student.Key, cancellationToken);
-            var connection = opened?.InBackground(); // nobody is looking: nothing that records a view, no writes (api#112)
-            var reminders = student.Any(w => !w.Asked)
-                && (await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(n => n.UserId == student.Key, cancellationToken))?.Reminders != false;
-            foreach (var watch in student)
-            {
-                if (connection is not { } open)
-                {
-                    watch.Checked(now); // no usable connection now (refused): tried again later, nothing asked
-                    continue;
-                }
-
-                try
-                {
-                    if (await CheckAsync(open, watch, reminders, cancellationToken) is { } notice)
-                    {
-                        found.Add(notice);
-                    }
-                }
-                catch (MoodleTokenRefusedException)
-                {
-                    await connections.RefuseAsync(student.Key, open.Row.Nonce!, CancellationToken.None);
-                    connection = null;
-                    watch.Checked(now);
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    // Campus Virtual down or answering oddly: this watch waits a minute; the others go on.
-                    LogCheckFailed(logger, student.Key, e.GetType().Name);
-                    watch.Checked(now);
-                }
-            }
-
-            // The notices and the watches' new state are saved together (the notifier saves this same context); a notice
-            // found twice is kept once (its source key).
-            await notifier.AddAsync(student.Key, found, cancellationToken);
-            await db.SaveChangesAsync(cancellationToken);
+            return;
         }
 
-        return due.Count;
+        var found = new List<NewNotification>();
+        var (opened, _) = await connections.OpenAsync(userId, cancellationToken);
+        var connection = opened?.InBackground(CampusVirtualLane.Reading); // nobody is looking: nothing that records a view, no writes (api#112)
+        var reminders = due.Any(w => !w.Asked)
+            && (await db.NotificationSettings.AsNoTracking().FirstOrDefaultAsync(n => n.UserId == userId, cancellationToken))?.Reminders != false;
+        foreach (var watch in due)
+        {
+            if (connection is not { } open)
+            {
+                watch.Checked(now); // no usable connection now (refused): tried again later, nothing asked
+                continue;
+            }
+
+            try
+            {
+                if (await CheckAsync(open, watch, reminders, cancellationToken) is { } notice)
+                {
+                    found.Add(notice);
+                }
+            }
+            catch (MoodleTokenRefusedException)
+            {
+                await connections.RefuseAsync(userId, open.Row.Nonce!, CancellationToken.None);
+                connection = null;
+                watch.Checked(now);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // Campus Virtual down or answering oddly: this watch waits a minute; the others go on.
+                LogCheckFailed(logger, userId, e.GetType().Name);
+                watch.Checked(now);
+            }
+        }
+
+        // The notices and the watches' new state are saved together (the notifier saves this same context); a notice
+        // found twice is kept once (its source key).
+        await notifier.AddAsync(userId, found, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>Reads one watched activity and says what is new: it opened, or (a quiz) opens soon; or ends the watch. One
