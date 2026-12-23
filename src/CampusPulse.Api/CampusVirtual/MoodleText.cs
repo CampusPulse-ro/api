@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using AngleSharp.Html.Parser;
 
 namespace CampusPulse.Api.CampusVirtual;
 
@@ -96,6 +97,23 @@ public static partial class MoodleText
     public static bool HasEmbeddedFiles(string html) => html.Contains("@@PLUGINFILE@@", StringComparison.Ordinal)
         || html.Contains("/assignsubmission_onlinetext/", StringComparison.Ordinal) || Media().IsMatch(html);
 
+    /// <summary>Whether stored HTML has more than paragraphs and line breaks, which is all that <see cref="HtmlToText"/> and
+    /// <see cref="TextToHtml"/> keep: any other tag, or an alignment, a direction or a style that shows. What Moodle's editors
+    /// add to plain text by themselves (<c>dir="ltr"</c>, <c>text-align: left</c>, a bare <c>span</c>) doesn't count.</summary>
+    public static bool HasFormatting(string html)
+    {
+        if (!html.Contains('<', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        using var document = new HtmlParser().ParseDocument(html);
+        return document.Body!.QuerySelectorAll("*").Any(e => e.LocalName is not ("p" or "div" or "br" or "span")
+            || (e.GetAttribute("align") ?? "left") is not ("left" or "start")
+            || (e.GetAttribute("dir") ?? "ltr") is not ("ltr" or "auto")
+            || !PlainStyle().IsMatch(e.GetAttribute("style") ?? ""));
+    }
+
     /// <summary>A submission's online text as Moodle stores it, from the one its web service gives: the addresses of the text's
     /// own files back as <c>@@PLUGINFILE@@</c>. Only those of submission <paramref name="submissionId"/>.</summary>
     public static string Stored(string html, long? submissionId) => submissionId is not { } id
@@ -112,6 +130,9 @@ public static partial class MoodleText
             .Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal)
             .Replace("&amp;", "&", StringComparison.Ordinal);
     }
+
+    [GeneratedRegex(@"^\s*(text-align\s*:\s*(left|start)\s*;?\s*)*$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlainStyle();
 
     [GeneratedRegex(@"<\s*(img|picture|video|audio|iframe|object|embed)\b", RegexOptions.IgnoreCase)]
     private static partial Regex Media();

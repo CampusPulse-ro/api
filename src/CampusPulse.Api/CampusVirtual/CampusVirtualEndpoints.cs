@@ -54,13 +54,15 @@ public sealed record CampusVirtualSubmissionGroup(string? Name, bool IsDefault, 
 
 /// <summary>The student's own submission; on a group assignment their group's, with <see cref="Group"/>. <see cref="Text"/>: the online text as plain text (one line per paragraph).
 /// <see cref="TextHasEmbeddedFiles"/>: it has images or other media (pasted on the website), which changing it from here would
-/// drop, so the text is changed on Campus Virtual only; changing the files keeps it as it is.</summary>
+/// drop, so the text is changed on Campus Virtual only; changing the files keeps it as it is. <see cref="TextHasFormatting"/>: it
+/// has more than paragraphs and line breaks (bold, a list, a link): a changed text is saved without them, so say so before a save;
+/// the text sent as it was read, or not at all, keeps them.</summary>
 public sealed record CampusVirtualSubmission(CampusVirtualSubmissionStatus Status, bool CanEdit, bool CanSubmit, bool Locked, bool Graded,
-    string? GradingStatus, DateTimeOffset? ModifiedAt, DateTimeOffset? ExtensionDueAt, string Text, bool TextHasEmbeddedFiles,
+    string? GradingStatus, DateTimeOffset? ModifiedAt, DateTimeOffset? ExtensionDueAt, string Text, bool TextHasEmbeddedFiles, bool TextHasFormatting,
     IReadOnlyList<CampusVirtualSubmittedFile> Files, CampusVirtualSubmissionGroup? Group)
 {
     internal static CampusVirtualSubmission Of(SubmissionState s, CampusVirtualSubmissionGroup? group) => new(s.Status, s.CanEdit, s.CanSubmit, s.Locked,
-        s.Graded, s.GradingStatus, s.ModifiedAt, s.ExtensionDueAt, s.Text, s.TextHasEmbeddedFiles, s.Files, group);
+        s.Graded, s.GradingStatus, s.ModifiedAt, s.ExtensionDueAt, s.Text, s.TextHasEmbeddedFiles, s.TextHasFormatting, s.Files, group);
 }
 
 /// <summary>Where the teacher's grade on the latest attempt is, as far as the student may know: <see cref="NotGraded"/>;
