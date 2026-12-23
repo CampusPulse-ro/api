@@ -23709,7 +23709,8 @@
           "extensionDueAt",
           "text",
           "textHasEmbeddedFiles",
-          "files"
+          "files",
+          "group"
         ],
         "type": "object",
         "properties": {
@@ -23759,6 +23760,43 @@
             "items": {
               "$ref": "#/components/schemas/CampusVirtualSubmittedFile"
             }
+          },
+          "group": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampusVirtualSubmissionGroup"
+              }
+            ]
+          }
+        }
+      },
+      "CampusVirtualSubmissionGroup": {
+        "required": [
+          "name",
+          "isDefault",
+          "waitingFor",
+          "submittedByYou"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "waitingFor": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submittedByYou": {
+            "type": "boolean"
           }
         }
       },

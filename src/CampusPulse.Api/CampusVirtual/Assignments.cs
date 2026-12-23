@@ -50,17 +50,25 @@ public sealed record CampusVirtualSubmittedFile(string Name, long Bytes, string?
 /// <summary>Where a submitted file is on Campus Virtual: its URL as Moodle gives it, and when it changed.</summary>
 public sealed record SubmittedFileSource(string? Url, DateTimeOffset? ModifiedAt);
 
-/// <summary>The student's own submission, as Moodle reports it (<c>mod_assign_get_submission_status</c>). The online
+/// <summary>Whose submission a group assignment's is, as the status says it: the student's group (<see cref="Id"/>; null: Moodle's
+/// "default group", everyone who is in no group or in several), how many of its members still have to submit
+/// (<see cref="WaitingFor"/>, only when the teacher wants everyone to), and whether the student has.</summary>
+public sealed record SubmissionGroup(long? Id, int WaitingFor, bool SubmittedByYou);
+
+/// <summary>The student's own submission (a group assignment's: their group's), as Moodle reports it
+/// (<c>mod_assign_get_submission_status</c>). The online
 /// text is <see cref="TextHtml"/> as Moodle stores it, and <see cref="Text"/> as plain text for editing.
 /// <see cref="SubmissionId"/>: Moodle's id of it (the group's, for a team assignment), which its comments hang off.
 /// <see cref="Sources"/>: where each of <see cref="Files"/> is (same order), to register and copy them.
 /// <see cref="Feedback"/>: the teacher's grade and feedback as Moodle shows them to the student (null: none shown);
 /// <see cref="PreviousAttempts"/>: the earlier attempts of a reopened assignment, newest first.
-/// <see cref="TextHasFiles"/>: Moodle keeps files with the online text (images pasted on the website).</summary>
+/// <see cref="TextHasFiles"/>: Moodle keeps files with the online text (images pasted on the website). <see cref="Group"/>: whose
+/// it is on a group assignment.</summary>
 public sealed record SubmissionState(CampusVirtualSubmissionStatus Status, bool CanEdit, bool CanSubmit, bool Locked, bool Graded,
     string? GradingStatus, DateTimeOffset? ModifiedAt, DateTimeOffset? ExtensionDueAt, string TextHtml, string Text,
     IReadOnlyList<CampusVirtualSubmittedFile> Files, long? SubmissionId = null, IReadOnlyList<SubmittedFileSource>? Sources = null,
-    FeedbackSource? Feedback = null, IReadOnlyList<PreviousAttemptSource>? PreviousAttempts = null, bool TextHasFiles = false)
+    FeedbackSource? Feedback = null, IReadOnlyList<PreviousAttemptSource>? PreviousAttempts = null, bool TextHasFiles = false,
+    SubmissionGroup? Group = null)
 {
     /// <summary>True when this isn't the version a client showed (<paramref name="seen"/>, its <c>modifiedAt</c>; null: it showed
     /// none): a save based on it would replace work the student didn't see. An empty record Moodle made since (opening the page
@@ -313,11 +321,15 @@ public static class Assignments
         return (types, unknown);
     }
 
-    /// <summary><c>mod_assign_get_submission_status</c> for the student's own submission.</summary>
+    /// <summary><c>mod_assign_get_submission_status</c> for the student's own submission. On a group assignment the work, its status
+    /// and its comments are the group's (<c>lastattempt.teamsubmission</c>, there once anyone has started); the student's own
+    /// record beside it only says whether they submitted (measured on the lab, CampusPulse-ro/api#161).</summary>
     public static SubmissionState ParseSubmission(JsonElement body)
     {
         var last = MoodleJson.Object(body, "lastattempt") ?? default;
-        var submission = MoodleJson.Object(last, "submission") ?? default;
+        var own = MoodleJson.Object(last, "submission") ?? default;
+        var team = MoodleJson.Object(last, "teamsubmission");
+        var submission = team ?? own;
         var (textHtml, raw) = SubmittedParts(submission);
         var files = raw.Select(f => new CampusVirtualSubmittedFile(MoodleJson.String(f, "filename") ?? "", MoodleJson.Number(f, "filesize") ?? 0,
                 MoodleJson.String(f, "mimetype")))
@@ -326,8 +338,10 @@ public static class Assignments
         return new SubmissionState(StatusOf(submission), MoodleJson.Bool(last, "canedit") == true, MoodleJson.Bool(last, "cansubmit") == true,
             MoodleJson.Bool(last, "locked") == true, MoodleJson.Bool(last, "graded") == true, MoodleJson.String(last, "gradingstatus"),
             MoodleJson.Time(submission, "timemodified"), MoodleJson.Time(last, "extensionduedate"), textHtml, MoodleText.HtmlToText(textHtml),
-            files, MoodleJson.Number(submission, "id") ?? MoodleJson.Number(MoodleJson.Object(last, "teamsubmission") ?? default, "id"), sources,
-            AssignmentFeedback.ParseLatest(body), AssignmentFeedback.ParsePrevious(body), FilesOf(submission, "onlinetext").Any());
+            files, MoodleJson.Number(submission, "id"), sources, AssignmentFeedback.ParseLatest(body), AssignmentFeedback.ParsePrevious(body),
+            FilesOf(submission, "onlinetext").Any(),
+            team is null && MoodleJson.Number(last, "submissiongroup") is null ? null : new SubmissionGroup(MoodleJson.Number(last, "submissiongroup"),
+                MoodleJson.Array(last, "submissiongroupmemberswhoneedtosubmit").Count(), StatusOf(own) == CampusVirtualSubmissionStatus.Submitted));
     }
 
     private static IEnumerable<JsonElement> FilesOf(JsonElement submission, string plugin) =>
@@ -382,8 +396,8 @@ public static class Assignments
         }
         else if (rules.GroupWork)
         {
-            // The group's work is in lastattempt.teamsubmission, not in the student's own record this state is read from: a
-            // save would put the student's empty one over their teammates' text and files (CampusPulse-ro/api#147).
+            // Shown, never saved from here: Moodle's web service saves whatever is there meanwhile (it has no "only if nothing
+            // changed", as its own form does), so a teammate's work saved a moment before would be replaced (#147, #161).
             reason = CampusVirtualNotEditable.NeedsCampusVirtual;
         }
 

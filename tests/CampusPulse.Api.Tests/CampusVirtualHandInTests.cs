@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json.Nodes;
 using CampusPulse.Api.CampusVirtual;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -172,13 +173,61 @@ public sealed class CampusVirtualHandInTests(PostgresAppFactory factory) : IClas
         Assert.Equal(["new.pdf"], app.Moodle.Submissions[5].Files.Select(f => f.Name));
     }
 
+    /// <summary>A group assignment's submission is the group's (CampusPulse-ro/api#161): what a teammate handed in, its files
+    /// opened with the student's own access, its comments, and whose it is.</summary>
+    [PostgresFact]
+    public async Task A_group_assignment_shows_the_groups_submission()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(5, 50, Course, "Team project", onlineText: true, files: true, group: true)]);
+        app.Moodle.Answers["core_group_get_activity_allowed_groups"] = _ => JsonNode.Parse("""
+            { "groups": [{ "id": 3, "name": "Other" }, { "id": 4, "name": "Team &amp; Co" }], "canaccessallgroups": false, "warnings": [] }
+            """)!;
+        app.Moodle.Submissions[5] = new FakeMoodle.Submission
+        {
+            Status = "submitted",
+            ModifiedAt = 1764200000,
+            Group = (4, [3302, 3303]),
+            Team = new FakeMoodle.Submission { Status = "draft", ModifiedAt = 1764300000, TextHtml = "<p>The teammate's text</p>", Files = [("teammate.txt", 23)] },
+        };
+        app.Moodle.FileBytes[FakeMoodle.SubmittedFilePath(5, "teammate.txt")] = (Encoding.UTF8.GetBytes("the teammate wrote this"), "text/plain");
+        async Task<CampusVirtualAssignmentDetail> Read() =>
+            await app.Read<CampusVirtualAssignmentDetail>(await app.Get(student, $"/me/campus-virtual/courses/{Course}/assignments/5"));
+
+        var detail = await Read();
+
+        Assert.Equal((CampusVirtualSubmissionStatus.Draft, "The teammate's text", DateTimeOffset.FromUnixTimeSeconds(1764300000)),
+            (detail.Submission.Status, detail.Submission.Text, detail.Submission.ModifiedAt!.Value));
+        var file = Assert.Single(detail.Submission.Files);
+        Assert.Equal("the teammate wrote this", await (await app.Get(student, $"/me/campus-virtual/files/{file.FileId}")).Content.ReadAsStringAsync());
+        Assert.Equal(new CampusVirtualSubmissionGroup("Team & Co", false, 2, true), detail.Submission.Group);
+        Assert.Equal(CampusVirtualNotEditable.NeedsCampusVirtual, detail.Actions.Reason);
+
+        // Comments hang off the group's submission; Moodle refuses the student's own record's.
+        await app.Get(student, $"/me/campus-virtual/courses/{Course}/assignments/5/comments");
+        Assert.Equal("51", app.Moodle.CallsOf(MoodleFunctions.Comments).Last().Fields["itemid"]);
+
+        // In no group or in several: everyone who is hands in together. An ordinary assignment has no group.
+        app.Moodle.Submissions[5].Group = (null, []);
+        app.Moodle.Submissions[5].Status = "draft";
+        Assert.Equal(new CampusVirtualSubmissionGroup(null, true, 0, false), (await Read()).Submission.Group);
+        app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(5, 50, Course, "Report", onlineText: true)]);
+        app.Moodle.Submissions[5] = new FakeMoodle.Submission();
+        Assert.Null((await Read()).Submission.Group);
+    }
+
     [PostgresFact]
     public async Task Nothing_is_sent_for_a_group_assignment()
     {
         using var app = new CampusVirtualApp(factory);
         var student = await app.ConnectedStudent();
         app.Moodle.Courses[Course] = ("Mobile Systems", [FakeMoodle.Assignment(5, 50, Course, "Team project", onlineText: true, files: true, group: true)]);
-        app.Moodle.Submissions[5] = new FakeMoodle.Submission { Status = "draft" };
+        app.Moodle.Submissions[5] = new FakeMoodle.Submission
+        {
+            Status = "draft",
+            Team = new FakeMoodle.Submission { Status = "draft", TextHtml = "<p>The teammate's text</p>", Files = [("teammate.txt", 23)] },
+        };
 
         var detail = await app.Read<CampusVirtualAssignmentDetail>(await app.Get(student, $"/me/campus-virtual/courses/{Course}/assignments/5"));
         Assert.True(detail.Assignment.GroupWork);

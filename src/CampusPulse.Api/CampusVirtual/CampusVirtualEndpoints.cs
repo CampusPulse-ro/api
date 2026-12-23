@@ -46,15 +46,21 @@ public sealed record SetCompletionRequest(bool Done);
 /// more, nothing is submitted (409 <c>campus-virtual-submission-changed</c>). Without it, whatever is there is.</summary>
 public sealed record SubmitForGradingRequest(bool AcceptStatement = false, DateTimeOffset? ModifiedAt = null);
 
-/// <summary>The student's own submission. <see cref="Text"/>: the online text as plain text (one line per paragraph).
+/// <summary>The group a group assignment is handed in with: its <see cref="Name"/> (null when Campus Virtual doesn't give it).
+/// <see cref="IsDefault"/>: the student is in no group or in several, so they hand in together with everyone else who is (Moodle's
+/// "default group"). <see cref="WaitingFor"/>: how many members still have to submit before it counts as submitted (0 when one
+/// is enough); <see cref="SubmittedByYou"/>: the student has.</summary>
+public sealed record CampusVirtualSubmissionGroup(string? Name, bool IsDefault, int WaitingFor, bool SubmittedByYou);
+
+/// <summary>The student's own submission; on a group assignment their group's, with <see cref="Group"/>. <see cref="Text"/>: the online text as plain text (one line per paragraph).
 /// <see cref="TextHasEmbeddedFiles"/>: it has images or other media (pasted on the website), which changing it from here would
 /// drop, so the text is changed on Campus Virtual only; changing the files keeps it as it is.</summary>
 public sealed record CampusVirtualSubmission(CampusVirtualSubmissionStatus Status, bool CanEdit, bool CanSubmit, bool Locked, bool Graded,
     string? GradingStatus, DateTimeOffset? ModifiedAt, DateTimeOffset? ExtensionDueAt, string Text, bool TextHasEmbeddedFiles,
-    IReadOnlyList<CampusVirtualSubmittedFile> Files)
+    IReadOnlyList<CampusVirtualSubmittedFile> Files, CampusVirtualSubmissionGroup? Group)
 {
-    internal static CampusVirtualSubmission Of(SubmissionState s) => new(s.Status, s.CanEdit, s.CanSubmit, s.Locked, s.Graded, s.GradingStatus,
-        s.ModifiedAt, s.ExtensionDueAt, s.Text, s.TextHasEmbeddedFiles, s.Files);
+    internal static CampusVirtualSubmission Of(SubmissionState s, CampusVirtualSubmissionGroup? group) => new(s.Status, s.CanEdit, s.CanSubmit, s.Locked,
+        s.Graded, s.GradingStatus, s.ModifiedAt, s.ExtensionDueAt, s.Text, s.TextHasEmbeddedFiles, s.Files, group);
 }
 
 /// <summary>Where the teacher's grade on the latest attempt is, as far as the student may know: <see cref="NotGraded"/>;
@@ -569,12 +575,36 @@ public static partial class CampusVirtualEndpoints
         var feedback = AssignmentFeedback.Resolve(state.Feedback, rules, gradebook, files, userId);
         var previous = (state.PreviousAttempts ?? []).Select(a => AssignmentFeedback.ResolveAttempt(a, rules, files, userId)).ToList();
         await files.SaveAsync(cancellationToken);
-        return Detail(rules, state, now, feedback, previous);
+        return Detail(rules, state, now, feedback, previous, rules.GroupWork ? await GroupAsync(moodle, open, rules, state.Group, cancellationToken) : null);
+    }
+
+    /// <summary>The group of a group assignment, with its name (one more read, only then); without it when Moodle doesn't say.</summary>
+    private static async Task<CampusVirtualSubmissionGroup> GroupAsync(MoodleClient moodle, OpenConnection open, CampusVirtualAssignment rules,
+        SubmissionGroup? group, CancellationToken cancellationToken)
+    {
+        string? name = null;
+        if (group?.Id is { } id)
+        {
+            try
+            {
+                var groups = await moodle.ReadAsync(open.Session, MoodleFunctions.ActivityAllowedGroups, new MoodleParams().Add("cmid", rules.Cmid),
+                    cancellationToken);
+                name = MoodleJson.Array(groups, "groups").Where(g => MoodleJson.Number(g, "id") == id)
+                    .Select(g => MoodleText.Formatted(MoodleJson.String(g, "name") ?? "")).FirstOrDefault(n => n.Length > 0);
+            }
+            catch (MoodleErrorException)
+            {
+                // Its work without its name rather than no assignment.
+            }
+        }
+
+        // Nobody has started: Moodle says nothing about the group yet.
+        return new CampusVirtualSubmissionGroup(name, group is { Id: null }, group?.WaitingFor ?? 0, group?.SubmittedByYou == true);
     }
 
     internal static CampusVirtualAssignmentDetail Detail(CampusVirtualAssignment rules, SubmissionState state, DateTimeOffset now,
-        CampusVirtualAssignmentFeedback? feedback, IReadOnlyList<CampusVirtualPreviousAttempt> previous) =>
-        new(rules with { ExtensionDue = state.ExtensionDueAt }, CampusVirtualSubmission.Of(state), Assignments.Allowed(rules, state, now), feedback,
+        CampusVirtualAssignmentFeedback? feedback, IReadOnlyList<CampusVirtualPreviousAttempt> previous, CampusVirtualSubmissionGroup? group = null) =>
+        new(rules with { ExtensionDue = state.ExtensionDueAt }, CampusVirtualSubmission.Of(state, group), Assignments.Allowed(rules, state, now), feedback,
             GradeStateOf(state.GradingStatus, feedback is not null), previous);
 
     /// <summary>
