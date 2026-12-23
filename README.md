@@ -838,7 +838,7 @@ own). Nothing else reads a discussion's posts.
 
 | Endpoint | Answers |
 |---|---|
-| `GET /me/campus-virtual/watches` | `{ items }`, the soonest opening first: `kind` (`signupOpens`, `quizOpens`), `cmid`, `courseId`, `courseName`, `name`, `opensAt` (as last read: a moved opening is followed), `closesAt`, `createdAt`, `notifiedAt` (it opened and the student was told; listed a day more). No call to Campus Virtual |
+| `GET /me/campus-virtual/watches` | `{ items }`, the soonest opening first: `kind` (`signupOpens`, `quizOpens`), `cmid`, `courseId`, `courseName`, `name`, `opensAt` (as last read: a moved opening is followed), `closesAt`, `createdAt`, `notifiedAt` (it opened and the student was told; listed a day more), `accessEndsAt` (only when the access to Campus Virtual ends before the opening: without connecting again after that day, the notice won't come; say so). No call to Campus Virtual |
 | `POST /me/campus-virtual/watches` | `{ cmid, kind }`: watches it, after a fresh read says it is the student's, of that kind (a quiz for `quizOpens`, a choice or group choice for `signupOpens`) and opens later. **200** the watch (again: the same one); **404** not the student's or not of that kind; **409** `campus-virtual-watch-refused` with `reason`: `open` (open already, or no opening time: nothing to wait for), `closed`, `limit` (50 watched); **400** for no `cmid` or an unknown `kind` |
 | `DELETE /me/campus-virtual/watches?cmid=&kind=` | **204**, also when it wasn't watched; **400** without both. No call to Campus Virtual |
 
@@ -1091,7 +1091,7 @@ through the Expo setup above (the devices of `POST /me/devices`):
 
 | Endpoint | Answers |
 |---|---|
-| `GET /me/notifications?before=` | `{ items, unread, more }`: 50 a page, newest first (`before` = the last item's `id` for the next page). An item: `id`, `kind` (`message`, `grade`, `announcement`, `campusVirtual`, `quizOpens`, `signupOpens`), `courseId`, `title`, `body`, `target` (what it opens: `conversation:<id>`, `grades:<courseId>`, `discussion:<id>`, `quiz:<cmid>` and `choice:<cmid>` (the activity's panel), or a Campus Virtual address for `campusVirtual`), `createdAt`, `read` |
+| `GET /me/notifications?before=` | `{ items, unread, more }`: 50 a page, newest first (`before` = the last item's `id` for the next page). An item: `id`, `kind` (`message`, `grade`, `announcement`, `campusVirtual`, `quizOpens`, `signupOpens`), `courseId`, `title`, `body`, `target` (what it opens: `conversation:<id>`, `grades:<courseId>`, `discussion:<id>`, `quiz:<cmid>` and `choice:<cmid>` (the activity's panel), `connect` (the screen to connect Campus Virtual), or a Campus Virtual address for `campusVirtual`), `createdAt`, `read` |
 | `POST /me/notifications/read` | `{ "ids": [ … ] }` (1 to 500 of the student's own; others' are ignored) or `{ "all": true }` → **204**; **400** for neither |
 | `GET`/`PUT /me/notification-settings` | `{ messages, grades, announcements, campusVirtual, reminders }`, all `true` until changed: which kinds are **pushed**; the inbox keeps every kind. `reminders`: the watched openings (`quizOpens`, `signupOpens`); a `PUT` without it leaves it as it was |
 | `GET /me/campus-virtual/unread` | `{ messages, notifications, polledAt }`: Campus Virtual's own count of unread conversations (`core_message_get_unread_conversation_counts`: the conversation list's `unread` counts, private + group + self) at the last poll, and at once after `POST …/conversations/{id}/read`; unread inbox items. No call to Campus Virtual |
@@ -1111,6 +1111,10 @@ What it finds, each once (a unique source key per student):
 - **quizOpens**, **signupOpens**: the openings the student watches ([watches](#watches)), at their minute, pushed with high
   priority and never after they stop being true (the opening, the closing), whatever
   the polls above; and, in the inbox only, the quizzes of their courses about to open that they didn't watch.
+- **campusVirtual** with `target` `connect`: **the access to Campus Virtual ended**, once for each end, 10 minutes after Campus
+  Virtual refused it (so not to a student who connects again by then), or at 8:00 when that is at night (from 22:00), pushed while the student keeps any kind on (#181). It isn't
+  announced beforehand: until a token ends, Moodle hands out the same one, so connecting again earlier changes nothing. The date
+  is `expiresAt` in `GET /me/campus-virtual` (the latest it can end): the apps show it in the settings.
 - Nothing from before the student connected: the first poll of each kind is the baseline.
 - Grades and counts cover the student's current courses (not ended) that the courses list has kept a row for: the
   poller makes no course rows of its own (and upserts its state row), so it never races the student's own requests. A
