@@ -56,6 +56,9 @@ public static class NotificationTexts
         $"Semester {semester} has optional subjects or lab times for you to pick. Until you choose, they aren't in your timetable and you get no reminders for them.",
         $"În semestrul {semester} ai de ales materii opționale sau ore de laborator. Până le alegi, nu apar în orar și nu primești mementouri pentru ele.");
 
+    /// <summary>Under the subject's name.</summary>
+    public static readonly Words ClassTimeChanged = new("Your class time changed. Pick a new one.", "S-a schimbat ora. Alege din nou.");
+
     // --- quizzes ---
 
     public static Words QuizOpensIn(string quiz, int minutes, DateTimeOffset opens, DateTimeOffset now) =>

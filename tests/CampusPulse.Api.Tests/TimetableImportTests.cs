@@ -414,6 +414,97 @@ public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFix
         }
     }
 
+    /// <summary>The faculty moves an offered class: the pick goes with the old time, and the student is asked for a new one (api#247), with
+    /// a notice of its own, once each time. Who had no time picked isn't told that it changed.</summary>
+    [PostgresFact]
+    public async Task A_class_time_that_an_import_took_away_is_asked_for_again()
+    {
+        const string year = "2048-2049";
+        const string subjectName = "Pedagogia jocului";
+        TimetableWorkbook At(string times) => TimetableParserTests.Workbook(facultativeTimes: times);
+        using (var first = At("Luni 14-16 Q271"))
+        {
+            await Import(OverridesFor(year, firstWeek: "2048-10-05"), [(first, "orar.xlsx")]);
+        }
+
+        var semester = (await Counts(year)).Semester;
+        Guid group, subject;
+        async Task<Guid> Offer()
+        {
+            await using var db = factory.CreateDbContext();
+            return (await db.OfferedSlots.SingleAsync(o => o.SubjectId == subject)).Id;
+        }
+
+        await using (var db = factory.CreateDbContext())
+        {
+            group = (await db.StudyGroups.Where(g => g.SemesterId == semester).ToListAsync()).Single(g => g.Series == "X" && g.Label == "1.2").Id;
+            subject = (await db.Subjects.SingleAsync(s => s.SemesterId == semester && s.Name == subjectName)).Id;
+        }
+
+        var (ana, noTime) = (await Student(group, subject, await Offer()), await Student(group, subject));
+        const string week = "/me/timetable?from=2048-11-02&to=2048-11-08";
+        async Task<(int Classes, string[] Again, bool Subject)> Seen((Guid UserId, string Oid) student)
+        {
+            using var app = this.At("2048-11-02T10:00");
+            var client = app.CreateClient();
+            var timetable = await Get<TimetableResponse>(client, week, student.Oid);
+            return (timetable.Occurrences.Count(o => o.Subject == subjectName), [.. timetable.PickTimeAgain.Select(s => s.Name)],
+                Assert.Single(await Get<List<StudentSubjectResponse>>(client, "/me/subjects", student.Oid)).PickTimeAgain);
+        }
+
+        async Task TellTimes(string moment)
+        {
+            using var app = this.At(moment);
+            await app.Services.GetRequiredService<StudyGroupNotices>().TellTimesAsync(CancellationToken.None);
+        }
+
+        async Task Move(string times, bool force)
+        {
+            using var next = At(times);
+            Assert.Equal(force ? ImportExit.Done : ImportExit.Refused, (await Import(OverridesFor(year, firstWeek: "2048-10-05"), [(next, "orar.xlsx")], force: force)).Exit);
+        }
+
+        Assert.Equal((1, 0, false), (await Seen(ana)) is var before ? (before.Classes, before.Again.Length, before.Subject) : default);
+
+        // Refused: nothing is taken, nobody is asked.
+        await Move("Marti 14-16 Q271", force: false);
+        await TellTimes("2048-11-02T10:00");
+        Assert.Empty(await Told(ana.UserId));
+        Assert.Equal((1, 0), (await Seen(ana)) is var still ? (still.Classes, still.Again.Length) : default);
+
+        await Move("Marti 14-16 Q271", force: true);
+        var seen = await Seen(ana);
+        Assert.Equal((0, subjectName, true), (seen.Classes, Assert.Single(seen.Again), seen.Subject));
+        var other = await Seen(noTime);
+        Assert.Equal((0, 0, false), (other.Classes, other.Again.Length, other.Subject));
+        await TellTimes("2048-11-02T07:59"); // at night
+        Assert.Empty(await Told(ana.UserId));
+        await TellTimes("2048-11-02T08:00");
+        await TellTimes("2048-11-02T12:00");
+        var notice = Assert.Single(await Told(ana.UserId));
+        Assert.Equal((subjectName, "Your class time changed. Pick a new one.", "subjects"), (notice.Title, notice.Body, notice.Target));
+        Assert.Empty(await Told(noTime.UserId));
+
+        // Picked anew: settled. Moved once more: asked once more. Chosen without a time: settled too.
+        using (var app = this.At("2048-11-02T13:00"))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, (await Send(app.CreateClient(), HttpMethod.Put, $"/me/subjects/{subject}", ana.Oid, new { offeredSlotId = await Offer() })).StatusCode);
+        }
+
+        Assert.Equal((1, 0, false), (await Seen(ana)) is var picked ? (picked.Classes, picked.Again.Length, picked.Subject) : default);
+        await Move("Miercuri 14-16 Q271", force: true);
+        await TellTimes("2048-11-03T09:00");
+        Assert.Equal(2, (await Told(ana.UserId)).Count);
+        using (var app = this.At("2048-11-03T10:00"))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, (await Send(app.CreateClient(), HttpMethod.Put, $"/me/subjects/{subject}", ana.Oid, new { offeredSlotId = (Guid?)null })).StatusCode);
+        }
+
+        Assert.Equal((0, 0, false), (await Seen(ana)) is var without ? (without.Classes, without.Again.Length, without.Subject) : default);
+        await TellTimes("2048-11-04T09:00");
+        Assert.Equal(2, (await Told(ana.UserId)).Count);
+    }
+
     /// <summary>A workbook that lost a whole day still has its groups, so nothing else notices: refused, with the groups that have
     /// students and what they lose; forced, it's written.</summary>
     [PostgresFact]

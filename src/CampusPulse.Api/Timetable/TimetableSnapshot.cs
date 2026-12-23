@@ -25,6 +25,7 @@ public sealed class TimetableSnapshot
     private readonly Dictionary<Guid, WeeklyClass[]> _weekByGroup;
     private readonly Dictionary<Guid, WeeklyClass> _offers;
     private readonly HashSet<Guid> _facultative;
+    private readonly HashSet<Guid> _subjectsWithOffers;
     private readonly Dictionary<Guid, IReadOnlyList<ProgrammeResponse>> _programmesBySemester;
     private readonly Dictionary<(Guid Semester, Guid Programme, int Year), IReadOnlyList<ChoiceSubjectResponse>> _choices;
     private readonly ILookup<(Guid Semester, Guid Programme, int Year), TimetableNoteResponse> _notes;
@@ -72,6 +73,7 @@ public sealed class TimetableSnapshot
             .GroupBy(x => x.StudyGroupId, x => x.Slot)
             .ToDictionary(g => g.Key, g => g.Select(Weekly).ToArray());
         _offers = offers.ToDictionary(o => o.Id, Offered);
+        _subjectsWithOffers = [.. offers.Select(o => o.SubjectId)];
         _facultative = [.. offers.GroupBy(o => o.SubjectId).Where(s => s.All(o => o.Kinds.HasFlag(ActivityKinds.Facultative))).Select(s => s.Key)];
 
         // GET /timetable/programmes: each semester's offered groups, by programme code, year, series, group, subgroup.
@@ -281,6 +283,21 @@ public sealed class TimetableSnapshot
         && Choices(group).Any(s => s.Choice != SubjectChoice.Fixed && (!_facultative.Contains(s.Id) || TookFacultative(student, semester)))
         && student.Semesters.FirstOrDefault(s => s.SemesterId == semester.Id)?.SubjectsAnsweredAt is null
         && !student.Subjects.Any(p => Subject(p.SubjectId)?.SemesterId == semester.Id);
+
+    /// <summary>Whether a chosen subject needs a new time: an import took the picked one away (api#247), and the subject still has some. Not
+    /// for a semester that is over.</summary>
+    public bool NeedsAnotherTime(StudentSubject pick, DateOnly today) => pick is { TimeTakenAt: not null, OfferedSlotId: null }
+        && Subject(pick.SubjectId) is { RetiredAt: null } subject && _subjectsWithOffers.Contains(subject.Id)
+        && Semester(subject.SemesterId) is { WeekCount: > 0 } semester && semester.LastDay >= today;
+
+    /// <summary>The student's subjects of the days from <paramref name="from"/> to <paramref name="to"/> that need a new time
+    /// (<see cref="NeedsAnotherTime"/>), by name.</summary>
+    public IReadOnlyList<Subject> TimesToPickAgain(StudentTimetableChoices student, DateOnly from, DateOnly to, DateOnly today)
+    {
+        var semesters = StillIn(from, to, today).Select(s => s.Id).ToHashSet();
+        return [.. student.Subjects.Where(p => NeedsAnotherTime(p, today)).Select(p => Subject(p.SubjectId)!).Where(s => semesters.Contains(s.SemesterId))
+            .OrderBy(s => s.Name, StringComparer.InvariantCulture)];
+    }
 
     private bool TookFacultative(StudentTimetableChoices student, Semester semester) =>
         _semesters.Where(s => s.WeekCount > 0 && s.FirstDay < semester.FirstDay).MaxBy(s => s.FirstDay) is { } before

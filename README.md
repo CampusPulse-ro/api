@@ -1505,6 +1505,11 @@ says the same of the days it shows. A chosen subject with `noLongerOffered` is s
   8:00 and 22:00: `target` `group` when it doesn't have their group, else `subjects` when there is something to choose. Not told: who has finished
   (the last year of a programme of several), whose programme isn't in the new timetable yet, and who picked their group less
   than a day ago (they are on their way through the subjects).
+- **A class time that is gone is asked for again** (#247). When the faculty moves an offered class (a lab, an optional subject), the import takes the
+  time the student had picked, and the class leaves their week. `GET /me/timetable` then lists the subject in `pickTimeAgain`
+  (`subjectId`, `name`, `shortName`; empty when there is none), `GET /me/subjects` has `pickTimeAgain: true` on it, and the student gets one notice
+  (`target` `subjects`), at any time of the semester. Any new `PUT /me/subjects/{id}` settles it, also one without a time. A subject chosen
+  without a time never had one to lose, so it isn't listed.
 - The import (and its `--dry-run`, which writes nothing) prints how many students have their group in the new semester, and
   which groups' don't, also when it is nobody. What a later import would
   take from the students of either semester counts as theirs.

@@ -95,7 +95,9 @@ public sealed record TimetableNoteResponse(string Text);
 /// student hasn't answered this semester's subjects step. Neither for a semester that is over. Both can be settled before the semester
 /// begins: <c>GET /timetable/programmes?semesterId=</c>, then <c>PUT /me/settings</c>, <c>PUT /me/subjects/{subjectId}</c> and
 /// <c>PUT /me/semesters/{semesterId}/subjects-answered</c>. <see cref="ImportedAt"/>: when the workbook of the group's timetable was last
-/// loaded, which is how old these classes are, however fresh the answer; null without a group.</summary>
+/// loaded, which is how old these classes are, however fresh the answer; null without a group. <see cref="PickTimeAgain"/>: the
+/// student's subjects whose class the faculty moved, so that the time they had picked is gone and the class is missing from these days
+/// until they pick a new one (<c>PUT /me/subjects/{subjectId}</c>); empty when there is none, and for a group's timetable.</summary>
 public sealed record TimetableResponse(
     DateOnly From,
     DateOnly To,
@@ -105,7 +107,13 @@ public sealed record TimetableResponse(
     bool PickGroupAgain = false,
     bool ChooseSubjects = false,
     Guid? SemesterId = null,
-    DateTimeOffset? ImportedAt = null);
+    DateTimeOffset? ImportedAt = null)
+{
+    public IReadOnlyList<SubjectToPick> PickTimeAgain { get; init; } = [];
+}
+
+/// <summary>A chosen subject that needs a new time.</summary>
+public sealed record SubjectToPick(Guid SubjectId, string Name, string? ShortName);
 
 /// <summary>Body of <c>GET /me/settings</c>: the student's group in the current semester (the same programme, year, series, group and
 /// subgroup as the one they picked, within an academic year). <see cref="NoLongerOffered"/>: the group isn't in the latest
@@ -133,9 +141,10 @@ public sealed record UpdateStudentSettingsRequest(Guid? StudyGroupId);
 /// <summary>A subject the student chose. <see cref="NoLongerOffered"/>: the latest import of its workbook
 /// doesn't have it any more. <see cref="CampusVirtualUrl"/>: its course page on Campus Virtual, null when it has
 /// none we know of. <see cref="FromAnotherSemester"/>: it belongs to a semester that isn't the current one (an optional subject of
-/// semester 1, in semester 2).</summary>
+/// semester 1, in semester 2). <see cref="PickTimeAgain"/>: the faculty moved the class, so the time the student had picked is gone and
+/// they have to pick a new one; any new choice settles it, also one without a time.</summary>
 public sealed record StudentSubjectResponse(Guid SubjectId, string Name, string? ShortName, string? CampusVirtualUrl, SubjectChoice Choice,
-    Guid? OfferedSlotId, bool NoLongerOffered, bool FromAnotherSemester = false);
+    Guid? OfferedSlotId, bool NoLongerOffered, bool FromAnotherSemester = false, bool PickTimeAgain = false);
 
 /// <summary>Body of <c>PUT /me/subjects/{subjectId}</c>: the offered slot picked, or null for none yet.</summary>
 public sealed record PickSubjectRequest(Guid? OfferedSlotId);
@@ -479,7 +488,7 @@ public static class TimetableEndpoints
             .OrderBy(x => x.Subject!.Name, StringComparer.InvariantCulture)
             .Select(x => new StudentSubjectResponse(x.Subject!.Id, x.Subject.Name, x.Subject.ShortName,
                 CampusVirtual.CourseUrl(x.Subject.CampusVirtualCourseId), x.Subject.Choice, x.Pick.OfferedSlotId, x.Subject.RetiredAt is not null,
-                x.Subject.SemesterId != current))];
+                x.Subject.SemesterId != current, timetable.NeedsAnotherTime(x.Pick, Today(time))))];
         return TypedResults.Ok(body);
     }
 
@@ -598,6 +607,7 @@ public static class TimetableEndpoints
         {
             PickGroupAgain = timetable.NeedsAnotherGroup(student, first, last, Today(time)),
             ChooseSubjects = timetable.NeedsSubjects(student, first, last, Today(time)),
+            PickTimeAgain = [.. timetable.TimesToPickAgain(student, first, last, Today(time)).Select(s => new SubjectToPick(s.Id, s.Name, s.ShortName))],
             SemesterId = timetable.CurrentSemester(day)?.Id,
         });
     }

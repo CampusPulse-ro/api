@@ -33,6 +33,7 @@ public sealed class NotificationTextsTests
                 "Grupa ta (Calculatoare și Tehnologia Informației (RO), anul 1, seria D, 1.1) nu e în noul orar. Până alegi alta, săptămâna ta e goală și nu primești mementouri pentru ore."),
             (NotificationTexts.GroupIsGone("Master SE", 1, "", "1"), "Your group (Master SE, year 1, 1) isn't in the new timetable. Until you pick one, your week is empty and you get no class reminders.",
                 "Grupa ta (Master SE, anul 1, 1) nu e în noul orar. Până alegi alta, săptămâna ta e goală și nu primești mementouri pentru ore."),
+            (NotificationTexts.ClassTimeChanged, "Your class time changed. Pick a new one.", "S-a schimbat ora. Alege din nou."),
             (NotificationTexts.ChooseSubjects(2), "Choose your subjects for semester 2", "Alege-ți materiile pentru semestrul 2"),
             (NotificationTexts.SubjectsAreMissing(2), "Semester 2 has optional subjects or lab times for you to pick. Until you choose, they aren't in your timetable and you get no reminders for them.",
                 "În semestrul 2 ai de ales materii opționale sau ore de laborator. Până le alegi, nu apar în orar și nu primești mementouri pentru ele."),
@@ -79,7 +80,7 @@ public sealed class NotificationTextsTests
         // None is missing here: every line of the file has its pair above.
         var names = typeof(NotificationTexts).GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
             .Where(m => m is System.Reflection.MethodInfo { ReturnType: var type } && type == typeof(Words) || m is System.Reflection.FieldInfo).Select(m => m.Name).Distinct();
-        Assert.Equal(26, names.Count());
+        Assert.Equal(27, names.Count());
     }
 
     [Theory]
