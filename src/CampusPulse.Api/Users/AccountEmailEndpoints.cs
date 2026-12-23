@@ -229,7 +229,8 @@ public static partial class AccountEmailEndpoints
     /// current address), and answers the account (200 <see cref="MeResponse"/>; also when it is the account's address
     /// already, so a retry is safe). The codes' use and the change commit together, with the account's row locked, so a
     /// double tap's other request finds the change made, and two changes at once run one after the other. The codes are
-    /// used only when all are right (<see cref="EmailCodes.CheckAllAsync"/>). Then a notice goes to the old address
+    /// used only when all are right (<see cref="EmailCodes.CheckAllAsync"/>). The account's other sessions end with the change
+    /// (<see cref="Sessions.EndOthersAsync"/>). Then a notice goes to the old address
     /// (<see cref="SignInEmail.EmailChanged"/>): when it can't be sent, the change stands.
     /// <para>400 <c>current-code-required</c> without <c>currentCode</c> when it is needed. A wrong code is a 400 naming
     /// the first wrong one, <c>invalid-code</c> / <c>code-burned</c> (the new address's) or <c>invalid-current-code</c> /
@@ -239,7 +240,7 @@ public static partial class AccountEmailEndpoints
     /// sent. And the refusals of <see cref="StartChange"/>.</para>
     /// </summary>
     internal static async Task<Results<Ok<MeResponse>, ProblemHttpResult>> VerifyChange(ChangeEmailVerifyRequest request,
-        ClaimsPrincipal principal, CampusPulseDbContext db, IEmailSender sender, TimeProvider time, ILoggerFactory loggers,
+        ClaimsPrincipal principal, CampusPulseDbContext db, EndedSessions ended, IEmailSender sender, TimeProvider time, ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
         var user = await Caller.Users(db, principal).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
@@ -332,6 +333,7 @@ public static partial class AccountEmailEndpoints
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await Sessions.EndOthersAsync(db, ended, locked.Id, await Sessions.OfAsync(db, principal, cancellationToken), changedAt, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
             catch (DbUpdateException e) when (SignIn.IsUniqueViolation(e))

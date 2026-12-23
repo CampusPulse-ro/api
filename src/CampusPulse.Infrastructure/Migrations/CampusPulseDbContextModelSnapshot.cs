@@ -841,6 +841,10 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("platform");
 
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
                     b.Property<string>("Token")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -853,6 +857,9 @@ namespace CampusPulse.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_push_devices");
+
+                    b.HasIndex("SessionId")
+                        .HasDatabaseName("ix_push_devices_session_id");
 
                     b.HasIndex("Token")
                         .IsUnique()

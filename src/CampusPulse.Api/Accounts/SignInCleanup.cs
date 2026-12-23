@@ -7,7 +7,8 @@ namespace CampusPulse.Api.Accounts;
 /// <summary>
 /// Deletes what sign-in no longer needs, once an hour: refresh tokens past their expiry (a revoked one is kept until
 /// then, so showing it again is still recognised as reuse), and an address's code row a day after its last code (the
-/// per-address daily limit counts the codes of that day). Logs counts only.
+/// per-address daily limit counts the codes of that day). With the tokens, the push devices of sessions that expired
+/// (<see cref="Sessions.ForgetDevicesAsync"/>). Logs counts only.
 /// </summary>
 public sealed partial class SignInCleanup(IServiceScopeFactory scopes, TimeProvider time, ILogger<SignInCleanup> logger) : BackgroundService
 {
@@ -36,6 +37,7 @@ public sealed partial class SignInCleanup(IServiceScopeFactory scopes, TimeProvi
         var db = scope.ServiceProvider.GetRequiredService<CampusPulseDbContext>();
         var now = time.GetUtcNow();
         var tokens = await db.RefreshTokens.Where(t => t.ExpiresAt < now).ExecuteDeleteAsync(cancellationToken);
+        await Sessions.ForgetDevicesAsync(db, now, cancellationToken);
         var dayAgo = now - EmailSignInCode.DailyWindow;
         var codes = await db.EmailSignInCodes.Where(c => c.CreatedAt < dayAgo && c.ExpiresAt < now).ExecuteDeleteAsync(cancellationToken);
         if (tokens + codes > 0)

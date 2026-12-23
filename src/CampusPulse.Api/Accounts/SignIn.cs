@@ -273,7 +273,7 @@ public static class SignIn
     /// presented token, <see cref="CampusPulseTokens.NextRefreshToken"/>), so a family never has two live tokens and every
     /// answer the client may keep holds the live one.</summary>
     public static async Task<(RefreshResult Result, TokenResponse? Response)> RefreshAsync(CampusPulseDbContext db, CampusPulseTokens tokens,
-        string presented, DateTimeOffset now, CancellationToken cancellationToken)
+        EndedSessions ended, string presented, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var hash = RefreshToken.HashOf(presented);
         var userId = await db.RefreshTokens.Where(t => t.TokenHash == hash).Select(t => (Guid?)t.UserId).SingleOrDefaultAsync(cancellationToken);
@@ -302,7 +302,7 @@ public static class SignIn
             var replacement = await db.RefreshTokens.SingleOrDefaultAsync(t => t.TokenHash == row.ReplacedByHash, cancellationToken);
             if (!row.MayRetry(replacement, now) || replacement!.TokenHash != RefreshToken.HashOf(refreshToken))
             {
-                await RevokeFamilyAsync(db, row.FamilyId, now, cancellationToken);
+                await Sessions.EndAsync(db, ended, [row.FamilyId], now, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return (RefreshResult.Reused, null);
             }
@@ -327,20 +327,22 @@ public static class SignIn
             await MeResponse.OfAsync(db, user, cancellationToken)));
     }
 
-    /// <summary>Signs a session out: revokes the family of <paramref name="presented"/>, if it is one of ours.</summary>
-    public static async Task SignOutAsync(CampusPulseDbContext db, string presented, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>Signs a session out: ends that of <paramref name="presented"/>, if it is one of ours.</summary>
+    public static async Task SignOutAsync(CampusPulseDbContext db, EndedSessions ended, string presented, DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
         var hash = RefreshToken.HashOf(presented);
-        var family = await db.RefreshTokens.Where(t => t.TokenHash == hash).Select(t => (Guid?)t.FamilyId).SingleOrDefaultAsync(cancellationToken);
-        if (family is { } familyId)
+        var session = await db.RefreshTokens.Where(t => t.TokenHash == hash).Select(t => new { t.UserId, t.FamilyId }).SingleOrDefaultAsync(cancellationToken);
+        if (session is null)
         {
-            await RevokeFamilyAsync(db, familyId, now, cancellationToken);
+            return;
         }
-    }
 
-    private static Task<int> RevokeFamilyAsync(CampusPulseDbContext db, Guid familyId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        db.RefreshTokens.Where(t => t.FamilyId == familyId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAt, now), cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await Sessions.LockAccountAsync(db, session.UserId, cancellationToken);
+        await Sessions.EndAsync(db, ended, [session.FamilyId], now, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
 
     internal static bool IsUniqueViolation(DbUpdateException e) => UniqueViolation(e) is not null;
 

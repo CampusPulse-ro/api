@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using CampusPulse.Api.Accounts;
 using CampusPulse.Api.Users;
 using CampusPulse.Domain.Push;
 using CampusPulse.Infrastructure;
@@ -67,6 +68,7 @@ public static class PushEndpoints
     /// Registers the app's push token for the signed-in student: 201 when it's new, 200 when it was
     /// known (its last-registered time is refreshed, and if another student had it, it moves to this
     /// one). 400 unless it is an Expo push token, 404 without an account (like <c>GET /me</c>). A
+    /// The device belongs to the session that registers it and goes when that ends (<see cref="Sessions"/>). A
     /// student keeps at most <see cref="PushDevice.MaxPerUser"/> devices: registering one more drops
     /// the least recently registered.
     /// </summary>
@@ -90,7 +92,8 @@ public static class PushEndpoints
                     return MeEndpoint.NoAccount();
                 }
 
-                return await RegisterOnceAsync(request, userId, db, time.GetUtcNow(), cancellationToken);
+                return await RegisterOnceAsync(request, userId, await Sessions.OfAsync(db, principal, cancellationToken), db, time.GetUtcNow(),
+                    cancellationToken);
             }
             catch (DbUpdateException e) when (attempt == 1 && (e is DbUpdateConcurrencyException
                 || e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }))
@@ -105,7 +108,7 @@ public static class PushEndpoints
     }
 
     private static async Task<Results<Created<DeviceResponse>, Ok<DeviceResponse>, ProblemHttpResult>> RegisterOnceAsync(
-        RegisterDeviceRequest request, Guid userId, CampusPulseDbContext db, DateTimeOffset now,
+        RegisterDeviceRequest request, Guid userId, Guid? sessionId, CampusPulseDbContext db, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -124,12 +127,12 @@ public static class PushEndpoints
         var created = device is null;
         if (device is null)
         {
-            device = new PushDevice(user.Id, request.Token, request.Platform, now, request.Channels);
+            device = new PushDevice(user.Id, request.Token, request.Platform, now, request.Channels, sessionId);
             db.PushDevices.Add(device);
         }
         else
         {
-            device.Register(user.Id, request.Platform, now, request.Channels);
+            device.Register(user.Id, request.Platform, now, request.Channels, sessionId);
         }
 
         await db.SaveChangesAsync(cancellationToken);

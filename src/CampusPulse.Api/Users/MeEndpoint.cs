@@ -81,6 +81,7 @@ public static partial class MeEndpoint
             .Produces(StatusCodes.Status401Unauthorized);
 
         app.MapUptUnlink();
+        app.MapSessions();
         app.MapAccountEmail();
         return app;
     }

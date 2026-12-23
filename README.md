@@ -100,6 +100,7 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
 | `POST /auth/microsoft/reconnect/verify` | none | `{ "accessToken": "<Entra token>", "code": "123456" }` → **200** `TokenResponse` as that account, UPT linked again (also when the UPT account is linked already, e.g. a double tap: it signs in as `POST /auth/microsoft` would). **400** `invalid-code` / `code-burned`, **409** `nothing-to-reconnect` (never unlinked) / `already-linked` (that account has linked another UPT account since), **422** `microsoft-token-invalid` |
 | `POST /auth/refresh` | none | `{ "refreshToken": "…" }` → **200** `TokenResponse` with **both tokens new**; the old refresh token stops working. **401** `refresh-invalid`: expired, revoked, or already used (then its whole session is revoked): sign out |
 | `POST /auth/sign-out` | none | `{ "refreshToken": "…" }` → **204**, also for an unknown or revoked token. Ends that session |
+| `POST /me/sessions/sign-out-others` | bearer | → **200** `{ "signedOut": 2 }`: every other session of the account ended ([sessions](#sessions)). **409** `session-unknown` when the access token doesn't say its session (an Entra token): refresh, then ask again |
 | `GET /me` | bearer | → **200** `Me`; **404** `account-gone` when the account is gone (every per-student endpoint answers this) |
 | `POST /me` | bearer | installed apps only (Entra token): creates the account (**201**) or returns it (**200**), by the rules of `POST /auth/microsoft`: **409** `upt-previously-linked` too. With our token: **200**, or **404** once deleted |
 | `DELETE /me` | bearer | → **204**, also when there was nothing to delete (see [Data](#data)) |
@@ -165,6 +166,10 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
   may keep holds the live one. The replacement counts as received once its access token is used (`received_at`), so **store
   the refresh token before using the access token**; after that, or once it was refreshed itself, the old one signs the
   device out. Clients still refresh one request at a time.
+- <a id="sessions"></a>**Ending a session** (one family; signed out, its token reused, `sign-out-others`, or **another device changed the
+  account's email**) revokes its refresh token, refuses its access tokens at once (`EndedSessions`, in memory for as long
+  as they could live) and forgets the **push device** it registered (`push_devices.session_id`, #167). The devices of a
+  session that expired unused go with the hourly job.
 - Logged as counts only (`Email code sent (SignIn)`, with `ReconnectUpt`, `AddEmail`, `ChangeEmail` or `ConfirmEmailChange` for the other flows, `Signed in with UPT (new account: True)`, `A refresh token was used
   again: its session was revoked`): never a code, a token or an address. An hourly job deletes expired refresh tokens
   and an address's code row a day after its last code.
@@ -271,6 +276,9 @@ clients don't send the student back to sign in) and `/auth/microsoft` answers 50
   before `accessTokenExpiresAt` and retry once on a 401. **One refresh at a time** (a retry of a lost refresh within a
   minute is fine). When refresh answers 401, sign out
   locally. On sign-out call `POST /auth/sign-out` with the refresh token, then drop both.
+- **Offer "sign out other devices"** in the account settings (`POST /me/sessions/sign-out-others`), after a confirmation;
+  changing the email does it by itself, so say so there. After either, the app registers for push again
+  (`POST /me/devices`).
 - **Link UPT:** run the Microsoft flow, then `POST /me/identities/upt-microsoft` with its access token. Unlink with
   `DELETE`, after a confirmation; the server refuses unlinking the last sign-in method (`last-sign-in-method`): offer
   "add an email" (`/me/email/start` → code → `/me/email/verify`) first.
@@ -503,7 +511,8 @@ Every endpoint needs sign-in, and the first and last need an account (404 like `
   `ExponentPushToken[…]` or `ExpoPushToken[…]` (letters, digits, `_`, `-`), and **400** too when
   `platform` is missing or isn't one of the two names (a number isn't accepted). A token registered by
   another student moves to this one (another student signed in on the same phone). A student
-  keeps at most **10** devices: registering an 11th drops the least recently registered.
+  keeps at most **10** devices: registering an 11th drops the least recently registered. The device belongs to the
+  session that registered it last and goes when that ends ([sessions](#sessions)).
 - `DELETE /me/devices` `{ token }`: forgets that device. **204** for any token, also one that isn't
   the student's (nothing happens), so the answer doesn't tell whose a token is; **400** only when the
   body isn't `{ token }`. The token goes in the
