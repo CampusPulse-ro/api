@@ -91,6 +91,12 @@ public sealed class FakeMoodle : HttpMessageHandler
         /// <summary>When it was last changed (Unix seconds); every save and submit moves it on.</summary>
         public long ModifiedAt { get; set; } = 1764100000;
 
+        /// <summary>On a group assignment: the group's record (<c>teamsubmission</c>), this one being the student's own.</summary>
+        public Submission? Team { get; set; }
+
+        /// <summary>The student's group (null: the "default group"), and who in it still has to submit.</summary>
+        public (long? Id, long[] Waiting) Group { get; set; } = (null, []);
+
         /// <summary>The student's extension (Unix seconds), as <c>lastattempt.extensionduedate</c>.</summary>
         public long? ExtensionDue { get; set; }
     }
@@ -475,74 +481,12 @@ public sealed class FakeMoodle : HttpMessageHandler
         }
 
         var s = Submissions.TryGetValue(assignmentId, out var found) ? found : Submissions[assignmentId] = new Submission();
-        return Json(new JsonObject
+        var answer = new JsonObject
         {
             ["lastattempt"] = new JsonObject
             {
-                ["submission"] = new JsonObject
-                {
-                    ["id"] = assignmentId * 10,
-                    ["userid"] = 3,
-                    ["attemptnumber"] = 0,
-                    ["timecreated"] = 1764000000,
-                    ["timemodified"] = s.ModifiedAt,
-                    ["status"] = s.Status,
-                    ["groupid"] = 0,
-                    ["assignment"] = assignmentId,
-                    ["latest"] = 1,
-                    ["plugins"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["type"] = "file",
-                            ["name"] = "File submissions",
-                            ["fileareas"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["area"] = "submission_files",
-                                    ["files"] = new JsonArray([.. s.Files.Select(f => (JsonNode)new JsonObject
-                                    {
-                                        ["filename"] = f.Name,
-                                        ["filepath"] = "/",
-                                        ["filesize"] = f.Bytes,
-                                        ["fileurl"] = "https://cv.test" + SubmittedFilePath(assignmentId, f.Name),
-                                        ["timemodified"] = 1764100000,
-                                        ["mimetype"] = f.Name.EndsWith(".pdf", StringComparison.Ordinal) ? "application/pdf" : "text/plain",
-                                        ["isexternalfile"] = false,
-                                    })]),
-                                },
-                            },
-                        },
-                        new JsonObject
-                        {
-                            ["type"] = "onlinetext",
-                            ["name"] = "Online text",
-                            ["fileareas"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["area"] = "submissions_onlinetext",
-                                    ["files"] = new JsonArray([.. s.TextFiles.Select(f => (JsonNode)new JsonObject
-                                    {
-                                        ["filename"] = f, ["filepath"] = "/", ["filesize"] = 10, ["fileurl"] = TextFileBase(assignmentId) + f,
-                                        ["timemodified"] = 1764100000, ["mimetype"] = "image/png", ["isexternalfile"] = false,
-                                    })]),
-                                },
-                            },
-                            ["editorfields"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["name"] = "onlinetext", ["description"] = "Online text", ["format"] = 1,
-                                    // Moodle's web service never gives the stored marker (measured): it writes the files' address.
-                                    ["text"] = s.TextHtml.Replace("@@PLUGINFILE@@/", TextFileBase(assignmentId), StringComparison.Ordinal),
-                                },
-                            },
-                        },
-                    },
-                },
-                ["submissiongroupmemberswhoneedtosubmit"] = new JsonArray(),
+                ["submission"] = Record(s, assignmentId, assignmentId * 10, null),
+                ["submissiongroupmemberswhoneedtosubmit"] = new JsonArray([.. s.Group.Waiting.Select(w => (JsonNode)w)]),
                 ["submissionsenabled"] = true,
                 ["locked"] = s.Locked,
                 ["graded"] = false,
@@ -556,8 +500,82 @@ public sealed class FakeMoodle : HttpMessageHandler
                 ["usergroups"] = new JsonArray(),
             },
             ["warnings"] = new JsonArray(),
-        });
+        };
+        if (s.Team is { } team)
+        {
+            answer["lastattempt"]!["teamsubmission"] = Record(team, assignmentId, assignmentId * 10 + 1, s.Group.Id ?? 0);
+            if (s.Group.Id is { } group)
+            {
+                answer["lastattempt"]!["submissiongroup"] = group; // absent for the default group (measured)
+            }
+        }
+
+        return Json(answer);
     }
+
+    private static JsonObject Record(Submission s, long assignmentId, long id, long? group) => new JsonObject
+    {
+        ["id"] = id,
+        ["userid"] = group is null ? 3 : 0,
+        ["attemptnumber"] = 0,
+        ["timecreated"] = 1764000000,
+        ["timemodified"] = s.ModifiedAt,
+        ["status"] = s.Status,
+        ["groupid"] = group ?? 0,
+        ["assignment"] = assignmentId,
+        ["latest"] = 1,
+        ["plugins"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["type"] = "file",
+                    ["name"] = "File submissions",
+                    ["fileareas"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["area"] = "submission_files",
+                            ["files"] = new JsonArray([.. s.Files.Select(f => (JsonNode)new JsonObject
+                            {
+                                ["filename"] = f.Name,
+                                ["filepath"] = "/",
+                                ["filesize"] = f.Bytes,
+                                ["fileurl"] = "https://cv.test" + SubmittedFilePath(assignmentId, f.Name),
+                                ["timemodified"] = 1764100000,
+                                ["mimetype"] = f.Name.EndsWith(".pdf", StringComparison.Ordinal) ? "application/pdf" : "text/plain",
+                                ["isexternalfile"] = false,
+                            })]),
+                        },
+                    },
+                },
+                new JsonObject
+                {
+                    ["type"] = "onlinetext",
+                    ["name"] = "Online text",
+                    ["fileareas"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["area"] = "submissions_onlinetext",
+                            ["files"] = new JsonArray([.. s.TextFiles.Select(f => (JsonNode)new JsonObject
+                            {
+                                ["filename"] = f, ["filepath"] = "/", ["filesize"] = 10, ["fileurl"] = TextFileBase(assignmentId) + f,
+                                ["timemodified"] = 1764100000, ["mimetype"] = "image/png", ["isexternalfile"] = false,
+                            })]),
+                        },
+                    },
+                    ["editorfields"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["name"] = "onlinetext", ["description"] = "Online text", ["format"] = 1,
+                            // Moodle's web service never gives the stored marker (measured): it writes the files' address.
+                            ["text"] = s.TextHtml.Replace("@@PLUGINFILE@@/", TextFileBase(assignmentId), StringComparison.Ordinal),
+                        },
+                    },
+                },
+            },
+    };
 
     /// <summary>As Moodle 5.2 does it (measured on the test Moodle): the word limit is enforced, the file rules aren't; a
     /// save with files_filemanager replaces the files, one without keeps them; an assignment with an online text needs
