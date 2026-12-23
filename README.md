@@ -794,7 +794,7 @@ when the Pi is busy).
 - **A preview is made once per file content** and shared: the worker fetches the file with the asking student's own
   connection, hashes it (SHA-256) while it streams, and remembers which content that file's URL, modified time and size
   are. A content already converted (or failed as above, or password-protected) isn't converted again,
-  whoever asks. **A file linked in a text** (a description, a page, a post) has no modified time: what it held is remembered
+  whoever asks. Content and type (the extension) together: a copy under another extension has a preview of its own. **A file linked in a text** (a description, a page, a post) has no modified time: what it held is remembered
   per student and trusted for 10 minutes, then fetched again when its preview is asked for (POST), so a file replaced under
   the same name shows; a client keeps its own copy no longer than that either. A student reaches a preview only through their own file id (the file proxy's check), so a PDF is
   shown only to students whose own course listing names that file; the hash is never shown (the `ETag` is per student).

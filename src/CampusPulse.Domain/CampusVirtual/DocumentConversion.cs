@@ -10,8 +10,8 @@ public enum PreviewOutcome
 }
 
 /// <summary>
-/// The PDF of one file content, by the SHA-256 of its bytes (CampusPulse-ro/api#86, UX spec 04 §4.3): converted once and
-/// shared by every student whose own course contents list a file with those bytes (the file proxy's check, per student,
+/// The PDF of one file content, by the SHA-256 of its bytes and its type together (CampusPulse-ro/api#86, UX spec 04 §4.3; #245):
+/// converted once and shared by every student whose own course contents list a file of that type with those bytes (the file proxy's check, per student,
 /// stays). The PDF itself is on disk in the converter's cache (no backup); this row is its index, with the LibreOffice
 /// build that made it or failed, and when it was last opened (the cache drops the least recently used past its cap).
 /// A student's own file (a hand-in, its feedback: <see cref="UserId"/>) is kept a day, as an upload is, and goes with their
@@ -68,7 +68,7 @@ public sealed class DocumentPreview
 
 /// <summary>
 /// What a Campus Virtual file's bytes were when the converter last fetched them: its source key (the SHA-256 of its URL,
-/// modified time and size, as Campus Virtual lists it) → the SHA-256 of its content (the URL → hash map). A file that
+/// modified time and size, as Campus Virtual lists it) → the key of its content's <see cref="DocumentPreview"/>. A file that
 /// changes on Campus Virtual lists a new modified time, so a new key. A file Campus Virtual gives no modified time for (linked in a
 /// text) has a key per student, trusted for minutes after <see cref="SeenAt"/>. Goes with its content's preview.
 /// </summary>

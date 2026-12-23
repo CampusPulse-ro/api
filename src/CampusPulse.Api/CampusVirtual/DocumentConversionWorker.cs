@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -190,6 +191,10 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
                 }
             }
 
+            // What comes out depends on the type too: whether it takes a password, and how LibreOffice reads it. A copy under another
+            // extension has a preview of its own, so that it never says anything about the original (api#245).
+            sha256 = KeyOf(sha256, job.Extension);
+
             // A student's own file that a course has too (a template handed in as it was) is the course's from now on. In one
             // statement: from the moment the course's file has this content, its preview is no longer one that goes after a day.
             await db.Database.ExecuteSqlRawAsync("""
@@ -248,6 +253,9 @@ public sealed partial class DocumentConversionWorker(IServiceScopeFactory scopes
             }
         }
     }
+
+    /// <summary>What a preview is kept under: the content's SHA-256 and the type it is read as.</summary>
+    public static byte[] KeyOf(byte[] contentSha256, string extension) => SHA256.HashData([.. contentSha256, .. Encoding.ASCII.GetBytes(extension.ToLowerInvariant())]);
 
     /// <summary>A file's SHA-256 and size.</summary>
     private static async Task<(byte[] Sha256, long Size)> HashAsync(string path, CancellationToken cancellationToken)
