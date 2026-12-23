@@ -1593,6 +1593,13 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("character varying(320)")
                         .HasColumnName("email");
 
+                    b.PrimitiveCollection<List<string>>("AttemptNetworks")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("attempt_networks")
+                        .HasDefaultValueSql("'{}'");
+
                     b.Property<int>("Attempts")
                         .HasColumnType("integer")
                         .HasColumnName("attempts");
@@ -1614,6 +1621,13 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("bytea")
                         .HasColumnName("salt");
+
+                    b.PrimitiveCollection<List<string>>("SendNetworks")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("send_networks")
+                        .HasDefaultValueSql("'{}'");
 
                     b.PrimitiveCollection<List<DateTimeOffset>>("Sends")
                         .IsRequired()

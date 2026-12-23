@@ -1,5 +1,7 @@
 using System.Globalization;
 using CampusPulse.Api.Accounts.Email;
+using CampusPulse.Api.Auth;
+using CampusPulse.Api.RateLimiting;
 using CampusPulse.Domain.Users;
 using CampusPulse.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -18,6 +20,10 @@ internal static partial class EmailCodes
 {
     /// <summary>The 202 of every start: how long the code is valid, and when the app may offer to send another.</summary>
     internal static EmailStartResponse Started => new((int)EmailSignInCode.Lifetime.TotalSeconds, AuthEndpoints.ResendAfterSeconds);
+
+    /// <summary>The network a request comes from, as codes are counted by (<see cref="EmailSignInCode"/>).</summary>
+    private static string NetworkOf(HttpContext context) =>
+        context.RequestServices.GetRequiredService<CampusPulseTokens>().NetworkMark(RateLimitSetup.AddressKey(context.Connection.RemoteIpAddress));
 
     /// <summary>One code email: the address (normalized), the email's language and purpose, and for
     /// <see cref="CodePurpose.ConfirmEmailChange"/> the address the account's email would change to (named, masked).</summary>
@@ -50,7 +56,7 @@ internal static partial class EmailCodes
             return Unavailable("No email sender is configured on this server.");
         }
 
-        var now = time.GetUtcNow();
+        var (now, network) = (time.GetUtcNow(), NetworkOf(context));
         var issued = new List<(CodeEmail Email, string Code, EmailSignInCode.Replaced Replaced)>();
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -61,7 +67,7 @@ internal static partial class EmailCodes
             }
 
             // All checked before any is issued: a refusal leaves nothing changed, in the database or in the context.
-            if (rows.Select(r => r.Row.SendRefusal(now)).Max() is { } wait)
+            if (rows.Select(r => r.Row.SendRefusal(network, now)).Max() is { } wait)
             {
                 var seconds = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds));
                 context.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
@@ -72,7 +78,7 @@ internal static partial class EmailCodes
             foreach (var (email, row) in rows)
             {
                 var code = EmailSignInCode.NewCode();
-                issued.Add((email, code, row.Issue(code, now)));
+                issued.Add((email, code, row.Issue(code, network, now)));
             }
 
             await db.SaveChangesAsync(cancellationToken);
@@ -145,7 +151,7 @@ internal static partial class EmailCodes
     /// counts).</para>
     /// </summary>
     internal static async Task<ProblemHttpResult?> CheckAsync(CampusPulseDbContext db, string email, string? code, CodePurpose purpose,
-        DateTimeOffset now, ILogger logger, CancellationToken cancellationToken)
+        DateTimeOffset now, HttpContext context, ILogger logger, CancellationToken cancellationToken)
     {
         var alone = db.Database.CurrentTransaction is null;
         CodeCheck check;
@@ -153,7 +159,7 @@ internal static partial class EmailCodes
         try
         {
             var row = await LockAsync(db, email, create: false, cancellationToken);
-            check = row?.Check(EmailSignInCode.Clean(code), now) ?? CodeCheck.Invalid;
+            check = row?.Check(EmailSignInCode.Clean(code), NetworkOf(context), now) ?? CodeCheck.Invalid;
             await db.SaveChangesAsync(cancellationToken);
             if (transaction is not null)
             {
@@ -197,7 +203,7 @@ internal static partial class EmailCodes
     /// helps, as for a burned one (#77).
     /// </summary>
     internal static async Task<IReadOnlyList<(CodeCheck Check, bool Expired)>> CheckAllAsync(CampusPulseDbContext db,
-        IReadOnlyList<(string Email, string? Code, CodePurpose Purpose)> codes, DateTimeOffset now, ILogger logger,
+        IReadOnlyList<(string Email, string? Code, CodePurpose Purpose)> codes, DateTimeOffset now, HttpContext context, ILogger logger,
         CancellationToken cancellationToken)
     {
         var rows = new Dictionary<string, EmailSignInCode?>(StringComparer.Ordinal);
@@ -207,10 +213,11 @@ internal static partial class EmailCodes
         }
 
         var typed = codes.Select(c => (c.Email, Code: EmailSignInCode.Clean(c.Code), c.Purpose)).ToList();
-        var right = typed.Select(c => rows[c.Email]?.Matches(c.Code, now) == true).ToList();
+        var network = NetworkOf(context);
+        var right = typed.Select(c => rows[c.Email]?.Matches(c.Code, network, now) == true).ToList();
         var live = typed.Select(c => rows[c.Email]?.IsLive(now) == true).ToList();
         var allRight = right.All(r => r);
-        var checks = typed.Select((c, i) => allRight || !right[i] ? rows[c.Email]?.Check(c.Code, now) ?? CodeCheck.Invalid : CodeCheck.Accepted)
+        var checks = typed.Select((c, i) => allRight || !right[i] ? rows[c.Email]?.Check(c.Code, network, now) ?? CodeCheck.Invalid : CodeCheck.Accepted)
             .ToList();
         await db.SaveChangesAsync(cancellationToken);
         for (var i = 0; i < checks.Count; i++)

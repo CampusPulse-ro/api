@@ -256,6 +256,50 @@ public sealed class EmailSignInTests(PostgresAppFactory factory) : IClassFixture
         Assert.Equal(HttpStatusCode.Accepted, (await app.StartEmail(email)).StatusCode);
     }
 
+    /// <summary>An address's codes and wrong tries are counted per network, seen through nginx's <c>X-Forwarded-For</c>; only a mark
+    /// of the network is kept.</summary>
+    [PostgresFact]
+    public async Task One_networks_requests_and_tries_leave_anothers()
+    {
+        using var app = new AccountsApp(factory);
+        var email = AccountsApp.NewEmail();
+        async Task<(int Status, string? Type)> From(string client, string path, object body)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, options: AccountsApp.Json) };
+            request.Headers.Add("X-Forwarded-For", client);
+            var response = await app.Client.SendAsync(request);
+            return ((int)response.StatusCode,
+                (await response.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("type", out var type) ? type.GetString() : null);
+        }
+
+        const string campus = "203.0.113.7", home = "198.51.100.20";
+        var start = new { email, language = "en" };
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(202, (await From(campus, "/auth/email/start", start)).Status);
+        }
+
+        Assert.Equal((429, "too-many-codes"), await From(campus, "/auth/email/start", start));
+        Assert.Equal(202, (await From(home, "/auth/email/start", start)).Status);
+        var code = app.Email.CodeFor(email);
+        var wrong = new { email, code = code == "000000" ? "111111" : "000000" };
+        for (var i = 0; i < 5; i++)
+        {
+            await From(campus, "/auth/email/verify", wrong);
+        }
+
+        Assert.Equal((400, "code-burned"), await From(campus, "/auth/email/verify", new { email, code }));
+        await using (var db = factory.CreateDbContext())
+        {
+            var row = await db.EmailSignInCodes.SingleAsync(c => c.Email == email);
+            Assert.Equal((4, 5), (row.SendNetworks.Count, row.AttemptNetworks.Count));
+            Assert.All(row.SendNetworks.Concat(row.AttemptNetworks), n => Assert.Matches("^[0-9a-f]{16}$", n));
+            Assert.Equal(2, row.SendNetworks.Distinct().Count());
+        }
+
+        Assert.Equal(200, (await From(home, "/auth/email/verify", new { email, code })).Status);
+    }
+
     /// <summary>Per client IP: each start sends an email, so they're limited per hour (here 2; 20 by default).</summary>
     [PostgresFact]
     public async Task Starts_are_limited_per_client_address()
@@ -272,7 +316,7 @@ public sealed class EmailSignInTests(PostgresAppFactory factory) : IClassFixture
         Assert.Equal((HttpStatusCode.TooManyRequests, "rate-limited"), await AccountsApp.Problem(responses[2]));
     }
 
-    /// <summary>Every /auth call takes from a per-IP bucket of its own (here 3; 60 a minute by default), not from the
+    /// <summary>Every /auth call takes from a per-IP bucket of its own (here 3; 300 a minute by default), not from the
     /// write bucket.</summary>
     [PostgresFact]
     public async Task Auth_calls_have_their_own_per_address_limit()

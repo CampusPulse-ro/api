@@ -138,7 +138,7 @@ public static partial class UptUnlinkEndpoints
     /// (a double tap) or no code is needed any more. 400 <c>invalid-code</c> / <c>code-burned</c> as for email sign-in; the
     /// refusals of <see cref="Unlink"/>. The code's use and the unlink commit together.</summary>
     internal static async Task<Results<NoContent, ProblemHttpResult>> Verify(UnlinkUptVerifyRequest request, ClaimsPrincipal principal,
-        CampusPulseDbContext db, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
+        CampusPulseDbContext db, TimeProvider time, HttpContext http, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var before = await Caller.Users(db, principal).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
         if (before is null)
@@ -164,7 +164,7 @@ public static partial class UptUnlinkEndpoints
         var now = time.GetUtcNow();
         // The code first, then the account, as an email change locks them.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (await EmailCodes.CheckAsync(db, earlier, request.Code, CodePurpose.UnlinkUpt, now, loggers.CreateLogger(AuthEndpoints.LogCategory),
+        if (await EmailCodes.CheckAsync(db, earlier, request.Code, CodePurpose.UnlinkUpt, now, http, loggers.CreateLogger(AuthEndpoints.LogCategory),
                 cancellationToken) is { } wrong)
         {
             await transaction.CommitAsync(cancellationToken); // the attempt counts

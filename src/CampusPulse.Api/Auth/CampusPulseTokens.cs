@@ -26,6 +26,13 @@ public sealed class CampusPulseTokens(SymmetricSecurityKey? key, TimeProvider ti
 
     public bool IsConfigured => key is not null;
 
+    private static readonly byte[] ProcessKey = RandomNumberGenerator.GetBytes(32);
+
+    /// <summary>A mark of a client's network (<paramref name="address"/>) to count by, which says nothing of the address without the
+    /// signing key: 16 hex digits of an HMAC under a key derived from it (no key: one of this process's).</summary>
+    public string NetworkMark(string address) => Convert.ToHexStringLower(HMACSHA256.HashData(
+        key is null ? ProcessKey : HMACSHA256.HashData(key.Key, "campuspulse network mark v1"u8), System.Text.Encoding.UTF8.GetBytes(address)).AsSpan(0, 8));
+
     /// <summary>The refresh token that replaces <paramref name="presented"/>: an HMAC of it under a key derived from the
     /// signing key, so it is unguessable without the server's key yet the same every time. A retry of a refresh whose
     /// answer got lost therefore gets the very token that answer held: one live token per family, whichever answer the

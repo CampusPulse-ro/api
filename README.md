@@ -40,8 +40,8 @@ Environment variables only:
 | `Push__Expo__AccessToken` | optional: an Expo access token, sent as `Authorization: Bearer` to Expo's push API. Needed only once "enhanced security for push notifications" is turned on for the Expo project |
 | `Reminders__Enabled` | `false` stops sending class reminders (see [Class reminders](#class-reminders)); default `true`. The tests turn it off |
 | `RateLimits__Enabled` | `false` turns the rate limits off (load tests, an emergency); default `true`. See [Rate limits](#rate-limits) |
-| `RateLimits__<bucket>__Burst`, `RateLimits__<bucket>__PerMinute` | the token buckets: `SignedIn` (per student) 100 / 100, `Anonymous` (per client IP) 300 / 300, `Writes` 30 / 30, `Auth` (`/auth/*`, per client IP) 60 / 60, `Account` (`POST`/`DELETE /me`, linking UPT) 10 / 1, `CampusVirtual` (`/me/campus-virtual*`, per student) 60 / 30, `CampusVirtualFiles` (`/me/campus-virtual/files/*` and file links, per student; instead of `CampusVirtual`) 120 / 120. A value below 1 fails the start |
-| `RateLimits__EmailStart__Limit`, `RateLimits__EmailStart__WindowMinutes` | `POST /auth/email/start` per client IP: 20 an hour by default. Raise it for an event where many students share one network (a lab, the dorms); the per-address limits stay |
+| `RateLimits__<bucket>__Burst`, `RateLimits__<bucket>__PerMinute` | the token buckets: `SignedIn` (per student) 100 / 100, `Anonymous` (per client IP) 300 / 300, `Writes` 30 / 30, `Auth` (`/auth/*`, per client IP) 300 / 300, `Account` (`POST`/`DELETE /me`, linking UPT) 10 / 1, `CampusVirtual` (`/me/campus-virtual*`, per student) 60 / 30, `CampusVirtualFiles` (`/me/campus-virtual/files/*` and file links, per student; instead of `CampusVirtual`) 120 / 120. A value below 1 fails the start |
+| `RateLimits__EmailStart__Limit`, `RateLimits__EmailStart__WindowMinutes` | `POST /auth/email/start` per client IP: 20 an hour by default, to be 200 (a campus shares one address) once the email plan allows it; the per-address limits stay |
 | `TimetableCache__VersionCheckSeconds` | how often, at most, the cached timetable asks the database whether an import ran; default `10` (see [Timetable cache](#timetable-cache)) |
 | `Limits__MaxRequestBodyBytes` | the largest request body Kestrel takes; default `16384` (16 KiB). Larger is a 413 ProblemDetails. A Campus Virtual submission has its own (`CampusVirtual__MaxSubmissionBytes`) |
 | `Limits__RequestTimeoutSeconds` | a request running longer is cancelled and answered 504 ProblemDetails; default `30` |
@@ -141,8 +141,8 @@ a query parameter of the wrong type) is **400** `invalid-request`, and a body ov
   address's local part; linking UPT sets the UPT name. It changes only when the student changes it
   (`/me/email/change/*`), never by a sign-in.
 - **Codes:** 6 digits, valid **10 minutes**, **5 wrong attempts** then burned; a new code replaces the last; only a
-  salted SHA-256 is stored. An address gets **3 codes per 15 minutes and 10 a day**; `/auth/email/start` is also
-  limited per client IP (20 an hour), and every `/auth/*` call (60 a minute per IP): see [Rate limits](#rate-limits).
+  salted SHA-256 is stored. An address gets **3 codes per 15 minutes and 10 a day**, both counted per network;
+  `/auth/email/start` is also limited per client IP (20 an hour), and every `/auth/*` call (300 a minute per IP): see [Rate limits](#rate-limits).
 - **Email sign-in finds** the account with that verified email; else one without an email whose linked UPT account has
   it (a UPT address; it becomes the account's email); else, when an account's email was **changed away** from it,
   **409 `account-uses-another-email`** with that account's email masked (`emailHint`) and whether it has UPT linked
@@ -1461,16 +1461,17 @@ ASP.NET Core's rate limiter with token buckets in memory (`RateLimitSetup`). A b
 | `SignedIn` | student (the account, or for a UPT Entra bearer its `oid`) | 100 / 100 | every request with a valid token, and every Campus Virtual file link whose signature holds (as its student) |
 | `Anonymous` | client IP (an IPv6 address by its /64) | 300 / 300 | every request without one: readiness checks, the contract, refused tokens, `/auth/*`, file links whose signature fails |
 | `Writes` | student, else IP | 30 / 30 | every POST, PUT, PATCH, DELETE outside `/auth`, first |
-| `Auth` | client IP | 60 / 60 | every `/auth/*` request, first (instead of `Writes`: signing in is anonymous, and a shared network shouldn't share 30 a minute) |
+| `Auth` | client IP | 300 / 300 | every `/auth/*` request, first (instead of `Writes`: signing in is anonymous, and a campus's students, who open the app at the same minute, shouldn't share 30) |
 | `Account` | student | 10 / 1 | `POST /me`, `DELETE /me`, `POST`/`DELETE /me/identities/upt-microsoft`, as well |
 | `CampusVirtual` | student | 60 / 30 | every `/me/campus-virtual*` request, as well: each calls cv.upt.ro |
 | `CampusVirtualFiles` | student | 120 / 120 | `/me/campus-virtual/files/*` and file links (`GET /campus-virtual/files/*`, counted as the link's student when its signature holds; one that fails only takes from `Anonymous`), instead of `CampusVirtual`: a viewer reads a PDF or a video in many ranges |
 
 `POST /auth/email/start` is also limited to **20 an hour per client IP** (a fixed window, `RateLimits:EmailStart`), and
-each address to **3 codes per 15 minutes and 10 a day**: that limit is in the database (an address's row in
-`email_sign_in_codes`), so it holds across restarts and instances, and answers 429 `too-many-codes` with `Retry-After`
-until the oldest counted code leaves the window. The per-IP numbers are a guess for one campus behind one NAT: for a
-lab, raise `RateLimits__EmailStart__Limit`.
+one email address to **3 codes per 15 minutes and 10 a day from one network, 20 a day in all**: that limit is in the database
+(an address's row in `email_sign_in_codes`), so it holds across restarts and instances, and answers 429 `too-many-codes`
+with `Retry-After` until the oldest counted code leaves the window. A code takes 5 wrong tries from one network, 10 in all.
+The network (the client's IP, an IPv6 one's /64) is kept as a keyed hash, with the row, for a day after its last code. A campus
+is one client IP: `RateLimits__EmailStart__Limit` goes to 200 once the email plan allows it (signing in with UPT needs no code).
 
 - A refused request is a **429** ProblemDetails of type `rate-limited` with `Retry-After` (seconds), which browsers can
   read (CORS exposes it). The per-address code limit is `too-many-codes`.

@@ -65,12 +65,14 @@ public sealed class RateLimitOptions
     public TokenBucket Writes { get; set; } = new() { Burst = 30, PerMinute = 30 };
 
     /// <summary>Every <c>/auth/</c> call (signing in, refreshing, signing out), per client IP, instead of
-    /// <see cref="Writes"/>.</summary>
-    public TokenBucket Auth { get; set; } = new() { Burst = 60, PerMinute = 60 };
+    /// <see cref="Writes"/>. As large as <see cref="Anonymous"/>: a campus's students open the app at the same minute, each with a
+    /// refresh. What a code may take is limited in the database (<c>EmailSignInCode</c>).</summary>
+    public TokenBucket Auth { get; set; } = new() { Burst = 300, PerMinute = 300 };
 
     /// <summary><c>POST /auth/email/start</c> per client IP, on top of the above: each call sends an email. The
-    /// per-address limits (3 per 15 minutes, 10 a day) are kept in the database. A campus network puts many students
-    /// behind one address, so raise this for a class that signs up together.</summary>
+    /// per-address limits (3 per 15 minutes and 10 a day from one network) are kept in the database. A campus network puts many
+    /// students behind one address, so this goes to 200 once the email plan allows more than its emails a day today; until then
+    /// UPT sign-in, which needs no code, is the way for a class that signs up together.</summary>
     public WindowLimit EmailStart { get; set; } = new() { Limit = 20, WindowMinutes = 60 };
 
     /// <summary><c>POST /me</c> and <c>DELETE /me</c>, per student, on top of the above: a client calls them once per
