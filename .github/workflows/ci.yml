@@ -11,7 +11,7 @@ permissions:
 # A new push supersedes the run in flight for the same branch.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # staging is deployed only from a finished run
 
 jobs:
   build-and-test:
