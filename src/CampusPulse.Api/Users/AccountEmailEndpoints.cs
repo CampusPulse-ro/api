@@ -121,7 +121,7 @@ public static partial class AccountEmailEndpoints
     /// and the refusals of <see cref="Start"/>.
     /// </summary>
     internal static async Task<Results<Ok<MeResponse>, ProblemHttpResult>> Verify(EmailVerifyRequest request, ClaimsPrincipal principal,
-        CampusPulseDbContext db, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
+        CampusPulseDbContext db, TimeProvider time, HttpContext http, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var user = await Caller.Users(db, principal).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
         if (user is null)
@@ -144,7 +144,7 @@ public static partial class AccountEmailEndpoints
         // The code's use and the new email commit together, so a double tap's other request, waiting on the code, finds
         // the address added (#71).
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (await EmailCodes.CheckAsync(db, email, request.Code, CodePurpose.AddEmail, time.GetUtcNow(), logger, cancellationToken) is { } wrong)
+        if (await EmailCodes.CheckAsync(db, email, request.Code, CodePurpose.AddEmail, time.GetUtcNow(), http, logger, cancellationToken) is { } wrong)
         {
             await transaction.CommitAsync(cancellationToken); // the attempt counts
             db.ChangeTracker.Clear();
@@ -240,7 +240,7 @@ public static partial class AccountEmailEndpoints
     /// sent. And the refusals of <see cref="StartChange"/>.</para>
     /// </summary>
     internal static async Task<Results<Ok<MeResponse>, ProblemHttpResult>> VerifyChange(ChangeEmailVerifyRequest request,
-        ClaimsPrincipal principal, CampusPulseDbContext db, EndedSessions ended, IEmailSender sender, TimeProvider time, ILoggerFactory loggers,
+        ClaimsPrincipal principal, CampusPulseDbContext db, EndedSessions ended, IEmailSender sender, TimeProvider time, HttpContext http, ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
         var user = await Caller.Users(db, principal).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
@@ -278,7 +278,7 @@ public static partial class AccountEmailEndpoints
                 codes.Add((current, request.CurrentCode, CodePurpose.ConfirmEmailChange));
             }
 
-            var checks = await EmailCodes.CheckAllAsync(db, codes, time.GetUtcNow(), logger, cancellationToken);
+            var checks = await EmailCodes.CheckAllAsync(db, codes, time.GetUtcNow(), http, logger, cancellationToken);
             if (checks.Any(c => c.Check != CodeCheck.Accepted))
             {
                 await transaction.CommitAsync(cancellationToken); // the attempts count

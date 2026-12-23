@@ -7,13 +7,16 @@ public sealed class EmailSignInCodeTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 23, 8, 0, 0, TimeSpan.Zero);
 
+    // Marks of networks codes are asked for and tried from.
+    private const string Home = "home", Campus = "campus", Mobile = "mobile";
+
     [Fact]
     public void A_code_is_six_digits_and_kept_only_as_a_salted_hash()
     {
         var row = new EmailSignInCode("Ana@Example.com");
         var code = EmailSignInCode.NewCode();
 
-        row.Issue(code, T0);
+        row.Issue(code, Home, T0);
 
         Assert.Matches("^[0-9]{6}$", code);
         Assert.Equal("ana@example.com", row.Email);
@@ -27,35 +30,35 @@ public sealed class EmailSignInCodeTests
     {
         var row = Issued("123456");
 
-        Assert.Equal(CodeCheck.Accepted, row.Check("123456", T0.AddMinutes(9)));
-        Assert.Equal(CodeCheck.Invalid, row.Check("123456", T0.AddMinutes(9)));
+        Assert.Equal(CodeCheck.Accepted, row.Check("123456", Home, T0.AddMinutes(9)));
+        Assert.Equal(CodeCheck.Invalid, row.Check("123456", Home, T0.AddMinutes(9)));
     }
 
     [Fact]
-    public void An_expired_code_is_invalid() => Assert.Equal(CodeCheck.Invalid, Issued("123456").Check("123456", T0.AddMinutes(10)));
+    public void An_expired_code_is_invalid() => Assert.Equal(CodeCheck.Invalid, Issued("123456").Check("123456", Home, T0.AddMinutes(10)));
 
     [Fact]
     public void Five_wrong_attempts_burn_the_code_even_for_the_right_one()
     {
         var row = Issued("123456");
 
-        var results = Enumerable.Range(0, 5).Select(_ => row.Check("000000", T0.AddMinutes(1))).ToList();
+        var results = Enumerable.Range(0, 5).Select(_ => row.Check("000000", Home, T0.AddMinutes(1))).ToList();
 
         Assert.Equal([CodeCheck.Invalid, CodeCheck.Invalid, CodeCheck.Invalid, CodeCheck.Invalid, CodeCheck.Burned], results);
-        Assert.Equal(CodeCheck.Burned, row.Check("123456", T0.AddMinutes(1)));
+        Assert.Equal(CodeCheck.Burned, row.Check("123456", Home, T0.AddMinutes(1)));
     }
 
     [Fact]
     public void A_new_code_replaces_the_last_and_resets_the_attempts()
     {
         var row = Issued("123456");
-        row.Check("000000", T0);
+        row.Check("000000", Home, T0);
 
-        row.Issue("654321", T0.AddMinutes(1));
+        row.Issue("654321", Home, T0.AddMinutes(1));
 
         Assert.Equal(0, row.Attempts);
-        Assert.Equal(CodeCheck.Invalid, row.Check("123456", T0.AddMinutes(2)));
-        Assert.Equal(CodeCheck.Accepted, row.Check("654321", T0.AddMinutes(2)));
+        Assert.Equal(CodeCheck.Invalid, row.Check("123456", Home, T0.AddMinutes(2)));
+        Assert.Equal(CodeCheck.Accepted, row.Check("654321", Home, T0.AddMinutes(2)));
     }
 
     [Fact]
@@ -64,12 +67,12 @@ public sealed class EmailSignInCodeTests
         var row = new EmailSignInCode("ana@example.com");
         foreach (var minute in new[] { 0, 1, 2 })
         {
-            Assert.Null(row.SendRefusal(T0.AddMinutes(minute)));
-            row.Issue("111111", T0.AddMinutes(minute));
+            Assert.Null(row.SendRefusal(Home, T0.AddMinutes(minute)));
+            row.Issue("111111", Home, T0.AddMinutes(minute));
         }
 
-        Assert.Equal(TimeSpan.FromMinutes(12), row.SendRefusal(T0.AddMinutes(3)));
-        Assert.Null(row.SendRefusal(T0.AddMinutes(15)));
+        Assert.Equal(TimeSpan.FromMinutes(12), row.SendRefusal(Home, T0.AddMinutes(3)));
+        Assert.Null(row.SendRefusal(Home, T0.AddMinutes(15)));
     }
 
     [Fact]
@@ -78,25 +81,90 @@ public sealed class EmailSignInCodeTests
         var row = new EmailSignInCode("ana@example.com");
         for (var i = 0; i < 10; i++)
         {
-            row.Issue("111111", T0.AddMinutes(20 * i));
+            row.Issue("111111", Home, T0.AddMinutes(20 * i));
         }
 
-        var refusal = row.SendRefusal(T0.AddMinutes(200));
+        var refusal = row.SendRefusal(Home, T0.AddMinutes(200));
 
         Assert.Equal(TimeSpan.FromDays(1) - TimeSpan.FromMinutes(200), refusal);
-        Assert.Null(row.SendRefusal(T0.AddDays(1)));
+        Assert.Null(row.SendRefusal(Home, T0.AddDays(1)));
+    }
+
+    /// <summary>What one network uses up, another still has, until the address's own limit for a day.</summary>
+    [Fact]
+    public void Codes_are_counted_per_network_with_a_daily_limit_for_the_address()
+    {
+        var row = new EmailSignInCode("ana@example.com");
+        for (var i = 0; i < 10; i++)
+        {
+            row.Issue("111111", Campus, T0.AddMinutes(20 * i));
+        }
+
+        var now = T0.AddMinutes(200);
+        Assert.Equal(TimeSpan.FromDays(1) - TimeSpan.FromMinutes(200), row.SendRefusal(Campus, now));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Null(row.SendRefusal(Home, now));
+            row.Issue("222222", Home, now);
+        }
+
+        Assert.Equal(TimeSpan.FromMinutes(15), row.SendRefusal(Home, now));
+        Assert.Null(row.SendRefusal(Mobile, now));
+        for (var i = 0; i < 7; i++)
+        {
+            row.Issue("333333", i < 3 ? Mobile : "another", now.AddMinutes(20));
+        }
+
+        Assert.Equal(TimeSpan.FromDays(1) - TimeSpan.FromMinutes(230), row.SendRefusal("a fifth", now.AddMinutes(30))); // 20 in all
+        Assert.Null(row.SendRefusal("a fifth", T0.AddDays(1)));
+        Assert.Equal(row.Sends.Count, row.SendNetworks.Count);
+    }
+
+    /// <summary>Sends from before networks were kept count for the address, for no network.</summary>
+    [Fact]
+    public void Sends_without_a_network_count_for_the_address_only()
+    {
+        var row = new EmailSignInCode("ana@example.com");
+        row.Sends.AddRange(Enumerable.Range(0, 10).Select(i => T0.AddMinutes(-i)).Order());
+
+        Assert.Null(row.SendRefusal(Home, T0));
+        row.Issue("111111", Home, T0);
+        Assert.Equal((11, 11, Home), (row.Sends.Count, row.SendNetworks.Count, row.SendNetworks[^1]));
+    }
+
+    [Fact]
+    public void Wrong_tries_burn_a_code_for_their_network_and_at_ten_for_all()
+    {
+        var row = Issued("123456");
+        var campus = Enumerable.Range(0, 6).Select(_ => row.Check("000000", Campus, T0)).ToList();
+        Assert.Equal([CodeCheck.Invalid, CodeCheck.Invalid, CodeCheck.Invalid, CodeCheck.Invalid, CodeCheck.Burned, CodeCheck.Burned], campus);
+        Assert.Equal((CodeCheck.Burned, false), (row.Check("123456", Campus, T0), row.Matches("123456", Campus, T0)));
+        Assert.True(row.Matches("123456", Home, T0));
+        Assert.Equal(CodeCheck.Accepted, row.Check("123456", Home, T0));
+
+        row.Issue("654321", Home, T0.AddMinutes(1));
+        foreach (var network in new[] { Campus, Mobile })
+        {
+            for (var i = 0; i < 5; i++)
+            {
+                row.Check("000000", network, T0.AddMinutes(1));
+            }
+        }
+
+        Assert.Equal(CodeCheck.Burned, row.Check("654321", Home, T0.AddMinutes(1)));
+        Assert.Null(row.CodeHash);
     }
 
     [Fact]
     public void A_withdrawn_code_doesnt_count_and_doesnt_work()
     {
         var row = new EmailSignInCode("ana@example.com");
-        var replaced = row.Issue("123456", T0);
+        var replaced = row.Issue("123456", Home, T0);
 
         row.Withdraw(T0, replaced);
 
         Assert.Empty(row.Sends);
-        Assert.Equal(CodeCheck.Invalid, row.Check("123456", T0.AddMinutes(1)));
+        Assert.Equal(CodeCheck.Invalid, row.Check("123456", Home, T0.AddMinutes(1)));
     }
 
     /// <summary>A delivered email withdrawn with its pair (#81): its code stops working, its send still counts.</summary>
@@ -104,34 +172,34 @@ public sealed class EmailSignInCodeTests
     public void Withdrawing_a_delivered_code_keeps_its_send()
     {
         var row = Issued("123456");
-        var replaced = row.Issue("654321", T0.AddMinutes(2));
+        var replaced = row.Issue("654321", Home, T0.AddMinutes(2));
 
         row.Withdraw(T0.AddMinutes(2), replaced, delivered: true);
 
         Assert.Equal(2, row.Sends.Count);
-        Assert.Equal(CodeCheck.Invalid, row.Check("654321", T0.AddMinutes(3)));
-        Assert.Equal(CodeCheck.Accepted, row.Check("123456", T0.AddMinutes(3)));
+        Assert.Equal(CodeCheck.Invalid, row.Check("654321", Home, T0.AddMinutes(3)));
+        Assert.Equal(CodeCheck.Accepted, row.Check("123456", Home, T0.AddMinutes(3)));
     }
 
     [Fact]
     public void Withdrawing_a_resend_puts_the_earlier_code_back()
     {
         var row = Issued("123456");
-        Assert.Equal(CodeCheck.Invalid, row.Check("000000", T0.AddMinutes(1)));
-        var replaced = row.Issue("654321", T0.AddMinutes(2));
+        Assert.Equal(CodeCheck.Invalid, row.Check("000000", Home, T0.AddMinutes(1)));
+        var replaced = row.Issue("654321", Home, T0.AddMinutes(2));
 
         row.Withdraw(T0.AddMinutes(2), replaced);
 
         Assert.Equal([T0], row.Sends);
         Assert.Equal(1, row.Attempts);
-        Assert.Equal(CodeCheck.Invalid, row.Check("654321", T0.AddMinutes(3)));
-        Assert.Equal(CodeCheck.Accepted, row.Check("123456", T0.AddMinutes(3)));
+        Assert.Equal(CodeCheck.Invalid, row.Check("654321", Home, T0.AddMinutes(3)));
+        Assert.Equal(CodeCheck.Accepted, row.Check("123456", Home, T0.AddMinutes(3)));
     }
 
     private static EmailSignInCode Issued(string code)
     {
         var row = new EmailSignInCode("ana@example.com");
-        row.Issue(code, T0);
+        row.Issue(code, Home, T0);
         return row;
     }
 }

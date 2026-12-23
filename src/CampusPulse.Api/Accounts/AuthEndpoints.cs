@@ -136,7 +136,7 @@ public static partial class AuthEndpoints
     /// email was changed away from the address: no session, no new account.
     /// </summary>
     internal static async Task<Results<Ok<TokenResponse>, ProblemHttpResult>> VerifyEmail(EmailVerifyRequest request,
-        CampusPulseDbContext db, CampusPulseTokens tokens, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
+        CampusPulseDbContext db, CampusPulseTokens tokens, TimeProvider time, HttpContext http, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (!Emails.IsValid(request.Email))
         {
@@ -151,7 +151,7 @@ public static partial class AuthEndpoints
         var email = Emails.Normalize(request.Email);
         var now = time.GetUtcNow();
         var logger = loggers.CreateLogger(LogCategory);
-        if (await EmailCodes.CheckAsync(db, email, request.Code, CodePurpose.SignIn, now, logger, cancellationToken) is { } refused)
+        if (await EmailCodes.CheckAsync(db, email, request.Code, CodePurpose.SignIn, now, http, logger, cancellationToken) is { } refused)
         {
             return refused;
         }
@@ -246,7 +246,7 @@ public static partial class AuthEndpoints
     /// another UPT account meanwhile; 422 <c>microsoft-token-invalid</c>.
     /// </summary>
     internal static async Task<Results<Ok<TokenResponse>, ProblemHttpResult>> VerifyUptReconnect(MicrosoftReconnectVerifyRequest request,
-        CampusPulseDbContext db, CampusPulseTokens tokens, EntraTokenValidator entra, TimeProvider time, ILoggerFactory loggers,
+        CampusPulseDbContext db, CampusPulseTokens tokens, EntraTokenValidator entra, TimeProvider time, HttpContext http, ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
         if (!tokens.IsConfigured)
@@ -281,7 +281,7 @@ public static partial class AuthEndpoints
         var logger = loggers.CreateLogger(LogCategory);
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            if (await EmailCodes.CheckAsync(db, target.Email!, request.Code, CodePurpose.ReconnectUpt, now, logger, cancellationToken) is { } refused)
+            if (await EmailCodes.CheckAsync(db, target.Email!, request.Code, CodePurpose.ReconnectUpt, now, http, logger, cancellationToken) is { } refused)
             {
                 await transaction.CommitAsync(cancellationToken); // the attempt counts
                 db.ChangeTracker.Clear();

@@ -369,6 +369,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             code.Property(c => c.Email).HasMaxLength(User.EmailMaxLength);
             code.Property(c => c.CodeHash).HasMaxLength(32);
             code.Property(c => c.Salt).HasMaxLength(16);
+            code.Property(c => c.SendNetworks).HasDefaultValueSql("'{}'");
+            code.Property(c => c.AttemptNetworks).HasDefaultValueSql("'{}'");
             // The cleanup deletes rows a day after their last code.
             code.HasIndex(c => c.CreatedAt);
         });
