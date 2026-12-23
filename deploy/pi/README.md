@@ -55,9 +55,18 @@ campuspulse-import-timetable stage --overrides overrides.yaml --dry-run Timetabl
   are deleted after it. Installed by hand like the deploy script:
   `sudo install -m 755 deploy/pi/campuspulse-import-timetable /usr/local/bin/campuspulse-import-timetable`.
   Always `--dry-run` first. Exit 2 means refused, nothing written: students would lose a group, a
-  chosen subject or a picked slot, or a listed sheet is missing (the output counts them). Re-run with
-  `--force` once that's intended.
+  chosen subject, a picked slot or much of their group's week, or a listed sheet is missing (the output
+  says which). Re-run with `--force` once that's intended.
+- **What the Pi's nightly backup has** (`pibackup`): both databases (a dump), and `/srv/campuspulse` with the env files
+  (`/srv/campuspulse/.config`) and the logs. **Not in it, on purpose:** the Campus Virtual keys (next section: after a restore
+  every student connects Campus Virtual once more), the releases (redeploy them) and `/var/cache` (made again).
+- **After changing a unit** under `deploy/pi/`, install it by hand:
+  `sudo install -m 644 deploy/pi/campuspulse-api{,-stage}.service /etc/systemd/system/ && sudo systemctl daemon-reload`. The
+  running service keeps its old settings until its next restart or deploy, except `Restart=`, which counts at once.
 
+- **Don't release to production while an exam or test runs on Campus Virtual.** A deploy restarts the API, and an attempt's last answers
+  are built from what the running one has read of it: an answer to a question it hasn't read since its start is left out when the
+  time is up. What was saved before counts.
 - **A rollback restores code, not schema.** Migrations must keep working with the previous release:
   expand first (add), contract in a later release (remove). See the main README.
 - Each environment keeps a history (`/srv/campuspulse/apps/api-<env>/history`) of the releases that

@@ -152,7 +152,7 @@ public static partial class CellText
     /// The weeks a cell restricts itself to, or null when it names none (then: every week). Lists and
     /// ranges (<c>sapt 1-10</c>, <c>(saptamanile 3, 5, 7, 9)</c>, <c>weeks 5-14</c>, <c>s. 1-7</c>),
     /// a start (<c>începand cu a 2-a săptămână</c>, <c>starting week 2</c>), <c>2h/12sapt</c> (weeks 1-12),
-    /// and parity (<c>s. impara</c>, <c>sapt. pare</c>, <c>odd weeks</c>), which narrows the rest:
+    /// and parity (<c>s. impara</c>, <c>sapt. pare</c>, <c>odd weeks</c>, <c>sapt 2-14 pare</c>), which narrows the rest:
     /// "s. 1-7 s. impara" is weeks 1, 3, 5, 7.
     /// </summary>
     public static WeekSet? Weeks(string text, int weekCount)
@@ -174,8 +174,7 @@ public static partial class CellText
             listed = (listed ?? WeekSet.None).Union(WeekSet.Range(1, int.Parse(span.Groups["n"].Value, CultureInfo.InvariantCulture)));
         }
 
-        var odd = OddPattern().IsMatch(text);
-        var even = EvenPattern().IsMatch(text);
+        var (odd, even) = (OddPattern().IsMatch(text), NamesEven(text));
         if (listed is null && odd == even)
         {
             return null;
@@ -199,10 +198,18 @@ public static partial class CellText
     /// neither (or both).</summary>
     public static bool? Parity(string text)
     {
-        var odd = OddPattern().IsMatch(text);
-        var even = EvenPattern().IsMatch(text);
+        var (odd, even) = (OddPattern().IsMatch(text), NamesEven(text));
         return odd == even ? null : odd;
     }
+
+    /// <summary>Even weeks: <c>sapt. pare</c>, <c>even weeks</c>, or the word right after a list (<c>sapt 2-14 pare</c>,
+    /// <c>(saptamanile 2-14, pare)</c>).</summary>
+    private static bool NamesEven(string text) =>
+        EvenPattern().IsMatch(text) || WeekListPattern().Matches(text).Any(m => m.Groups["even"].Success);
+
+    /// <summary>Whether the text has the word for even weeks somewhere it isn't read (<c>(pare)</c> alone): said in a warning rather
+    /// than guessed, since "par" can be another word.</summary>
+    public static bool HasUnreadEven(string text) => EvenWordPattern().IsMatch(text) && !NamesEven(text);
 
     /// <summary>
     /// The text split at commas, semicolons, slashes and line breaks, except inside a week expression:
@@ -393,7 +400,7 @@ public static partial class CellText
     [GeneratedRegex(@"^SMP(\d{3}[A-Z]?)$", RegexOptions.CultureInvariant)]
     private static partial Regex SmpTypoPattern();
 
-    [GeneratedRegex(@"(?:\bs[aă]pt(?:[aă]m[aâ]n(?:ile|a|ii))?\.?|\bweeks?|\bwk\.?|\bs\.)\s*(?<list>\d{1,2}(?:\s*(?:[-–,&]|\bși\b|\bsi\b|\band\b)\s*\d{1,2})*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:\bs[aă]pt(?:[aă]m[aâ]n(?:ile|a|ii))?\.?|\bweeks?|\bwk\.?|\bs\.)\s*(?<list>\d{1,2}(?:\s*(?:[-–,&]|\bși\b|\bsi\b|\band\b)\s*\d{1,2})*)(?:\s*[,(]?\s*(?:impar[ae]?|(?<even>par[ae]?))\b)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WeekListPattern();
 
     [GeneratedRegex(@"(?:[iî]ncep[aâ]nd\s+cu\s+(?:a\s*)?(?:s[aă]pt\w*\.?\s*)?|din\s+s[aă]pt[aă]m[aâ]na\s+a\s*-?\s*|(?:starting|from)\s+(?:with\s+)?week\s+)(?<n>\d{1,2})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -407,6 +414,9 @@ public static partial class CellText
 
     [GeneratedRegex(@"(?:\bs[aă]pt\w*\.?\s*|\bs\.\s*)par[ae]?\b|\beven\s+weeks?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EvenPattern();
+
+    [GeneratedRegex(@"\bpar[ae]?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EvenWordPattern();
 
     [GeneratedRegex(@"\s*(?:,|;|&|\bși\b|\bsi\b|\band\b)\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ListSeparatorPattern();

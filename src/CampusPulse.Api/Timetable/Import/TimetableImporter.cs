@@ -32,16 +32,17 @@ public static class ImportExit
 /// <item>the semester's calendar, programmes and rooms: from the overrides, upserted.</item>
 /// </list>
 /// Before anything is kept, the run counts what students would lose: groups and chosen subjects no longer
-/// offered, picks cleared. Any of those, or a sheet the overrides list that the workbook lacks, refuses
+/// offered, picks cleared, and groups with students that lose much of their week (a workbook saved without its merged cells or a
+/// whole day still has its groups: <see cref="LostClasses"/>). Any of those, or a sheet the overrides list that the workbook lacks, refuses
 /// the run unless forced. A source whose sheets an import under another source id already covered is
 /// refused always (the workbooks would double). A source whose contents, overrides and parser version
 /// match its last import is skipped unless forced.
 /// </summary>
 public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time, TextWriter output)
 {
-    private sealed record Impact(int GroupsNoLongerOffered, int ChoicesNoLongerOffered, int PicksCleared)
+    private sealed record Impact(int GroupsNoLongerOffered, int ChoicesNoLongerOffered, int PicksCleared, IReadOnlyList<string> GroupsLosingClasses)
     {
-        public bool Any => GroupsNoLongerOffered > 0 || ChoicesNoLongerOffered > 0 || PicksCleared > 0;
+        public bool Any => GroupsNoLongerOffered > 0 || ChoicesNoLongerOffered > 0 || PicksCleared > 0 || GroupsLosingClasses.Count > 0;
     }
 
     public async Task<int> RunAsync(ImportOverrides overrides, string overridesSha256, IReadOnlyList<ImportFile> files,
@@ -55,6 +56,13 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
             }
 
             output.WriteLine("Not imported: fix the errors above (they name a sheet whose grid can't be read).");
+            return ImportExit.Failed;
+        }
+
+        if (await OverlapAsync(overrides, cancellationToken) is { } overlapping)
+        {
+            output.WriteLine($"ERROR {overlapping}");
+            output.WriteLine("Not imported: correct the calendar in the overrides file (is it still the other semester's?). A date belongs to one semester.");
             return ImportExit.Failed;
         }
 
@@ -124,7 +132,13 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
             var impact = await WriteFileAsync(current, programmes, rooms, groups, sisters, subjects, file, overridesSha256, now, cancellationToken);
             output.WriteLine($"-- {file.FileName} (source {file.Source}) for students: {impact.GroupsNoLongerOffered} whose study group is no "
                 + $"longer offered, {impact.ChoicesNoLongerOffered} chosen subjects no longer offered (both kept, shown as such), "
-                + $"{impact.PicksCleared} picked offered slots cleared (the offer changed or went)");
+                + $"{impact.PicksCleared} picked offered slots cleared (the offer changed or went), {impact.GroupsLosingClasses.Count} groups with "
+                + "students that lose much of their week");
+            foreach (var line in impact.GroupsLosingClasses)
+            {
+                output.WriteLine($"   ! {line}");
+            }
+
             foreach (var missing in file.Parsed.MissingSheets)
             {
                 output.WriteLine($"-- {file.FileName}: sheet \"{missing}\" (in sources.{file.Source}) isn't in the workbook: its groups and "
@@ -175,9 +189,7 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
     private async Task PrintStudentsAsync(Semester semester, List<StudyGroup> groups, List<StudyGroup> sisters, CancellationToken cancellationToken)
     {
         // Printed also when it is nobody: a line that isn't there tells nothing.
-        var ids = sisters.Select(g => g.Id).ToList();
-        var students = (await db.StudentSettings.Where(s => s.StudyGroupId != null && ids.Contains(s.StudyGroupId.Value)).GroupBy(s => s.StudyGroupId!.Value)
-            .Select(g => new { Group = g.Key, Count = g.Count() }).ToListAsync(cancellationToken)).ToDictionary(g => g.Group, g => g.Count);
+        var students = await StudentsByGroupAsync([.. sisters.Select(g => g.Id)], cancellationToken);
         var here = groups.Where(g => g.RetiredAt is null).Select(GroupPlace.Of).ToHashSet();
         var (with, without) = (sisters.Where(g => students.ContainsKey(g.Id) && here.Contains(GroupPlace.Of(g))).ToList(),
             sisters.Where(g => students.ContainsKey(g.Id) && !here.Contains(GroupPlace.Of(g))).ToList());
@@ -187,6 +199,20 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
             + (without.Count == 0 ? "" : ": " + string.Join(", ", without
                 .Select(g => $"{names.GetValueOrDefault(g.ProgrammeId)} y{g.Year} {g.Series}{(g.Series.Length > 0 ? " " : "")}{g.Label} ({students[g.Id]})")
                 .Order(StringComparer.Ordinal))));
+    }
+
+    /// <summary>The semester whose teaching weeks this calendar's overlap, in words; null when there is none. Every student of either would see
+    /// the classes of both on the same days.</summary>
+    private async Task<string?> OverlapAsync(ImportOverrides overrides, CancellationToken cancellationToken)
+    {
+        var (academicYear, number, weeks) = (overrides.Semester.AcademicYear, overrides.Semester.Number, overrides.Calendar.WeekStarts());
+        var (first, last) = (weeks[0], weeks[^1].AddDays(6));
+        var others = await db.Semesters.AsNoTracking().Where(s => !(s.AcademicYear == academicYear && s.Number == number) && s.Weeks.Any())
+            .Select(s => new { s.AcademicYear, s.Number, First = s.Weeks.Min(w => w.StartsOn), Last = s.Weeks.Max(w => w.StartsOn) }).ToListAsync(cancellationToken);
+        return others.FirstOrDefault(s => s.First <= last && first <= s.Last.AddDays(6)) is { } other
+            ? $"semester {number} of {academicYear} ({first:yyyy-MM-dd} to {last:yyyy-MM-dd}) overlaps semester {other.Number} of {other.AcademicYear} "
+                + $"({other.First:yyyy-MM-dd} to {other.Last.AddDays(6):yyyy-MM-dd})"
+            : null;
     }
 
     private async Task<Semester> EnsureSemesterAsync(ImportOverrides overrides, DateTimeOffset now, CancellationToken cancellationToken)
@@ -338,6 +364,27 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
             ? 0
             : await db.StudentSubjects.CountAsync(c => retiredSubjectIds.Contains(c.SubjectId), cancellationToken);
 
+        var classesBefore = (await db.TimetableSlots.AsNoTracking().Include(s => s.Groups).Where(s => s.SemesterId == semester.Id && s.Source == file.Source)
+                .ToListAsync(cancellationToken))
+            .SelectMany(s => s.Groups.Select(g => (g.StudyGroupId, s.Weekday, Weeks: s.Weeks.Weeks().Count))).ToLookup(c => c.StudyGroupId, c => (c.Weekday, c.Weeks));
+        var classesAfter = parsed.Slots.SelectMany(s => s.Groups.Select(g => (Group: groupIds[g], s.Weekday, Weeks: s.Weeks.Weeks().Count)))
+            .ToLookup(c => c.Group, c => (c.Weekday, c.Weeks));
+        var losing = new List<string>();
+        var suspects = groups.Where(g => keptGroups.Contains(g.Id)).Select(g => (Group: g, Lost: LostClasses(classesBefore[g.Id], classesAfter[g.Id])))
+            .Where(g => g.Lost is not null).ToList();
+        if (suspects.Count > 0)
+        {
+            var studentsIn = await StudentsByGroupAsync([.. suspects.Select(g => g.Group.Id), .. sisters.Select(g => g.Id)], cancellationToken);
+            foreach (var (group, lost) in suspects)
+            {
+                var count = studentsIn.GetValueOrDefault(group.Id) + sisters.Where(g => GroupPlace.Of(g) == GroupPlace.Of(group)).Sum(g => studentsIn.GetValueOrDefault(g.Id));
+                if (count > 0)
+                {
+                    losing.Add($"{parsed.Groups.First(k => groupIds[k] == group.Id)} ({count} {(count == 1 ? "student" : "students")}): {lost}");
+                }
+            }
+        }
+
         // Slots: replaced. Their group links go with them (ON DELETE CASCADE).
         await db.TimetableSlots.Where(s => s.SemesterId == semester.Id && s.Source == file.Source).ExecuteDeleteAsync(cancellationToken);
         foreach (var parsedSlot in parsed.Slots)
@@ -438,8 +485,26 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
         db.TimetableImportRuns.Add(new TimetableImportRun(semester.Id, file.Source, file.FileName, parsed.Sheets, file.Sha256, overridesSha256,
             SheetParser.Version, summary, parsed.Warnings, now));
         output.WriteLine($"{file.FileName} (source {file.Source}): {summary}.");
-        return new Impact(groupsNoLongerOffered, choicesNoLongerOffered, picksCleared);
+        return new Impact(groupsNoLongerOffered, choicesNoLongerOffered, picksCleared, losing);
     }
+
+    /// <summary>What a group loses when it is much of its week: more than a fifth of its classes in the semester, or every class on a
+    /// day of the week without as many elsewhere. Null when it isn't (classes moved to other days, a few gone).</summary>
+    public static string? LostClasses(IEnumerable<(DayOfWeek Weekday, int Weeks)> before, IEnumerable<(DayOfWeek Weekday, int Weeks)> after)
+    {
+        static Dictionary<DayOfWeek, int> ByDay(IEnumerable<(DayOfWeek Weekday, int Weeks)> classes) =>
+            classes.GroupBy(c => c.Weekday).ToDictionary(d => d.Key, d => d.Sum(c => c.Weeks));
+        var (was, now) = (ByDay(before), ByDay(after));
+        var (total, left) = (was.Values.Sum(), now.Values.Sum());
+        var days = was.Keys.Where(d => !now.ContainsKey(d)).Order().ToList();
+        return left * 5 < total * 4 || (days.Count > 0 && left < total)
+            ? $"{total} classes in the semester before, {left} after" + (days.Count > 0 ? $"; none left on {string.Join(", ", days)}" : "")
+            : null;
+    }
+
+    private async Task<Dictionary<Guid, int>> StudentsByGroupAsync(List<Guid> groupIds, CancellationToken cancellationToken) =>
+        await db.StudentSettings.Where(s => s.StudyGroupId != null && groupIds.Contains(s.StudyGroupId.Value)).GroupBy(s => s.StudyGroupId!.Value)
+            .Select(g => new { Group = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Group, g => g.Count, cancellationToken);
 
     /// <summary>
     /// What importing the workbook would change, line by line: slots, offered slots, groups, subjects and
