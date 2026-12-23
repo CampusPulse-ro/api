@@ -41,6 +41,7 @@ public sealed class CampusVirtualApp : IDisposable
             PushTesting.UseHandler(collection, Moodle);
             services?.Invoke(collection);
         }, clockStart);
+        Moodle.Now = Accounts.Clock.GetUtcNow;
         Factory = factory;
     }
 

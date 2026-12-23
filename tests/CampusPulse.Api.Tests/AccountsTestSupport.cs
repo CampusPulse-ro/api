@@ -29,7 +29,9 @@ public sealed class AccountsApp : IDisposable
     public AccountsApp(PostgresAppFactory factory, IReadOnlyDictionary<string, string>? settings = null, ILoggerProvider? logs = null,
         Action<IServiceCollection>? services = null, DateTimeOffset? clockStart = null)
     {
-        Clock = new TestClock(clockStart ?? DateTimeOffset.UtcNow);
+        // Five minutes behind the computer's clock on purpose: a test that mixes the two fails every time, not only on a slow machine. (Not
+        // more: access tokens, good for 15 minutes, are checked on the real one.)
+        Clock = new TestClock(clockStart ?? DateTimeOffset.UtcNow.AddMinutes(-5));
         App = factory.WithWebHostBuilder(builder =>
         {
             foreach (var (key, value) in settings ?? new Dictionary<string, string>())

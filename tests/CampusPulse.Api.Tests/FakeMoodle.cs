@@ -22,6 +22,9 @@ public sealed class FakeMoodle : HttpMessageHandler
 
     private readonly List<Call> _calls = [];
 
+    /// <summary>Moodle's time: the app's clock, once an app has this Moodle.</summary>
+    public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
+
     /// <summary>The tokens Moodle accepts, and the account each belongs to.</summary>
     public Dictionary<string, (long UserId, string Username, string FullName)> Tokens { get; } = new(StringComparer.Ordinal);
 

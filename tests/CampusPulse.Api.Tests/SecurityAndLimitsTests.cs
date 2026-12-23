@@ -227,14 +227,15 @@ public sealed class RequestLimitTests
     public async Task A_request_that_runs_too_long_is_cancelled_and_answered_504()
     {
         using var factory = new SlowFactory();
+        using var client = factory.CreateClient(); // the app's start isn't part of the request
         var request = new HttpRequestMessage(HttpMethod.Get, "/__slow");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestAuth.Token(oid: "oid-ana"));
         var started = DateTime.UtcNow;
 
-        var response = await factory.CreateClient().SendAsync(request);
+        var response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
-        Assert.InRange(DateTime.UtcNow - started, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(10));
+        Assert.InRange(DateTime.UtcNow - started, TimeSpan.FromSeconds(0.9), Patience.Long);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Request timed out", problem.GetProperty("title").GetString());
     }

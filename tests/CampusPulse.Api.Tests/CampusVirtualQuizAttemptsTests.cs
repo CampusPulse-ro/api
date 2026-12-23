@@ -66,7 +66,7 @@ public sealed class LabAttempts
     public LabAttempts(FakeMoodle moodle)
     {
         _moodle = moodle;
-        _offset = (long)Math.Round((DateTimeOffset.UtcNow - LabQuizzes.Recorded).TotalSeconds);
+        _offset = (long)Math.Round((moodle.Now() - LabQuizzes.Recorded).TotalSeconds);
         LabFixtures.Use(moodle);
         LabQuizzes.Use(moodle);
         var users = moodle.Answers["mod_quiz_get_user_attempts"];
@@ -220,7 +220,7 @@ public sealed class LabAttempts
         else if (fields["finishattempt"] == "1")
         {
             attempt["state"] = "finished";
-            attempt["timefinish"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            attempt["timefinish"] = _moodle.Now().ToUnixTimeSeconds();
         }
 
         return new JsonObject { ["state"] = (string?)attempt["state"], ["warnings"] = new JsonArray() };
@@ -757,7 +757,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
 
         // Saved somewhere else since: its sequence check moved on, or (an autosave keeps it) its savedAt did.
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-quiz-changed", null), await Save(new { slot = 2, sequenceCheck = 0, choice = "2" }));
-        var seen = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var seen = app.Accounts.Clock.GetUtcNow().AddMinutes(-2);
         lab.LastAction[2] = seen.AddMinutes(1).ToUnixTimeSeconds();
         Assert.Equal((HttpStatusCode.Conflict, "campus-virtual-quiz-changed", null), await Save(new { slot = 2, sequenceCheck = 1, choice = "2", savedAt = seen }));
         // Not one of its choices, an order that isn't every item: every problem at once.
@@ -967,7 +967,7 @@ public sealed class CampusVirtualQuizAttemptsApiTests(PostgresAppFactory factory
         using var _ = app;
         app.Moodle.Answers["mod_quiz_get_quizzes_by_courses"] = _ =>
         {
-            var all = LabQuizzes.Shifted(LabFixtures.Response("mod_quiz_get_quizzes_by_courses"), (long)(DateTimeOffset.UtcNow - LabQuizzes.Recorded).TotalSeconds)!;
+            var all = LabQuizzes.Shifted(LabFixtures.Response("mod_quiz_get_quizzes_by_courses"), (long)(app.Accounts.Clock.GetUtcNow() - LabQuizzes.Recorded).TotalSeconds)!;
             var timed = all["quizzes"]!.AsArray().Single(q => (long)q!["id"]! == 4)!;
             timed["overduehandling"] = "graceperiod";
             timed["graceperiod"] = 600;

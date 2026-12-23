@@ -122,7 +122,14 @@ public sealed class NoNetworkHandler : HttpMessageHandler
         throw new InvalidOperationException("Tests never reach the network: give this client a stub handler.");
 }
 
-/// <summary>A clock the test moves by hand.</summary>
+/// <summary>How long a test waits for something that must happen: far beyond any machine's slowness, since it costs nothing when it does.</summary>
+public static class Patience
+{
+    public static readonly TimeSpan Long = TimeSpan.FromSeconds(60);
+}
+
+/// <summary>A clock the test moves by hand. It stands still in between, so what a test compares with the app's time comes from here, never from the
+/// computer's clock: that one runs on, further on a slower machine.</summary>
 public sealed class TestClock(DateTimeOffset start) : TimeProvider
 {
     private long _ticks = start.UtcTicks;

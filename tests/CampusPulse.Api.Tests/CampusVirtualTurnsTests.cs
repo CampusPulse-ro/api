@@ -91,7 +91,7 @@ public sealed class CampusVirtualTurnsTests
         public async Task<string> Next()
         {
             Clock.Advance(100);
-            var went = await Task.WhenAny(_waiting.Select(w => w.Turn)).WaitAsync(TimeSpan.FromSeconds(5));
+            var went = await Task.WhenAny(_waiting.Select(w => w.Turn)).WaitAsync(Patience.Long);
             var name = Assert.Single(_waiting, w => w.Turn.IsCompletedSuccessfully).Name;
             _waiting.RemoveAll(w => w.Turn == went);
             return name;
@@ -202,10 +202,10 @@ public sealed class CampusVirtualTurnsTests
 
         Assert.Equal(8, await Went());
         clock.Advance(500);
-        await Task.WhenAll(calls.Take(12)).WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.WhenAll(calls.Take(12)).WaitAsync(Patience.Long);
         Assert.InRange(await Went(), 11, 12);
         clock.Advance(1600);
-        await Task.WhenAll(calls).WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.WhenAll(calls).WaitAsync(Patience.Long);
     }
 
     [Theory]
@@ -242,14 +242,14 @@ public sealed class CampusVirtualCapacityTests(PostgresAppFactory factory) : ICl
             if (call.Function == MoodleFunctions.ActionEvents && call.Token == ana.MoodleToken)
             {
                 reading.Set();
-                release.Wait(TimeSpan.FromSeconds(20));
+                release.Wait(Patience.Long);
             }
 
             return null;
         };
 
         var first = Task.Run(() => app.Get(ana, "/me/campus-virtual/deadlines"));
-        Assert.True(reading.Wait(TimeSpan.FromSeconds(20)));
+        Assert.True(reading.Wait(Patience.Long));
         var second = Task.Run(() => app.Get(ana, "/me/campus-virtual/assignments"));
         Assert.Equal(HttpStatusCode.OK, (await app.Save(ana, 7, 5, text: "saved meanwhile")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await app.Get(bogdan, "/me/campus-virtual/assignments")).StatusCode);

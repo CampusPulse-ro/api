@@ -612,7 +612,7 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
                 both.TrySetResult();
             }
 
-            await both.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await both.Task.WaitAsync(Patience.Long);
         };
 
         var start = await app.Post("/me/email/change/start", new { email = next }, account.AccessToken);

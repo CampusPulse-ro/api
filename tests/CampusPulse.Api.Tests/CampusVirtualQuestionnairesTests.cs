@@ -1072,7 +1072,7 @@ public sealed class CampusVirtualQuestionnairesTests(PostgresAppFactory factory)
         request.Headers.Authorization = new("Bearer", student.AccessToken);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => app.Accounts.Client.SendAsync(request, gone.Token));
 
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await done.Task.WaitAsync(Patience.Long);
         Assert.Equal((QuestionnaireLab.State.Submitted, 1), (lab.Full, lab.LastPage.Count));
     }
 

@@ -329,10 +329,10 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         return found;
     }
 
-    /// <summary>Asks again until the answer isn't 202 (the queue runs in the app's background), at most 10 s.</summary>
+    /// <summary>Asks again until the answer isn't 202 (the queue runs in the app's background).</summary>
     private static async Task<HttpResponseMessage> UntilDoneAsync(Func<Task<HttpResponseMessage>> ask)
     {
-        var until = DateTime.UtcNow.AddSeconds(10);
+        var until = DateTime.UtcNow + Patience.Long;
         while (true)
         {
             var response = await ask();
@@ -480,7 +480,7 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         Assert.Single(app.Moodle.CallsOf("webservice_pluginfile"), c => c.Fields["path"].Contains("Slides.pptx", StringComparison.Ordinal));
 
         // The kept file goes with the job (the worker clears its work a moment after the PDF is served).
-        var until = DateTime.UtcNow.AddSeconds(5);
+        var until = DateTime.UtcNow + Patience.Long;
         while (Directory.GetFiles(Path.Combine(_cache, "work")).Length > 0 && DateTime.UtcNow < until)
         {
             await Task.Delay(50);
@@ -530,15 +530,15 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         var slides = (await FilesAsync(app, ana))["Lecture 3 - Slides.pptx"];
         converter.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Assert.Equal(HttpStatusCode.Accepted, (await Send(app, ana, HttpMethod.Post, $"/me/campus-virtual/files/{slides}/preview")).StatusCode);
-        await converter.AtGate.Task.WaitAsync(TimeSpan.FromSeconds(10)); // fetched and hashed: only converting and keeping are left
+        await converter.AtGate.Task.WaitAsync(Patience.Long); // fetched and hashed: only converting and keeping are left
 
         hold.Arm();
         var poll = app.Get(ana, $"/me/campus-virtual/files/{slides}/preview");
-        await hold.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await hold.Reached.Task.WaitAsync(Patience.Long);
         converter.Gate.SetResult();
         await using (var db = factory.CreateDbContext())
         {
-            var until = DateTime.UtcNow.AddSeconds(10);
+            var until = DateTime.UtcNow + Patience.Long;
             while (await db.DocumentConversions.AnyAsync() && DateTime.UtcNow < until)
             {
                 await Task.Delay(25);
@@ -889,6 +889,11 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         var worker = app.Accounts.App.Services.GetRequiredService<DocumentConversionWorker>();
         var receiving = Path.Combine(_cache, "uploads", $"{Guid.CreateVersion7():N}.part");
         await File.WriteAllBytesAsync(receiving, "PK"u8.ToArray());
+        foreach (var file in Directory.GetFiles(Path.Combine(_cache, "uploads")))
+        {
+            File.SetLastWriteTimeUtc(file, app.Accounts.Clock.GetUtcNow().UtcDateTime); // the disk stamps them with the computer's time
+        }
+
         await worker.CleanAsync(CancellationToken.None);
         Assert.Equal(2, Directory.GetFiles(Path.Combine(_cache, "uploads")).Length);
         app.Accounts.Clock.Advance(TimeSpan.FromMinutes(2));

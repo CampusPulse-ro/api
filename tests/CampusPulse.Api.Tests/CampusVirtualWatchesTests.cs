@@ -277,15 +277,15 @@ public sealed class CampusVirtualWatchesApiTests(PostgresAppFactory factory) : I
             if (call.Function == MoodleFunctions.Conversations)
             {
                 polling.Set();
-                release.Wait(TimeSpan.FromSeconds(30));
+                release.Wait(Patience.Long);
             }
 
             return null;
         };
         var polls = Task.Run(() => lab.Poller.TickAsync(CancellationToken.None));
-        Assert.True(polling.Wait(TimeSpan.FromSeconds(20)));
+        Assert.True(polling.Wait(Patience.Long));
 
-        await lab.Poller.CheckWatchesAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+        await lab.Poller.CheckWatchesAsync(CancellationToken.None).WaitAsync(Patience.Long);
 
         foreach (var student in students)
         {
