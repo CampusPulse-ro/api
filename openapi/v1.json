@@ -21639,6 +21639,10 @@
             "items": {
               "$ref": "#/components/schemas/CampusVirtualQuestionnaireQuestion"
             }
+          },
+          "end": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

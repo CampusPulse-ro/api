@@ -39,9 +39,10 @@ public sealed record CampusVirtualQuestionnaire(long Cmid, long CourseId, string
     bool InProgress, IReadOnlyList<CampusVirtualQuestionnaireSubmission> Submissions, string CvUrl, CampusVirtualQuestionnaireLatest? Latest = null);
 
 /// <summary>A page to answer: its number, whether there are pages before and after (on the last one the response is
-/// submitted), Moodle's notice on it, and its questions with the answers saved so far.</summary>
+/// submitted), Moodle's notice on it, and its questions with the answers saved so far. <see cref="End"/>: there is nothing left to
+/// answer, since an answer skipped the last pages: no questions, and the response is submitted from here with no answers.</summary>
 public sealed record CampusVirtualQuestionnairePage(long Cmid, int Page, bool HasPrevious, bool HasNext, string? Notice,
-    IReadOnlyList<CampusVirtualQuestionnaireQuestion> Questions);
+    IReadOnlyList<CampusVirtualQuestionnaireQuestion> Questions, bool End = false);
 
 /// <summary>A submitted response read back: every question with its answer.</summary>
 public sealed record CampusVirtualQuestionnaireReview(long Cmid, long SubmissionId, string Submitted, DateTimeOffset? SubmittedAt,
@@ -211,7 +212,7 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
     /// 404 for a page it doesn't have.</summary>
     public async Task<CampusVirtualQuestionnairePage> PageAsync(OpenConnection open, QuestionnaireRef q, int page, CancellationToken cancellationToken)
     {
-        var form = await ReadPageAsync(open, q, page, cancellationToken);
+        var form = await ReadPageOrEndAsync(open, q, page, cancellationToken);
         await files.SaveAsync(cancellationToken);
         return Page(open, q, form);
     }
@@ -222,7 +223,7 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
         IReadOnlyList<CampusVirtualQuestionnaireAnswer> answers, bool next, CancellationToken cancellationToken)
     {
         using var turn = await TurnAsync(open, q, cancellationToken);
-        var before = await ReadPageAsync(open, q, page, cancellationToken);
+        var before = await ReadPageOrEndAsync(open, q, page, cancellationToken);
         if (next ? !before.HasNext : !before.HasPrevious)
         {
             throw new CampusVirtualProblemException(CampusVirtualProblems.NotAllowedBecause(next
@@ -245,6 +246,11 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
             throw new MoodleWriteRefusedException([refusal]);
         }
 
+        if (next && after is { HasNext: false, ResponseId: > 0 })
+        {
+            after = await OrEndAsync(open, q, after, CancellationToken.None);
+        }
+
         if (after.ResponseId > 0)
         {
             await RememberAsync(open, q, after.ResponseId, QuestionnaireResponseState.Begun, time.GetUtcNow(), CancellationToken.None);
@@ -260,7 +266,7 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
         IReadOnlyList<CampusVirtualQuestionnaireAnswer> answers, CancellationToken cancellationToken)
     {
         using var turn = await TurnAsync(open, q, cancellationToken);
-        var before = await ReadPageAsync(open, q, page, cancellationToken);
+        var before = await ReadPageOrEndAsync(open, q, page, cancellationToken);
         if (before.HasNext || before.Submit is not { QuestionnaireId: > 0, SurveyId: > 0 } ids)
         {
             throw new CampusVirtualProblemException(CampusVirtualProblems.NotAllowedBecause(
@@ -279,7 +285,17 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
         var previous = await db.CampusVirtualQuestionnaireResponses.AsNoTracking()
             .FirstOrDefaultAsync(r => r.UserId == open.Session.UserId && r.Cmid == q.Cmid, cancellationToken);
         var cleared = before.ResponseId > 0;
-        if (cleared)
+        if (IsEnd(before))
+        {
+            // Asked again: an answer may have changed since, here or on the website. It empties the last page too.
+            if (await AppliesAsync(open, q, before.ResponseId, before.Page - 1, cancellationToken))
+            {
+                await RememberAsync(open, q, before.ResponseId, QuestionnaireResponseState.Begun, time.GetUtcNow(), cancellationToken);
+                throw new CampusVirtualProblemException(CampusVirtualProblems.NotAllowedBecause(
+                    "The questionnaire's last page has questions to answer now, so nothing was sent. Load it again."));
+            }
+        }
+        else if (cleared)
         {
             await ClearAsync(open, q, before, cancellationToken);
         }
@@ -343,6 +359,68 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
     /// questionnaire's is negative.</summary>
     private Task<IDisposable> TurnAsync(OpenConnection open, QuestionnaireRef q, CancellationToken cancellationToken) =>
         locks.EnterAsync(open.Session.UserId, -q.Cmid, cancellationToken);
+
+    /// <summary>The end is what comes after the last page: Moodle renders it as a page with no questions.</summary>
+    private static bool IsEnd(QuestionnairePageForm form) => form.Questions.Count == 0;
+
+    /// <summary>
+    /// <paramref name="last"/>, the last page Moodle moved to, or the end when an answer skips it (CampusPulse-ro/api#200). Its website ends
+    /// there; its app function shows the last page all the same, with its required questions. When it applies, what was saved on it is put back,
+    /// since asking empties it. When asking fails, the page is answered as Moodle gave it, and its answers with it.
+    /// </summary>
+    private async Task<QuestionnairePageForm> OrEndAsync(OpenConnection open, QuestionnaireRef q, QuestionnairePageForm last, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!await AppliesAsync(open, q, last.ResponseId, last.Page, cancellationToken))
+            {
+                return End(last);
+            }
+
+            if (last.Questions.Any(f => f.Question.Answer is not null && f.Question.Kind != CampusVirtualQuestionnaireKind.Slider))
+            {
+                var (fields, _) = QuestionnaireAnswers.Fields(last, [.. last.Questions.Select(f => f.Question.Answer).OfType<CampusVirtualQuestionnaireAnswer>()], requireAll: false);
+                await moodle.WriteAsync(open.Session, MoodleFunctions.MobileContent,
+                    MobileContent.QuestionnaireSave(q.Cmid, q.CourseId, last.ResponseId, last.Page, next: false, fields), cancellationToken);
+            }
+        }
+        catch (Exception e) when (e is MoodleUnavailableException or MoodleErrorException)
+        {
+            LogNotAsked(logger, q.Cmid, e.GetType().Name);
+        }
+
+        return last;
+    }
+
+    /// <summary>Whether page <paramref name="last"/> applies to the answers given so far. Nothing Moodle answers says so; a move back from one
+    /// past the last page goes to the last page that applies. It is a write, and empties the last page.</summary>
+    private async Task<bool> AppliesAsync(OpenConnection open, QuestionnaireRef q, long responseId, int last, CancellationToken cancellationToken)
+    {
+        var answer = await moodle.WriteAsync(open.Session, MoodleFunctions.MobileContent,
+            MobileContent.QuestionnaireSave(q.Cmid, q.CourseId, responseId, last + 1, next: false, []), cancellationToken);
+        open.Session.Writing.Begin(); // not the write the student asked for
+        return PageOf(answer, q).Page >= last;
+    }
+
+    private static QuestionnairePageForm End(QuestionnairePageForm last) => last with { Page = last.Page + 1, HasPrevious = true, Notice = null, Questions = [] };
+
+    /// <summary>A page read fresh, or the end: one past the last page, for a response begun.</summary>
+    private async Task<QuestionnairePageForm> ReadPageOrEndAsync(OpenConnection open, QuestionnaireRef q, int page, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ReadPageAsync(open, q, page, cancellationToken);
+        }
+        catch (CampusVirtualNotFoundException) when (page > 2)
+        {
+            return await ReadPageAsync(open, q, page - 1, cancellationToken) is { HasNext: false, ResponseId: > 0 } last
+                ? End(last)
+                : throw new CampusVirtualNotFoundException();
+        }
+    }
+
+    [LoggerMessage(EventId = 888, Level = LogLevel.Warning, Message = "Questionnaire {Cmid}: whether its last page applies couldn't be asked ({Error})")]
+    private static partial void LogNotAsked(ILogger logger, long cmid, string error);
 
     /// <summary>
     /// Takes out what is saved on the last page, before it is submitted (CampusPulse-ro/api#198). Moodle's website replaces the page's
@@ -456,7 +534,7 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
         }
 
         var form = Parsed(() => Questionnaires.ParsePage(html, data));
-        // A page past the last one renders with no questions (and a submit button): there is no such page.
+        // A page past the last one renders with no questions (and a submit button): there is no such page (but see OrEndAsync).
         if (form.Questions.Count == 0)
         {
             throw new CampusVirtualNotFoundException();
@@ -478,7 +556,7 @@ public sealed partial class CampusVirtualQuestionnaires(MoodleClient moodle, Cam
     }
 
     private CampusVirtualQuestionnairePage Page(OpenConnection open, QuestionnaireRef q, QuestionnairePageForm form) =>
-        new(q.Cmid, form.Page, form.HasPrevious, form.HasNext, form.Notice, Questions(open, q, form));
+        new(q.Cmid, form.Page, form.HasPrevious, form.HasNext, form.Notice, Questions(open, q, form), IsEnd(form));
 
     /// <summary>The questions with their HTML sanitised and its images registered for the student.</summary>
     private IReadOnlyList<CampusVirtualQuestionnaireQuestion> Questions(OpenConnection open, QuestionnaireRef q, QuestionnairePageForm form)
