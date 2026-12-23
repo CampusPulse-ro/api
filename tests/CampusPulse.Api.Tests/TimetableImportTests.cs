@@ -235,6 +235,38 @@ public sealed class TimetableImportTests(PostgresAppFactory factory) : IClassFix
         Assert.Equal(3, (await Counts("2034-2035")).Runs);
     }
 
+    /// <summary>How old the classes are, not how fresh the answer is (api#246): the date of the group's own workbook.</summary>
+    [PostgresFact]
+    public async Task The_timetable_says_when_the_groups_workbook_was_last_loaded()
+    {
+        const string year = "2047-2048";
+        using var workbook = TimetableParserTests.Workbook();
+        await Import(year, workbook);
+        var (semester, _, _, _, _, _, _, _) = await Counts(year);
+        var group = (await GroupOf(semester, "ALFA", 1, "X", "1.1")).Id;
+        var (ana, nobody) = (await Student(group), await Student(null));
+        async Task<DateTimeOffset> LastRun()
+        {
+            await using var db = factory.CreateDbContext();
+            return await db.TimetableImportRuns.Where(r => r.SemesterId == semester).MaxAsync(r => r.ImportedAt);
+        }
+
+        var client = factory.CreateClient();
+        var first = await LastRun();
+        Assert.Equal(first, (await Get<TimetableResponse>(client, "/me/timetable?from=2047-10-07&to=2047-10-13", ana.Oid)).ImportedAt);
+        Assert.Equal(first, (await Get<TimetableResponse>(client, $"/timetable/groups/{group}?from=2047-10-07&to=2047-10-13", ana.Oid)).ImportedAt);
+        Assert.Null((await Get<TimetableResponse>(client, "/me/timetable", nobody.Oid)).ImportedAt);
+
+        // The same workbook again changes nothing, and so isn't loaded; loaded anew, it is as of then.
+        await Import(year, workbook);
+        Assert.Equal(first, (await Get<TimetableResponse>(factory.CreateClient(), "/me/timetable?from=2047-10-07&to=2047-10-13", ana.Oid)).ImportedAt);
+        await Import(year, workbook, force: true);
+        var second = await LastRun();
+        Assert.True(second > first);
+        using var restarted = At("2047-10-08T10:00");
+        Assert.Equal(second, (await Get<TimetableResponse>(restarted.CreateClient(), "/me/timetable?from=2047-10-07&to=2047-10-13", ana.Oid)).ImportedAt);
+    }
+
     [PostgresFact]
     public async Task A_dry_run_prints_the_changes_checks_everything_and_writes_nothing()
     {

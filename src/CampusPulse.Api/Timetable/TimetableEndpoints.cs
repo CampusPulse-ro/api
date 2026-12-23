@@ -94,7 +94,8 @@ public sealed record TimetableNoteResponse(string Text);
 /// until they pick one of its groups. <see cref="ChooseSubjects"/>: optional classes and labs may be missing from these days, because the
 /// student hasn't answered this semester's subjects step. Neither for a semester that is over. Both can be settled before the semester
 /// begins: <c>GET /timetable/programmes?semesterId=</c>, then <c>PUT /me/settings</c>, <c>PUT /me/subjects/{subjectId}</c> and
-/// <c>PUT /me/semesters/{semesterId}/subjects-answered</c>.</summary>
+/// <c>PUT /me/semesters/{semesterId}/subjects-answered</c>. <see cref="ImportedAt"/>: when the workbook of the group's timetable was last
+/// loaded, which is how old these classes are, however fresh the answer; null without a group.</summary>
 public sealed record TimetableResponse(
     DateOnly From,
     DateOnly To,
@@ -103,7 +104,8 @@ public sealed record TimetableResponse(
     IReadOnlyList<TimetableNoteResponse> Notes,
     bool PickGroupAgain = false,
     bool ChooseSubjects = false,
-    Guid? SemesterId = null);
+    Guid? SemesterId = null,
+    DateTimeOffset? ImportedAt = null);
 
 /// <summary>Body of <c>GET /me/settings</c>: the student's group in the current semester (the same programme, year, series, group and
 /// subgroup as the one they picked, within an academic year). <see cref="NoLongerOffered"/>: the group isn't in the latest
@@ -627,7 +629,7 @@ public static class TimetableEndpoints
     /// <summary>The body of a timetable: the classes, the group, and the notes of the group's year.</summary>
     private static TimetableResponse TimetableResponseOf(TimetableSnapshot timetable, Guid? groupId, DateOnly from, DateOnly to,
         IReadOnlyList<OccurrenceResponse> occurrences) =>
-        new(from, to, timetable.GroupResponse(groupId), occurrences, timetable.Notes(groupId));
+        new(from, to, timetable.GroupResponse(groupId), occurrences, timetable.Notes(groupId), ImportedAt: timetable.ImportedAt(groupId));
 
 
     private static Task<User?> UserAsync(CampusPulseDbContext db, ClaimsPrincipal principal, CancellationToken cancellationToken) =>

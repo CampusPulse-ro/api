@@ -26715,6 +26715,13 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "importedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

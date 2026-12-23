@@ -30,11 +30,13 @@ public sealed class TimetableSnapshot
     private readonly ILookup<(Guid Semester, Guid Programme, int Year), TimetableNoteResponse> _notes;
     private readonly Dictionary<string, Room> _roomsByCode;
     private readonly ILookup<Guid, RoomClass> _classesByRoom;
+    private readonly Dictionary<(Guid Semester, string Source), DateTimeOffset> _importedAt;
 
-    private TimetableSnapshot(Guid? version, List<Semester> semesters, List<Programme> programmes, List<StudyGroup> groups,
+    private TimetableSnapshot(Guid? version, Dictionary<(Guid Semester, string Source), DateTimeOffset> importedAt, List<Semester> semesters, List<Programme> programmes, List<StudyGroup> groups,
         List<Room> rooms, List<Subject> subjects, List<TimetableSlot> slots, List<OfferedSlot> offers, List<TimetableNote> notes)
     {
         Version = version;
+        _importedAt = importedAt;
         _semesters = semesters;
         var semestersById = semesters.ToDictionary(s => s.Id);
         var programmesById = programmes.ToDictionary(p => p.Id);
@@ -126,7 +128,7 @@ public sealed class TimetableSnapshot
             .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>
-    /// Reads the whole timetable: nine queries, in one REPEATABLE READ transaction, so the data and the
+    /// Reads the whole timetable: ten queries, in one REPEATABLE READ transaction, so the data and the
     /// <see cref="Version"/> it is labelled with come from the same database snapshot even if an import commits
     /// meanwhile. Rows are ordered so that ties come out the same on every load.
     /// </summary>
@@ -149,8 +151,10 @@ public sealed class TimetableSnapshot
         var slots = await db.TimetableSlots.AsNoTracking().Include(s => s.Groups).OrderBy(s => s.Id).ToListAsync(cancellationToken);
         var offers = await db.OfferedSlots.AsNoTracking().OrderBy(o => o.Id).ToListAsync(cancellationToken);
         var notes = await db.TimetableNotes.AsNoTracking().OrderBy(n => n.SourceCell).ThenBy(n => n.Id).ToListAsync(cancellationToken);
+        var imported = await db.TimetableImportRuns.AsNoTracking().GroupBy(r => new { r.SemesterId, r.Source })
+            .Select(r => new { r.Key.SemesterId, r.Key.Source, At = r.Max(x => x.ImportedAt) }).ToDictionaryAsync(r => (r.SemesterId, r.Source), r => r.At, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new TimetableSnapshot(version, semesters, programmes, groups, rooms, subjects, slots, offers, notes);
+        return new TimetableSnapshot(version, imported, semesters, programmes, groups, rooms, subjects, slots, offers, notes);
     }
 
     /// <summary>The semester that contains <paramref name="today"/>, else the next one to start, else the last one;
@@ -169,6 +173,10 @@ public sealed class TimetableSnapshot
     public StudyGroup? Group(Guid id) => _groups.GetValueOrDefault(id);
 
     public StudyGroupResponse? GroupResponse(Guid? id) => id is { } groupId ? _groupResponses.GetValueOrDefault(groupId) : null;
+
+    /// <summary>When the workbook of a group's timetable was last loaded (api#246); null without a group.</summary>
+    public DateTimeOffset? ImportedAt(Guid? groupId) => groupId is { } id && _groups.GetValueOrDefault(id) is { } group
+        && _importedAt.TryGetValue((group.SemesterId, group.Source), out var at) ? at : null;
 
     public Semester? Semester(Guid id) => _semesters.FirstOrDefault(s => s.Id == id);
 

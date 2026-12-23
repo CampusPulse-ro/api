@@ -1470,6 +1470,8 @@ week parity. What is the same for everyone comes from memory and is reloaded aft
   plus the offered slots they picked; plus the notes of their year (sport, tutoring hours, rotas
   written out).
 - `GET /timetable/groups/{id}?from=&to=`: a group's classes, optional subjects included (`optional`).
+- Both have `importedAt` (#246): when the workbook of the group's timetable was last loaded. That is how old the classes are, however
+  fresh the answer: a client shows this date, not the time of its request. The same workbook again isn't loaded, so it keeps its date.
 - `GET /rooms`, `GET /rooms/{code}/timetable?date=`: everything in a room on a date, grid slots and
   offered slots.
 - **Where a room is** (CampusPulse-ro/api#66): every room (`location`) and every class (`roomLocation`) carries its
