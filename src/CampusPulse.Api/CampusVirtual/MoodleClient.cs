@@ -11,8 +11,9 @@ namespace CampusPulse.Api.CampusVirtual;
 
 /// <summary>One student's use of Campus Virtual: who (for the usage log) and their token (never logged).
 /// <see cref="Background"/>: the poller's or the watches' use, nobody looking: <see cref="MoodleClient"/> then refuses every
-/// write and every read with a side effect (<see cref="MoodleFunctions.SideEffectReads"/>).</summary>
-public sealed record MoodleSession(Guid UserId, string Token, long? SiteUserId = null, bool Background = false)
+/// write and every read with a side effect (<see cref="MoodleFunctions.SideEffectReads"/>).
+/// <see cref="Lane"/>: its calls' turn (<see cref="CampusVirtualTurns"/>) when it isn't the request's own.</summary>
+public sealed record MoodleSession(Guid UserId, string Token, long? SiteUserId = null, bool Background = false, CampusVirtualLane? Lane = null)
 {
     public override string ToString() => $"MoodleSession {{ UserId = {UserId} }}"; // never the token
 }
@@ -71,8 +72,11 @@ public sealed class UploadTooShortException(string fileName) : IOException($"{fi
 /// <c>HTTPS_PROXY</c>, whose allow-list has <c>cv.upt.ro:443</c>).</para>
 /// </summary>
 public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtualOptions> options, ILogger<MoodleClient> logger,
-    CampusVirtualRateCap? rateCap = null)
+    CampusVirtualTurns? turns = null, IHttpClientFactory? clients = null, IHttpContextAccessor? request = null)
 {
+    /// <summary>The client downloads go out with: connections of their own, so large files never hold the ones calls need.</summary>
+    public const string Downloads = "campus-virtual-downloads";
+
     public const string RestPath = "webservice/rest/server.php";
     public const string UploadPath = "webservice/upload.php";
 
@@ -368,7 +372,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.UploadTimeoutSeconds));
-            var body = await SendAsync(new HttpRequestMessage(HttpMethod.Post, UploadPath) { Content = form }, timeout.Token,
+            var body = await SendAsync(session, new HttpRequestMessage(HttpMethod.Post, UploadPath) { Content = form }, timeout.Token,
                 cancellationToken, e => outcome = e);
             if (ErrorOf(body) is { } error)
             {
@@ -509,7 +513,7 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.CallTimeoutSeconds));
             using var content = new FormUrlEncodedContent(fields);
-            var body = await SendAsync(new HttpRequestMessage(HttpMethod.Post, RestPath) { Content = content }, timeout.Token,
+            var body = await SendAsync(session, new HttpRequestMessage(HttpMethod.Post, RestPath) { Content = content }, timeout.Token,
                 cancellationToken, e => outcome = e);
             if (ErrorOf(body) is { } error)
             {
@@ -535,15 +539,15 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
 
     /// <summary>Sends and reads the JSON answer. Anything that isn't one is <see cref="MoodleUnavailableException"/>
     /// (<paramref name="setOutcome"/> says which); the caller's own cancellation (the client went away) propagates.</summary>
-    private async Task<JsonElement> SendAsync(HttpRequestMessage request, CancellationToken timeout, CancellationToken caller,
-        Action<string> setOutcome)
+    private async Task<JsonElement> SendAsync(MoodleSession session, HttpRequestMessage message, CancellationToken timeout,
+        CancellationToken caller, Action<string> setOutcome)
     {
-        using (request)
+        using (message)
         {
             try
             {
-                await WaitForTurnAsync(timeout, setOutcome);
-                using var response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout);
+                await WaitForTurnAsync(session, timeout, setOutcome);
+                using var response = await http.SendAsync(message, HttpCompletionOption.ResponseContentRead, timeout);
                 if (response.StatusCode != HttpStatusCode.OK)
                 {
                     var status = (int)response.StatusCode;
@@ -578,11 +582,16 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
         }
     }
 
-    /// <summary>Waits for the global cap on calls to Campus Virtual (<see cref="CampusVirtualRateCap"/>): every student's
-    /// calls together, so UPT's server never gets more than <c>CampusVirtual:MaxCallsPerSecond</c> from us.</summary>
-    private async Task WaitForTurnAsync(CancellationToken timeout, Action<string> setOutcome)
+    /// <summary>The lane of this session's calls: its own, the background's, or the request's.</summary>
+    private CampusVirtualLane LaneOf(MoodleSession session) =>
+        session.Lane ?? (session.Background ? CampusVirtualLane.Background
+            : request?.HttpContext is { } context ? CampusVirtualLaneMetadata.Of(context) : CampusVirtualLane.Reading);
+
+    /// <summary>Waits for this call's turn (<see cref="CampusVirtualTurns"/>): every student's calls together, so UPT's server
+    /// never gets more than <c>CampusVirtual:MaxCallsPerSecond</c> from us.</summary>
+    private async Task WaitForTurnAsync(MoodleSession session, CancellationToken timeout, Action<string> setOutcome)
     {
-        if (rateCap is not null && !await rateCap.WaitAsync(timeout))
+        if (turns is not null && !await turns.WaitAsync(session.UserId, LaneOf(session), timeout))
         {
             setOutcome("busy");
             throw new MoodleUnavailableException("too many calls waiting");
@@ -614,21 +623,23 @@ public sealed partial class MoodleClient(HttpClient http, IOptions<CampusVirtual
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.CallTimeoutSeconds));
             var separator = sitePath.Contains('?', StringComparison.Ordinal) ? '&' : '?';
-            using var request = new HttpRequestMessage(HttpMethod.Get, sitePath.TrimStart('/') + separator + "token=" + Uri.EscapeDataString(session.Token));
+            using var message = new HttpRequestMessage(HttpMethod.Get, sitePath.TrimStart('/') + separator + "token=" + Uri.EscapeDataString(session.Token));
             if (!string.IsNullOrEmpty(range))
             {
-                request.Headers.TryAddWithoutValidation("Range", range);
+                message.Headers.TryAddWithoutValidation("Range", range);
             }
 
             if (!string.IsNullOrEmpty(ifNoneMatch))
             {
-                request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+                message.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
             }
 
             try
             {
-                await WaitForTurnAsync(timeout.Token, e => outcome = e);
-                response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                await WaitForTurnAsync(session, timeout.Token, e => outcome = e);
+                // A file a save copies (the student waits on it) goes with the calls, never behind other people's downloads.
+                var client = LaneOf(session) == CampusVirtualLane.Action || clients is null ? http : clients.CreateClient(Downloads);
+                response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             }
             catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
             {
@@ -866,40 +877,4 @@ public sealed class MoodleParams
 
         return this;
     }
-}
-
-/// <summary>
-/// The global cap on CampusPulse's calls to Campus Virtual (CampusPulse-ro/api#86): every student's web service calls,
-/// uploads and file fetches together take a turn here, at most <c>CampusVirtual:MaxCallsPerSecond</c> a second (a token
-/// bucket refilled evenly, so a burst of a second's worth goes at once). Calls past it wait their turn, in order, within
-/// their own timeout; one that can't get a turn in time fails as Campus Virtual being unavailable. In memory, per
-/// process: stage and prod each have their own.
-/// </summary>
-public sealed class CampusVirtualRateCap : IDisposable
-{
-    private readonly TokenBucketRateLimiter _limiter;
-
-    public CampusVirtualRateCap(int callsPerSecond)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(callsPerSecond, 1);
-        _limiter = new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
-        {
-            TokenLimit = callsPerSecond,
-            TokensPerPeriod = 1,
-            ReplenishmentPeriod = TimeSpan.FromSeconds(1) / callsPerSecond,
-            QueueLimit = 10_000,
-            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-            AutoReplenishment = true,
-        });
-    }
-
-    /// <summary>True once the call may go; false when too many are waiting already. Cancelled by
-    /// <paramref name="cancellationToken"/> (the call's timeout) while it waits.</summary>
-    public async ValueTask<bool> WaitAsync(CancellationToken cancellationToken)
-    {
-        using var lease = await _limiter.AcquireAsync(1, cancellationToken);
-        return lease.IsAcquired;
-    }
-
-    public void Dispose() => _limiter.Dispose();
 }

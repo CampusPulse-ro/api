@@ -28,15 +28,31 @@ public sealed class CampusVirtualOptions
     /// <summary>The largest submission request (its files and fields together). UPT's own limit is 100 MB a file.</summary>
     public long MaxSubmissionBytes { get; set; } = 105 * 1024 * 1024;
 
-    /// <summary>The most connections this process opens to Campus Virtual at once; more calls wait for one. On the Pi each
-    /// is a tunnel through the egress proxy that stage and prod share (its <c>MaxClients</c>, deploy/pi/tinyproxy.conf, is
-    /// sized for both), so one environment's uploads can't take every tunnel.</summary>
-    public int MaxConnections { get; set; } = 24;
+    /// <summary>The most connections this process opens to Campus Virtual at once for calls and uploads; more wait for one. On
+    /// the Pi each is a tunnel through the egress proxy that stage and prod share (its <c>MaxClients</c>,
+    /// deploy/pi/tinyproxy.conf, is sized for both), so one environment's uploads can't take every tunnel.</summary>
+    public int MaxConnections { get; set; } = 16;
+
+    /// <summary>The same for downloads, on connections of their own.</summary>
+    public int MaxDownloadConnections { get; set; } = 16;
 
     /// <summary>The most calls this process makes to Campus Virtual a second, every student's together (web service
     /// calls, uploads, file fetches): UPT's server isn't ours to load. Calls past it wait their turn
-    /// (<see cref="CampusVirtualRateCap"/>).</summary>
+    /// (<see cref="CampusVirtualTurns"/>).</summary>
     public int MaxCallsPerSecond { get; set; } = 8;
+
+    /// <summary>How many of one student's requests run at once, by kind (<see cref="CampusVirtualPlaces"/>).</summary>
+    public int MaxReadsPerStudent { get; set; } = 4;
+
+    public int MaxActionsPerStudent { get; set; } = 4;
+
+    public int MaxDownloadsPerStudent { get; set; } = 3;
+
+    /// <summary>How long a whole download may take, and how long it may stand still (nothing from Campus Virtual, or nothing taken
+    /// by the client).</summary>
+    public int DownloadTimeoutSeconds { get; set; } = 1800;
+
+    public int DownloadIdleSeconds { get; set; } = 60;
 
     /// <summary>How long a file link (<see cref="CampusVirtualFileLinks"/>) works, in minutes (1 to 60).</summary>
     public int FileLinkMinutes { get; set; } = 10;
@@ -52,6 +68,7 @@ public static partial class CampusVirtualSetup
     private static partial System.Text.RegularExpressions.Regex EndpointShape();
 
     public const string UploadTimeoutPolicy = "campus-virtual-upload";
+    public const string DownloadTimeoutPolicy = "campus-virtual-download";
 
     /// <summary>
     /// Campus Virtual through the API (CampusPulse-ro/api#86): the key ring (read now, so a bad key file fails the start),
@@ -64,12 +81,15 @@ public static partial class CampusVirtualSetup
         var settings = section.Get<CampusVirtualOptions>() ?? new CampusVirtualOptions();
         if (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var baseUrl) || baseUrl.Scheme is not ("https" or "http")
             || settings.TokenLifetimeDays < 1 || settings.CallTimeoutSeconds < 1 || settings.UploadTimeoutSeconds < 1
-            || settings.MaxSubmissionBytes < 1 || settings.MaxConnections < 1 || settings.MaxCallsPerSecond < 1
+            || settings.MaxSubmissionBytes < 1 || settings.MaxConnections < 1 || settings.MaxDownloadConnections < 1 || settings.MaxCallsPerSecond < 1
+            || settings.MaxReadsPerStudent < 1 || settings.MaxActionsPerStudent < 1 || settings.MaxDownloadsPerStudent < 1
+            || settings.DownloadTimeoutSeconds < 1 || settings.DownloadIdleSeconds < 1
             || settings.FileLinkMinutes is < 1 or > 60)
         {
             throw new InvalidOperationException("CampusVirtual__BaseUrl must be an http(s) URL, CampusVirtual__TokenLifetimeDays, "
-                + "__CallTimeoutSeconds, __UploadTimeoutSeconds, __MaxSubmissionBytes, __MaxConnections and __MaxCallsPerSecond at "
-                + "least 1, and __FileLinkMinutes 1 to 60.");
+                + "__CallTimeoutSeconds, __UploadTimeoutSeconds, __DownloadTimeoutSeconds, __DownloadIdleSeconds, __MaxSubmissionBytes, "
+                + "__MaxConnections, __MaxDownloadConnections, __MaxCallsPerSecond, __MaxReadsPerStudent, __MaxActionsPerStudent and "
+                + "__MaxDownloadsPerStudent at least 1, and __FileLinkMinutes 1 to 60.");
         }
 
         CampusVirtualConfiguration configuration;
@@ -86,23 +106,28 @@ public static partial class CampusVirtualSetup
 
         builder.Services.AddSingleton(configuration);
         builder.Services.Configure<CampusVirtualOptions>(section);
-        builder.Services.AddHttpClient<MoodleClient>((provider, client) =>
+        static void Client(IServiceProvider provider, HttpClient client)
         {
             var options = provider.GetRequiredService<IOptions<CampusVirtualOptions>>().Value;
             client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
-            // Each call has its own timeout (CallTimeoutSeconds, UploadTimeoutSeconds).
+            // Each call has its own timeout (CallTimeoutSeconds, UploadTimeoutSeconds, DownloadTimeoutSeconds).
             client.Timeout = Timeout.InfiniteTimeSpan;
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("CampusPulse", "1.0"));
-        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-        {
-            // UseProxy with no Proxy of its own: HttpClient.DefaultProxy (HTTPS_PROXY), as the other clients.
-            MaxConnectionsPerServer = settings.MaxConnections,
-        })
-        // No request logging of its own: a file's URL carries the token in its query string (Moodle wants it there), and
+        }
+
+        // UseProxy with no Proxy of its own: HttpClient.DefaultProxy (HTTPS_PROXY), as the other clients.
+        // No request logging of their own: a file's URL carries the token in its query string (Moodle wants it there), and
         // the client factory's handlers would log request URIs. The usage log (MoodleClient) is what is logged.
-        .RemoveAllLoggers();
-        builder.Services.AddSingleton(new CampusVirtualRateCap(settings.MaxCallsPerSecond));
+        builder.Services.AddHttpClient<MoodleClient>(Client)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { MaxConnectionsPerServer = settings.MaxConnections })
+            .RemoveAllLoggers();
+        builder.Services.AddHttpClient(MoodleClient.Downloads, Client)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { MaxConnectionsPerServer = settings.MaxDownloadConnections })
+            .RemoveAllLoggers();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddSingleton(new CampusVirtualTurns(settings.MaxCallsPerSecond));
+        builder.Services.AddSingleton<CampusVirtualPlaces>();
         builder.Services.AddScoped<CampusVirtualConnections>();
         builder.Services.AddScoped<CampusVirtualFiles>();
         builder.Services.AddScoped<CampusVirtualCourses>();
@@ -160,8 +185,9 @@ public static partial class CampusVirtualSetup
         builder.Services.AddScoped<StaffDirectory>();
         builder.Services.AddSingleton<StaffDirectoryRefresher>();
         builder.Services.AddHostedService(provider => provider.GetRequiredService<StaffDirectoryRefresher>());
-        builder.Services.AddRequestTimeouts(options => options.AddPolicy(UploadTimeoutPolicy,
-            Http.RequestLimits.TimeoutPolicy(TimeSpan.FromSeconds(settings.UploadTimeoutSeconds))));
+        builder.Services.AddRequestTimeouts(options => options
+            .AddPolicy(UploadTimeoutPolicy, Http.RequestLimits.TimeoutPolicy(TimeSpan.FromSeconds(settings.UploadTimeoutSeconds)))
+            .AddPolicy(DownloadTimeoutPolicy, Http.RequestLimits.TimeoutPolicy(TimeSpan.FromSeconds(settings.DownloadTimeoutSeconds))));
         return configuration;
     }
 }

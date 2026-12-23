@@ -359,19 +359,6 @@ public sealed class CampusVirtualCourseRulesTests
     }
 }
 
-/// <summary>The global cap on calls to Campus Virtual.</summary>
-public sealed class CampusVirtualRateCapTests
-{
-    [Fact]
-    public async Task Calls_past_the_cap_wait_their_turn_within_their_timeout()
-    {
-        using var cap = new CampusVirtualRateCap(1);
-        Assert.True(await cap.WaitAsync(CancellationToken.None));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await cap.WaitAsync(timeout.Token));
-    }
-}
-
 /// <summary>Courses through the API (CampusPulse-ro/api#86) against the lab's recorded answers.</summary>
 public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IClassFixture<PostgresAppFactory>
 {

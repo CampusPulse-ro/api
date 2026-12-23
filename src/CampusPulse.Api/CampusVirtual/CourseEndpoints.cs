@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
 using CampusPulse.Api.Http;
@@ -7,6 +8,8 @@ using CampusPulse.Api.Users;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -76,6 +79,7 @@ public static partial class CourseEndpoints
     }
 
     private static RouteHandlerBuilder WithFileResponses(this RouteHandlerBuilder builder) => builder
+        .WithMetadata(new CampusVirtualDownloadMetadata(), new RequestTimeoutAttribute(CampusVirtualSetup.DownloadTimeoutPolicy))
         .Produces(StatusCodes.Status200OK, contentType: "application/octet-stream")
         .Produces(StatusCodes.Status206PartialContent, contentType: "application/octet-stream")
         .Produces(StatusCodes.Status304NotModified)
@@ -398,14 +402,15 @@ public static partial class CourseEndpoints
             return CampusVirtualProblems.Error(e);
         }
 
-        return new FileProxyResult(answer, file, download);
+        return new FileProxyResult(answer, file, download, TimeSpan.FromSeconds(
+            http.RequestServices.GetRequiredService<IOptions<CampusVirtualOptions>>().Value.DownloadIdleSeconds));
     }
 
     [GeneratedRegex(@"^bytes=\d*-\d*(?:,\s*\d*-\d*){0,9}$")]
     private static partial Regex RangePattern();
 
     /// <summary>Copies Campus Virtual's answer to the client: status, the headers that matter, and the body.</summary>
-    private sealed class FileProxyResult(HttpResponseMessage answer, CampusVirtualFile file, bool download) : IResult
+    private sealed class FileProxyResult(HttpResponseMessage answer, CampusVirtualFile file, bool download, TimeSpan idle) : IResult
     {
         public async Task ExecuteAsync(HttpContext http)
         {
@@ -452,7 +457,39 @@ public static partial class CourseEndpoints
                 disposition.SetHttpFileName(System.IO.Path.GetFileName(file.FileName));
                 response.Headers.ContentDisposition = disposition.ToString();
                 await using var body = await answer.Content.ReadAsStreamAsync(http.RequestAborted);
-                await body.CopyToAsync(response.Body, http.RequestAborted);
+                await CopyAsync(body, http);
+            }
+        }
+
+        /// <summary>Copies the file while it moves: past <c>idle</c> without a byte from Campus Virtual, or without the client
+        /// taking one, the connection is cut (the client sees a broken download and may ask for the rest by range), so a
+        /// stopped download doesn't hold its place for the whole time a large one may take.</summary>
+        private async Task CopyAsync(Stream body, HttpContext http)
+        {
+            using var still = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
+            var buffer = ArrayPool<byte>.Shared.Rent(81920);
+            try
+            {
+                while (true)
+                {
+                    still.CancelAfter(idle);
+                    var read = await body.ReadAsync(buffer, still.Token);
+                    if (read == 0)
+                    {
+                        return;
+                    }
+
+                    await http.Response.Body.WriteAsync(buffer.AsMemory(0, read), still.Token);
+                }
+            }
+            catch (Exception e) when (e is IOException or HttpRequestException
+                || (e is OperationCanceledException && !http.RequestAborted.IsCancellationRequested))
+            {
+                http.Abort(); // the headers are out: only a cut connection says the file isn't whole
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
             }
         }
     }

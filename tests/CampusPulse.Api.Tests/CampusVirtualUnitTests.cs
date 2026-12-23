@@ -748,20 +748,23 @@ public sealed class CampusVirtualRulesTests
 public sealed class CampusVirtualSetupTests
 {
     /// <summary>The default proxy (<c>UseProxy</c> on, no <c>Proxy</c> of its own: on the Pi, <c>HTTPS_PROXY</c>), and at
-    /// most <c>CampusVirtual:MaxConnections</c> connections to Campus Virtual, so one environment's uploads can't take
-    /// every tunnel of the egress proxy stage and prod share.</summary>
-    [Fact]
-    public void The_Moodle_client_keeps_the_default_proxy_and_caps_its_connections()
+    /// most <c>CampusVirtual:MaxConnections</c> connections to Campus Virtual for calls and as many for downloads (tinyproxy's
+    /// <c>MaxClients</c> is sized for both), so one environment can't take every tunnel of the egress proxy stage and prod
+    /// share.</summary>
+    [Theory]
+    [InlineData(nameof(MoodleClient))]
+    [InlineData(MoodleClient.Downloads)]
+    public void The_Moodle_client_keeps_the_default_proxy_and_caps_its_connections(string client)
     {
         using var app = new CampusPulseAppFactory();
 
-        var handler = app.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(nameof(MoodleClient));
+        var handler = app.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(client);
         while (handler is DelegatingHandler delegating)
         {
             handler = delegating.InnerHandler!;
         }
 
         var sockets = Assert.IsType<SocketsHttpHandler>(handler);
-        Assert.Equal((true, (System.Net.IWebProxy?)null, 24), (sockets.UseProxy, sockets.Proxy, sockets.MaxConnectionsPerServer));
+        Assert.Equal((true, (System.Net.IWebProxy?)null, 16), (sockets.UseProxy, sockets.Proxy, sockets.MaxConnectionsPerServer));
     }
 }

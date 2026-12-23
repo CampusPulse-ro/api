@@ -52,11 +52,13 @@ Environment variables only:
 | `CampusVirtual__TokenLifetimeDays` | the site's token lifetime, default `84` (UPT keeps Moodle's 12 weeks): only for `expiresAt` |
 | `CampusVirtual__CallTimeoutSeconds`, `CampusVirtual__UploadTimeoutSeconds` | one web service call's timeout, default `20`; a submission with files (the request and each upload), default `300` |
 | `CampusVirtual__MaxSubmissionBytes` | the largest submission request, files and fields together; default `110100480` (105 MiB: UPT allows 100 MB a file) |
-| `CampusVirtual__MaxCallsPerSecond` | the most calls this process makes to Campus Virtual a second, every student's together (web service calls, uploads, file fetches); default `8`. Past it calls wait their turn within their own timeout (see [Campus Virtual](#campus-virtual)) |
+| `CampusVirtual__MaxCallsPerSecond` | the most calls this process makes to Campus Virtual a second, every student's together (web service calls, uploads, file fetches); default `8` (see [Limits and timeouts](#campus-virtual-limits-and-timeouts)) |
+| `CampusVirtual__MaxReadsPerStudent`, `CampusVirtual__MaxActionsPerStudent`, `CampusVirtual__MaxDownloadsPerStudent` | how many of one student's Campus Virtual requests run at once: screens' reads, writes and quiz calls, files; default `4`, `4`, `3` |
+| `CampusVirtual__DownloadTimeoutSeconds`, `CampusVirtual__DownloadIdleSeconds` | how long a whole download may take, default `1800`, and how long it may stand still, default `60` |
 | `CampusVirtual__FileLinkMinutes` | how long a file link works (see [Campus Virtual](#campus-virtual)), 1 to 60 minutes; default `10` |
 | `CampusVirtual__SecureWindowQuizzes` | where a quiz with the teacher's secure window (every UPT quiz) is taken: `InApp` (default; the client enforces the window's rules, `restrictions.secureWindow`) or `CampusVirtual`. Another value stops the API at startup ([quizzes](#campus-virtual), #118) |
 | `CampusVirtual__QuizOpenBook` | `true`: "open book", the client applies no secure-window restriction in an in-app attempt (`restrictions: { secureWindow: false, openBook: true }`); default `false` |
-| `CampusVirtual__MaxConnections` | the most connections one process opens to Campus Virtual at once (more calls wait); default `24`. On the Pi each is a tunnel of the egress proxy stage and prod share, sized for both (`MaxClients` in [`deploy/pi/tinyproxy.conf`](deploy/pi/tinyproxy.conf)) |
+| `CampusVirtual__MaxConnections`, `CampusVirtual__MaxDownloadConnections` | the most connections one process opens to Campus Virtual at once, for calls and uploads, and for downloads (more wait); default `16` and `16`. On the Pi each is a tunnel of the egress proxy stage and prod share, sized for both (`MaxClients` in [`deploy/pi/tinyproxy.conf`](deploy/pi/tinyproxy.conf)) |
 | `Converter__Endpoint`, `Converter__CacheDirectory` | the office-file converter's socket (`host:port`; on the Pi `127.0.0.1:5096`) and the folder its PDFs and students' own files go in (on the Pi the unit's `CacheDirectory=`, `/var/cache/campuspulse-<env>`). Either unset: previews and conversions answer 503 `conversion-unavailable` (`off`). See [Office previews](#office-previews) |
 | `Converter__CacheMaxBytes`, `Converter__MaxSourceBytes`, `Converter__UploadHours`, `Converter__TimeoutSeconds` | the cached previews' cap, default `2147483648` (2 GiB; past it the least recently opened go); the largest file converted, default `52428800` (50 MiB); how long a student's own converted file is kept, default `24` hours; one conversion's time limit, request to PDF, default `120` s |
 | `Converter__MaxPendingPerStudent`, `Converter__MaxUploadsPerStudent`, `Converter__UploadsMaxBytes` | the most files one student may have waiting or converting at once, default `5`; of their own files kept, default `10`; the room every student's own files take together (waiting files and PDFs), default `2147483648` (2 GiB) |
@@ -1119,9 +1121,8 @@ with the account. Logs:
 `Notifications for <account id>: <n> new, <n> pushed, <n> refused`; a poll that stops on a Campus Virtual error says
 which (EventId 871).
 
-**The global cap:** every student's calls to Campus Virtual together (web service calls, uploads, file fetches) go at
-most `CampusVirtual__MaxCallsPerSecond` (8) a second; past it they wait their turn, within their own timeout (then
-`campus-virtual-unavailable`). Per process: stage and prod each have theirs.
+**The global cap:** every student's calls to Campus Virtual together go at most `CampusVirtual__MaxCallsPerSecond` (8) a
+second, and past it they take turns: see [Limits and timeouts](#campus-virtual-limits-and-timeouts).
 
 **What the server keeps of courses** (`campus_virtual_courses`, `campus_virtual_files`): per student and course, the names,
 when it was listed and when access ended, the last visit, the re-tags, and **snapshots** of the structure (the contents
@@ -1232,10 +1233,32 @@ even if added to a list. The office-file converter comes in a later PR.
 **Usage log:** every call is one Information line, `Campus Virtual <function> for <account id>: <outcome> in <n> ms`
 (outcomes: `ok`, `token-refused`, `error <moodle code>`, `refused`, `unreachable`, `timeout`, `http-<status>`,
 `not-json`, `too-short`, `cancelled`), category `CampusPulse.Api.CampusVirtual.MoodleClient`. Never the token, the
-parameters or Moodle's answer. On top of the general limits each student has a `CampusVirtual` bucket (60, then 30 a
-minute) for `/me/campus-virtual*`, and each process opens at most `CampusVirtual__MaxConnections` (24) connections to
-Campus Virtual at once. All calls come from the Pi's one address, through the egress proxy (`cv.upt.ro:443` in
+parameters or Moodle's answer. All calls come from the Pi's one address, through the egress proxy (`cv.upt.ro:443` in
 [`deploy/pi/egress-allow`](deploy/pi/egress-allow)).
+
+#### Campus Virtual: limits and timeouts
+
+UPT's server isn't ours to load, and one student's use must not slow another's. Everything here is per process (stage and
+prod each have theirs). When more calls want to go than the cap allows, they **take turns** (`CampusVirtualTurns`): what a
+student is waiting on having done something (saves, sends, uploads, everything in a quiz attempt) before screens that load,
+before the poller's checks, by weight (8 : 4 : 1), so nothing starves and no turn is left unused; and within each, one call
+per student in rotation.
+
+| Limit | Value | When it is reached, the student sees |
+|---|---|---|
+| Calls to Campus Virtual, everyone's together | 8 a second | the request takes longer: its calls wait their turn |
+| One web service call, its wait included | 20 s | 502 `campus-virtual-unavailable`: "Campus Virtual can't be reached" |
+| Connections for calls and uploads, everyone's | 16 | the call waits for one, within its 20 s |
+| Connections for downloads, everyone's | 16 | the file starts later; after 20 s without starting, 502 `campus-virtual-unavailable` |
+| One student's reads at once | 4 | the fifth waits for a place |
+| One student's writes and quiz calls at once | 4 | the fifth waits; reads and downloads never hold these up |
+| One student's downloads at once | 3 | the fourth waits for a place |
+| Waiting for a place | 20 s | 429 `rate-limited` with `Retry-After: 5` |
+| One student's Campus Virtual requests | 60, then 30 a minute (files: 120, then 120 a minute) | 429 `rate-limited` with `Retry-After` |
+| A request | 30 s | 504: "The request took longer than 30 s" |
+| A request with files to hand in or attach, each upload included | 5 min | 504, or 502 when it is Campus Virtual that doesn't finish |
+| A download, start to end | 30 min | the download breaks off; players and browsers ask for the rest |
+| A download that stands still | 60 s | the same |
 
 **Threat model (agreed in #86):** a leaked database, backup or table read gives only ciphertext. Whoever takes over the
 API or the Pi can use the tokens; the egress guard (only cv.upt.ro) and the usage log are the limits.

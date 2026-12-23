@@ -46,6 +46,7 @@ public static class QuizAttemptEndpoints
     public const long MaxAnswersBodyBytes = 2 * 1024 * 1024;
 
     private static RouteHandlerBuilder WithQuizCalls(this RouteHandlerBuilder builder) => builder
+        .WithMetadata(new CampusVirtualLaneMetadata(CampusVirtualLane.Action)) // the clock runs: its reads go first too
         .ProducesProblemWith(StatusCodes.Status400BadRequest, OpenApiProblems.CampusVirtualInvalidInputProblem)
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblemWith(StatusCodes.Status409Conflict, OpenApiProblems.CampusVirtualQuizProblem)

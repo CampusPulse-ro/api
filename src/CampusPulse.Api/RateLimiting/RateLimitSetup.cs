@@ -115,7 +115,7 @@ public static class RateLimitSetup
 
     public const string CampusVirtualFilesPolicy = "campus-virtual-files";
 
-    private const string UserPrefix = "user:";
+    internal const string UserPrefix = "user:";
 
     public static IServiceCollection AddCampusPulseRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
