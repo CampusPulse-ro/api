@@ -26128,6 +26128,12 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "confirm": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

@@ -159,14 +159,21 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
         [.. await db.CampusVirtualFiles.AsNoTracking().Where(f => f.UserId == userId && fileIds.Contains(f.Id)).Select(f => f.Id)
             .ToListAsync(cancellationToken)];
 
+    private static readonly string[] FormTags = ["form", "fieldset", "legend", "button", "keygen"];
+    private static readonly string[] ControlTags = ["input", "select", "option", "optgroup", "textarea", "datalist", "output"];
+    private static readonly string[] FormAttributes = ["action", "method", "enctype", "accept-charset", "formaction", "form", "contenteditable"];
+    private static readonly string[] PlacingStyles = ["position", "z-index", "top", "right", "bottom", "left", "inset"];
+
     /// <summary>
     /// Campus Virtual's HTML (a label, a page, a summary) as clients may show it: sanitised (no scripts, event handlers,
-    /// frames, forms or <c>javascript:</c> links), and every Campus Virtual file it points at (images, links) registered
+    /// frames, forms or <c>javascript:</c> links; the text inside a form stays), nothing placed over the page by its style, and every Campus Virtual file it points at (images, links) registered
     /// for the student and pointed at the file proxy instead (<c>/me/campus-virtual/files/{fileId}</c>, relative: clients
     /// fetch it from the API with their token). Other links stay as they are. <paramref name="keepGaps"/>: a quiz question's
-    /// text, whose gaps the API marked (<see cref="QuizQuestionHtml.GapAttribute"/>): the marks stay.
+    /// text, whose gaps the API marked (<see cref="QuizQuestionHtml.GapAttribute"/>): the marks stay. <paramref name="keepControls"/>:
+    /// a finished attempt's question, whose answers Moodle shows in disabled fields and lists: those stay (outside a form they send
+    /// nothing).
     /// </summary>
-    public string CleanHtml(Guid userId, long? courseId, string? html, bool keepGaps = false)
+    public string CleanHtml(Guid userId, long? courseId, string? html, bool keepGaps = false, bool keepControls = false)
     {
         if (string.IsNullOrWhiteSpace(html))
         {
@@ -179,6 +186,22 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
             sanitizer.AllowedAttributes.Add(QuizQuestionHtml.GapAttribute);
         }
 
+        sanitizer.AllowedTags.ExceptWith(FormTags);
+        if (!keepControls)
+        {
+            sanitizer.AllowedTags.ExceptWith(ControlTags);
+        }
+
+        sanitizer.AllowedAttributes.ExceptWith(FormAttributes);
+        sanitizer.AllowedCssProperties.ExceptWith(PlacingStyles);
+        sanitizer.RemovingTag += (_, e) =>
+        {
+            if (e.Tag.LocalName is "form" or "fieldset" or "legend" or "button")
+            {
+                e.Tag.Replace([.. e.Tag.ChildNodes]); // a page written inside one is still the page
+                e.Cancel = true;
+            }
+        };
         sanitizer.AllowedSchemes.Add("mailto");
         sanitizer.FilterUrl += (_, e) =>
         {

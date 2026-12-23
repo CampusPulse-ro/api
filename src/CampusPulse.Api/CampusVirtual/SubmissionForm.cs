@@ -365,11 +365,7 @@ public static partial class SubmissionForm
             // area (downloaded and uploaded again, as the website's file picker does inside Moodle).
             foreach (var file in kept)
             {
-                var stored = await campusFiles.FindAsync(open.Session.UserId, file.FileId!.Value, token) ?? throw new MoodleErrorException("filenotfound", null);
-                using var answer = await moodle.GetFileAsync(open.Session, stored.Url, null, null, token);
-                await using var bytes = await answer.Content.ReadAsStreamAsync(token);
-                await moodle.UploadDraftFileAsync(open.Session, filesItemId.Value, file.Name, file.MimeType, bytes,
-                    answer.Content.Headers.ContentLength ?? file.Bytes, token);
+                await CopyKeptAsync(moodle, campusFiles, open, filesItemId.Value, file.FileId!.Value, file.Name, file.MimeType, file.Bytes, token);
             }
 
             for (var i = 0; i < (files?.Count ?? 0); i++)
@@ -471,6 +467,24 @@ public static partial class SubmissionForm
         {
             return null;
         }
+    }
+
+    /// <summary>Copies a file the student keeps into the new draft area: downloaded and uploaded again under its own name. Only when it
+    /// is as long as Campus Virtual lists it (<paramref name="size"/>, 0: not known), so that nothing else ever takes a kept file's
+    /// place.</summary>
+    internal static async Task CopyKeptAsync(MoodleClient moodle, CampusVirtualFiles files, OpenConnection open, long itemId, Guid fileId, string name,
+        string? mimeType, long size, CancellationToken cancellationToken)
+    {
+        var stored = await files.FindAsync(open.Session.UserId, fileId, cancellationToken) ?? throw new MoodleErrorException("filenotfound", null);
+        using var answer = await moodle.GetFileAsync(open.Session, stored.Url, null, null, cancellationToken);
+        var length = answer.Content.Headers.ContentLength ?? size;
+        if (size > 0 && length != size)
+        {
+            throw new MoodleUnavailableException("a kept file has another size than listed");
+        }
+
+        await using var bytes = await answer.Content.ReadAsStreamAsync(cancellationToken);
+        await moodle.UploadDraftFileAsync(open.Session, itemId, name, mimeType, bytes, length, cancellationToken);
     }
 
     /// <summary>A body that doesn't follow this contract: the same type as any request that doesn't match the
