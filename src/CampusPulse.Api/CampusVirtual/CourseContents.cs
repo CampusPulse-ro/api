@@ -14,8 +14,8 @@ public sealed record CampusVirtualItemSeen(string Signature, DateTimeOffset Firs
 /// <item>Moodle 5 subsections (a <c>subsection</c> item pointing at a delegated section, which comes after all the others)
 /// nested at the item's place;</item>
 /// <item>the course part and the lab part (moodle-audit §4): mode <c>parts</c> when a section names the course part
-/// (lecture, curs…) and another a lab, seminar or project (the student's re-tags count); then each item's part comes from
-/// the student's re-tag of its section, its own name when that clearly says another part ("Lab 1 assignment" in "Course
+/// (lecture, curs…) and another a lab, seminar or project, or while a section has the student's re-tag (so a re-tag never
+/// switches the grouping off, and can always be read back); then each item's part comes from the student's re-tag of its section, its own name when that clearly says another part ("Lab 1 assignment" in "Course
 /// 1"), its section's name, or nothing (Other). Week-based courses (mode <c>weeks</c>) keep the teacher's order and get a
 /// kind chip from item names; the rest stays as on Campus Virtual (<c>plain</c>);</item>
 /// <item>files registered for the student (<see cref="CampusVirtualFiles"/>), links read, labels' HTML cleaned.</item>
@@ -42,9 +42,11 @@ public sealed class CourseContents(Guid userId, long courseId, string siteUrl, C
         var normal = all.Where(s => MoodleJson.String(s, "component") is null && MoodleJson.Bool(s, "uservisible") != false).ToList();
 
         var numbered = normal.Where(s => (MoodleJson.Number(s, "section") ?? 0) > 0).ToList();
-        var sectionParts = numbered.Select(s => SectionPart(s).Part).OfType<CampusVirtualPart>().ToHashSet();
-        var mode = sectionParts.Contains(CampusVirtualPart.Course)
-            && sectionParts.Overlaps([CampusVirtualPart.Lab, CampusVirtualPart.Seminar, CampusVirtualPart.Project])
+        var named = numbered.Select(s => CourseNames.PartOfSection(MoodleJson.String(s, "name") ?? "")).OfType<CampusVirtualPart>().ToHashSet();
+        var grouped = named.Contains(CampusVirtualPart.Course)
+            && named.Overlaps([CampusVirtualPart.Lab, CampusVirtualPart.Seminar, CampusVirtualPart.Project]);
+        var retagged = all.Any(s => MoodleJson.Bool(s, "uservisible") != false && SectionPart(s).Source == CampusVirtualPartSource.Student);
+        var mode = grouped || retagged
                 ? CampusVirtualContentsMode.Parts
                 : numbered.Count(s => CourseNames.IsWeek(MoodleJson.String(s, "name") ?? "")) is var weeks and >= 2 && weeks * 2 >= numbered.Count
                     ? CampusVirtualContentsMode.Weeks

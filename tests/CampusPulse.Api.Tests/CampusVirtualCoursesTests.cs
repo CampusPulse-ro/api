@@ -340,6 +340,25 @@ public sealed class CampusVirtualCourseRulesTests
         Assert.DoesNotContain(c3.Sections, s => s.Name == "15 March - 21 March"); // empty weeks are dropped
     }
 
+    /// <summary>Course c4's sections by name are Curs, Laborator, Seminar and Evaluare. Moving the only lecture section, or every one,
+    /// keeps the course grouped (#191): otherwise the student's parts can't be read back or undone.</summary>
+    [Fact]
+    public void Moving_sections_never_switches_the_grouping_off()
+    {
+        var ids = Build("c4", 6).Contents.Sections.ToDictionary(s => s.Name, s => s.Id);
+        foreach (var moved in new Dictionary<long, CampusVirtualPart>[]
+        {
+            new() { [ids["Curs"]] = CampusVirtualPart.Project, [ids["Evaluare"]] = CampusVirtualPart.Course },
+            new() { [ids["Curs"]] = CampusVirtualPart.Project },
+            new() { [ids["Curs"]] = CampusVirtualPart.Other, [ids["Laborator"]] = CampusVirtualPart.Other, [ids["Seminar"]] = CampusVirtualPart.Exam },
+        })
+        {
+            var (c4, _) = Build("c4", 6, moved);
+            Assert.Equal(CampusVirtualContentsMode.Parts, c4.Mode);
+            Assert.Equal(moved, c4.Sections.Where(s => s.Retagged).ToDictionary(s => s.Id, s => s.Part!.Value)); // what an app sends back
+        }
+    }
+
     [Fact]
     public void The_students_retag_wins_and_can_switch_a_course_to_parts()
     {
