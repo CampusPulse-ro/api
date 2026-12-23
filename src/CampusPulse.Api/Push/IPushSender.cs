@@ -20,7 +20,10 @@ public interface IPushSender
 /// <summary>A notification for one device token. Optionally: <see cref="Data"/> for the app (Expo's <c>data</c>, about
 /// 4 KiB at most), <see cref="HighPriority"/> for something due soon (delivered at once, waking a sleeping Android phone;
 /// otherwise Android may hold it back to save battery), and <see cref="TimeToLive"/>, how long it's worth delivering to
-/// a phone that is offline (otherwise the push services keep it up to four weeks).</summary>
+/// a phone that is offline (otherwise the push services keep it up to four weeks). <see cref="ChannelId"/>: the Android
+/// channel it arrives on, only one the device listed (Android shows nothing on a channel it doesn't have); null is the app's
+/// default one. <see cref="Thread"/>: what it belongs to (a conversation): on Android it replaces the one shown for the same
+/// thing, on iOS they are grouped.</summary>
 public sealed record PushMessage(string To, string Title, string Body)
 {
     public IReadOnlyDictionary<string, string>? Data { get; init; }
@@ -28,6 +31,10 @@ public sealed record PushMessage(string To, string Title, string Body)
     public bool HighPriority { get; init; }
 
     public TimeSpan? TimeToLive { get; init; }
+
+    public string? ChannelId { get; init; }
+
+    public string? Thread { get; init; }
 }
 
 /// <summary>Accepted (<see cref="Id"/> is the ticket to read the receipt of later), or refused with

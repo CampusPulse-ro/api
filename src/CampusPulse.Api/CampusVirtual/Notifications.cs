@@ -3,6 +3,7 @@ using System.Text.Json;
 using CampusPulse.Api.Push;
 using CampusPulse.Api.Users;
 using CampusPulse.Domain.CampusVirtual;
+using CampusPulse.Domain.Push;
 using CampusPulse.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -74,12 +75,25 @@ public sealed partial class Notifier(CampusPulseDbContext db, PushDelivery push,
                 },
                 HighPriority = p.First.Kind == NotificationKind.Message,
                 TimeToLive = TimeSpan.FromDays(1),
+                ChannelId = ChannelOf(p.First.Kind) is var channel && d.Channels.Contains(channel) ? channel : null,
+                // The latest message of a conversation takes the place of the one before it.
+                Thread = p.First.Kind == NotificationKind.Message ? p.First.Target : null,
             })))
             .ToList();
         var tickets = messages.Count > 0 ? await push.SendEachAsync(messages, cancellationToken) : [];
         LogPushed(logger, userId, rows.Count, tickets.Count(t => t.Ok), tickets.Count(t => !t.Ok));
         return rows;
     }
+
+    /// <summary>The Android channel of each kind.</summary>
+    public static string ChannelOf(NotificationKind kind) => kind switch
+    {
+        NotificationKind.Message => PushChannels.Messages,
+        NotificationKind.Grade => PushChannels.Grades,
+        NotificationKind.Announcement => PushChannels.Courses,
+        NotificationKind.QuizOpens or NotificationKind.SignupOpens => PushChannels.ActivityReminders,
+        _ => PushChannels.CampusVirtual,
+    };
 
     [LoggerMessage(EventId = 870, Level = LogLevel.Information, Message = "Notifications for {UserId}: {Added} new, {Pushed} pushed, {Refused} refused")]
     private static partial void LogPushed(ILogger logger, Guid userId, int added, int pushed, int refused);

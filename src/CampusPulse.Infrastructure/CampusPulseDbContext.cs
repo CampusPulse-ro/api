@@ -128,6 +128,8 @@ public sealed class CampusPulseDbContext(DbContextOptions<CampusPulseDbContext> 
             device.Property(d => d.Platform).HasMaxLength(10).HasConversion(
                 platform => platform == PushPlatform.Ios ? "ios" : "android",
                 code => code == "ios" ? PushPlatform.Ios : PushPlatform.Android);
+            // text[]; the devices registered before the column existed have none.
+            device.Property(d => d.Channels).HasDefaultValueSql("'{}'");
         });
 
         modelBuilder.Entity<PushReceiptPending>(receipt =>

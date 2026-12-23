@@ -34,7 +34,7 @@ public sealed partial class ExpoPushSender(HttpClient client, ILogger<ExpoPushSe
     private async Task<IEnumerable<PushTicket>> SendBatchAsync(PushMessage[] batch, CancellationToken cancellationToken)
     {
         var body = batch.Select(m => new ExpoMessage(m.To, m.Title, m.Body, "default", m.Data, m.HighPriority ? "high" : null,
-            m.TimeToLive is { } ttl ? Math.Max(1, (int)Math.Ceiling(ttl.TotalSeconds)) : null)).ToArray();
+            m.TimeToLive is { } ttl ? Math.Max(1, (int)Math.Ceiling(ttl.TotalSeconds)) : null, m.ChannelId, m.Thread, m.Thread)).ToArray();
         ExpoResponse<List<ExpoTicket>>? response;
         try
         {
@@ -164,7 +164,8 @@ public sealed partial class ExpoPushSender(HttpClient client, ILogger<ExpoPushSe
     private static partial void LogUnreachable(ILogger logger, string operation, string reason);
 
     /// <summary>One message as Expo reads it. The optional fields are left out when not set: Expo then applies each
-    /// platform's default (normal priority on Android, four weeks to live).</summary>
+    /// platform's default (normal priority on Android, four weeks to live, the app's default channel). <c>tag</c> is Android's
+    /// (a notification with the same tag replaces the one shown), <c>threadId</c> iOS's (it groups by it).</summary>
     private sealed record ExpoMessage(
         string To,
         string Title,
@@ -172,7 +173,10 @@ public sealed partial class ExpoPushSender(HttpClient client, ILogger<ExpoPushSe
         string Sound,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? Data,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Priority,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Ttl);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Ttl,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ChannelId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Tag,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ThreadId);
 
     private sealed record ExpoResponse<T>(T? Data, List<ExpoError?>? Errors);
 

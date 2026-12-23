@@ -25305,6 +25305,15 @@
           },
           "platform": {
             "$ref": "#/components/schemas/PushPlatform"
+          },
+          "channels": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

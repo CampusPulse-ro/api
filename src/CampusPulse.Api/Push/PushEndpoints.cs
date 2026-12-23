@@ -9,8 +9,10 @@ using Npgsql;
 
 namespace CampusPulse.Api.Push;
 
-/// <summary>Body of <c>POST /me/devices</c>: the app's Expo push token and its platform.</summary>
-public sealed record RegisterDeviceRequest(string Token, PushPlatform Platform);
+/// <summary>Body of <c>POST /me/devices</c>: the app's Expo push token, its platform, and the ids of the Android notification
+/// channels it created (<see cref="PushChannels"/>; ids this API doesn't know are ignored). A push names a channel only when the
+/// device listed it: absent or null, as an older app sends it, every push goes to its default one.</summary>
+public sealed record RegisterDeviceRequest(string Token, PushPlatform Platform, IReadOnlyList<string>? Channels = null);
 
 /// <summary>Body of <c>DELETE /me/devices</c>. The token goes in the body, not the path: paths are
 /// logged (here and by the reverse proxy), and a push token must never be.</summary>
@@ -122,12 +124,12 @@ public static class PushEndpoints
         var created = device is null;
         if (device is null)
         {
-            device = new PushDevice(user.Id, request.Token, request.Platform, now);
+            device = new PushDevice(user.Id, request.Token, request.Platform, now, request.Channels);
             db.PushDevices.Add(device);
         }
         else
         {
-            device.Register(user.Id, request.Platform, now);
+            device.Register(user.Id, request.Platform, now, request.Channels);
         }
 
         await db.SaveChangesAsync(cancellationToken);

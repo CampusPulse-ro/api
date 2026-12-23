@@ -450,7 +450,7 @@ When you write a problem:
 - **Per-user data must refer to `users` by foreign key.** A column that only stores the oid or the
   email, with no foreign key, isn't covered: nothing deletes it. Data that can't have a key (a file,
   another service) needs its own step in `AccountDeletion`, added in the same PR as the data.
-- `push_devices`: a student's phones, by Expo push token (unique), with platform and first and last
+- `push_devices`: a student's phones, by Expo push token (unique), with platform, notification channels and first and last
   registration (see [Push notifications](#push-notifications)). `push_receipts_pending`: tickets of
   sent notifications whose receipt hasn't been read yet, under their device. Both are in the cascade
   tree: `users` → `push_devices` → `push_receipts_pending`.
@@ -484,8 +484,9 @@ Sent through [Expo's push service](https://docs.expo.dev/push-notifications/send
 (`IPushSender`, implemented by `ExpoPushSender`; FCM/APNs directly would be another implementation).
 Every endpoint needs sign-in, and the first and last need an account (404 like `GET /me` otherwise).
 
-- `POST /me/devices` `{ token, platform }` (`platform` is `"android"` or `"ios"`): registers the
-  app's Expo push token for the student. **201** when it's new, **200** when it was known (its
+- `POST /me/devices` `{ token, platform, channels }` (`platform` is `"android"` or `"ios"`): registers the
+  app's Expo push token for the student. `channels` (optional) lists the Android notification channels the
+  app created; see [Channels](#push-channels). **201** when it's new, **200** when it was known (its
   last-registered time is refreshed). **400** ProblemDetails unless `token` looks like
   `ExponentPushToken[…]` or `ExpoPushToken[…]` (letters, digits, `_`, `-`), and **400** too when
   `platform` is missing or isn't one of the two names (a number isn't accepted). A token registered by
@@ -509,6 +510,23 @@ Every endpoint needs sign-in, and the first and last need an account (404 like `
   after `POST /me`, and whenever the Expo push token changes (`addPushTokenListener`).
 - Delete it (`DELETE /me/devices`) on sign-out, before dropping the access token.
 - `DELETE /me` removes every device with the account.
+
+<a id="push-channels"></a>**Channels.** Each kind of push has its own Android channel, so a student can silence one in
+Android's settings without the others:
+
+| `channelId` | Kinds |
+|---|---|
+| `default` | class reminders, the test notification |
+| `messages` | `message` |
+| `grades` | `grade` |
+| `courses` | `announcement` |
+| `campus-virtual` | `campusVirtual` |
+| `activity-reminders` | `quizOpens`, `signupOpens` |
+
+Android shows nothing for a push to a channel the phone doesn't have. So a push names its channel only when that
+device listed it in its last registration; for an older app it names none, and arrives on `default`. Ids the API
+doesn't know are ignored. A message's push also carries `tag` and `threadId` = `conversation:<id>`: the latest one
+replaces the one shown for that conversation (Android), or is grouped with it (iOS).
 
 **Sending, tickets and receipts:**
 - Messages go to Expo in batches of 100, through a typed HttpClient with a 15 s timeout.
