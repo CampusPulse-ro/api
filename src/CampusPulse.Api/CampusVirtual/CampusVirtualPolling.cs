@@ -121,7 +121,8 @@ public sealed class CampusVirtualPollerOptions
 /// brings the grades check forward), changed grades, and the per-course counts (assignments handed in, quizzes attempted).
 /// Everything goes through the global cap on calls to Campus Virtual. It never reads a discussion's posts (that would mark
 /// them read) and changes nothing on Campus Virtual. Only what is newer than the student's connection notifies: the first
-/// polls take the rest as seen.
+/// polls take the rest as seen. <b>What a check found is told together with being taken as seen</b>, however the poll ends (a later
+/// check fails, the API stops): what is seen and not told would never be (CampusPulse-ro/api#177).
 /// </summary>
 public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, CampusVirtualConnections connections, MoodleClient moodle,
     CampusVirtualCourses courses, CampusVirtualForums forums, CampusVirtualWatches watches, Notifier notifier, TimeProvider time,
@@ -175,7 +176,7 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
             if (checks.HasFlag(PollChecks.Grades) || state.GradesSoon)
             {
                 (state.GradesAt, state.GradesSoon) = (time.GetUtcNow(), false);
-                found.AddRange(await GradesAsync(open, cancellationToken));
+                await GradesAsync(open, state, cancellationToken); // tells each course's as it goes
                 done |= PollChecks.Grades;
             }
 
@@ -203,10 +204,11 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
         }
         finally
         {
+            // The inbox items and what the checks took as seen, saved together (the notifier saves this same context).
+            await notifier.AddAsync(userId, found, CancellationToken.None);
             await db.SaveChangesAsync(CancellationToken.None);
         }
 
-        await notifier.AddAsync(userId, found, cancellationToken);
         return done;
     }
 
@@ -369,11 +371,12 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
             cancellationToken);
     }
 
-    /// <summary>Grades that appeared or changed since the last read CampusPulse kept (none the first time: that read is the
-    /// baseline); the quiz counts on the way.</summary>
-    private async Task<IReadOnlyList<NewNotification>> GradesAsync(OpenConnection open, CancellationToken cancellationToken)
+    /// <summary>Tells the grades that appeared or changed since the last read CampusPulse kept (none the first time: that read is the
+    /// baseline), course by course: reading a course's grades keeps them as seen. A course whose grades Moodle answers with an
+    /// error is left for the next time, the others are read; an unreachable Campus Virtual ends the check. The quiz counts on the
+    /// way.</summary>
+    private async Task GradesAsync(OpenConnection open, CampusVirtualPollState state, CancellationToken cancellationToken)
     {
-        var found = new List<NewNotification>();
         var userId = open.Session.UserId;
         foreach (var (courseId, name) in await CurrentCoursesAsync(open, cancellationToken))
         {
@@ -389,7 +392,13 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
             {
                 continue;
             }
+            catch (MoodleErrorException e)
+            {
+                LogFailed(logger, userId, "grades: " + e.ErrorCode);
+                continue;
+            }
 
+            var found = new List<NewNotification>();
             var items = grades.Categories.SelectMany(c => c.Items).ToList();
             var quizzes = items.Where(i => i.Module == "quiz").ToList();
             var row = await db.CampusVirtualCourses.FirstOrDefaultAsync(c => c.UserId == userId && c.CourseId == courseId, cancellationToken);
@@ -406,9 +415,13 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
                 found.Add(new NewNotification(NotificationKind.Grade, FormattableString.Invariant($"grade:{courseId}:{item.Id}:{item.Value.Grade:0.####}"), courseId, name,
                     $"{item.Name}: {value}", $"grades:{courseId}", name, $"{item.Name}: {value}"));
             }
-        }
 
-        return found;
+            await notifier.AddAsync(userId, found, CancellationToken.None);
+            if (db.Entry(state).State == EntityState.Detached)
+            {
+                db.Attach(state); // sending a push clears the context, once what it held was saved
+            }
+        }
     }
 
     /// <summary>"N of M handed in" per current course, from the course's activity overview (one read each;
