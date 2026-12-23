@@ -40,7 +40,7 @@ public static class LabFixtures
     {
         contents ??= ContentsLabels.ToDictionary(c => c.Key, c => Response("core_course_get_contents", c.Value));
         // A cohort in its fourth year today, whatever today is (the lab's student1 is l_ac_ctien_2023, in year 4 in 2026-2027).
-        moodle.Institutions[3] = $"l_ac_ctien_{CourseNames.Term(Timetable.RomanianTime.DateOf(DateTimeOffset.UtcNow)).StartYear - 3}";
+        moodle.Institutions[3] = $"l_ac_ctien_{CourseNames.Term(Timetable.RomanianTime.DateOf(moodle.Now())).StartYear - 3}";
         moodle.Answers["core_enrol_get_users_courses"] = _ => Response("core_enrol_get_users_courses");
         moodle.Answers["core_course_get_courses_by_field"] = fields =>
         {
@@ -439,7 +439,7 @@ public sealed class CampusVirtualCourseApiTests(PostgresAppFactory factory) : IC
         var list = await lab.App.Read<CampusVirtualCourseList>(await lab.App.Get(student, "/me/campus-virtual/courses"));
 
         // C1 and C2 are semester-1 courses of year 4, C3 semester 2; C5 is year 3, C4 year 1; CPTEST has no year.
-        var (startYear, semester) = CourseNames.Term(Timetable.RomanianTime.DateOf(DateTimeOffset.UtcNow));
+        var (startYear, semester) = CourseNames.Term(Timetable.RomanianTime.DateOf(lab.App.Accounts.Clock.GetUtcNow()));
         Assert.Equal((CourseNames.AcademicYear(startYear), semester, (int?)4), (list.AcademicYear, list.Semester, list.StudentYear));
         string[] own = semester == 1 ? ["YourYear 4 Current 3,4", "YourYear 4 Upcoming 5"] : ["YourYear 4 Current 5", "YourYear 4 Earlier 3,4"];
         Assert.Equal([.. own, "OtherYear 3  7", "OtherYear 1  6", "Faculty   2"],

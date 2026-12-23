@@ -272,7 +272,8 @@ public sealed class CampusVirtualHandInTests(PostgresAppFactory factory) : IClas
 
         // The API went on: saved, read again, and the outcome logged with the client gone.
         var expected = $"Campus Virtual submission save for {student.Id}: done; client gone";
-        for (var waited = 0; waited < 200 && !app.Logs.Entries.Any(e => e.Message == expected); waited++)
+        var until = DateTime.UtcNow + Patience.Long;
+        while (DateTime.UtcNow < until && !app.Logs.Entries.Any(e => e.Message == expected))
         {
             await Task.Delay(25);
         }

@@ -76,10 +76,10 @@ public static class LabQuizzes
     }
 
     /// <summary>Makes <paramref name="moodle"/> answer the lab's quizzes as recorded for student1, their times moved so
-    /// that now is when they were recorded (the app's clock is the real one: its tokens are checked against it).</summary>
+    /// that the app's now is when they were recorded.</summary>
     public static void Use(FakeMoodle moodle)
     {
-        var offset = (long)Math.Round((DateTimeOffset.UtcNow - Recorded).TotalSeconds);
+        var offset = (long)Math.Round((moodle.Now() - Recorded).TotalSeconds);
         JsonNode Moved(JsonNode node) => Shifted(node, offset)!;
         string LabelOf(IReadOnlyDictionary<string, string> fields) => ById[long.Parse(fields["quizid"])].Label;
         moodle.Answers["core_course_get_course_module"] = fields =>

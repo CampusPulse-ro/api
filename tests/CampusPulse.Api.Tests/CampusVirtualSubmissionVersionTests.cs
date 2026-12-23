@@ -108,14 +108,14 @@ public sealed class CampusVirtualSubmissionVersionTests(PostgresAppFactory facto
             if (call.Function == MoodleFunctions.SaveSubmission)
             {
                 saving.Set();
-                release.Wait(TimeSpan.FromSeconds(20));
+                release.Wait(Patience.Long);
             }
 
             return null;
         };
 
         var first = Task.Run(() => app.Save(student, Course, 5, text: "from the phone", modifiedAt: shown));
-        Assert.True(saving.Wait(TimeSpan.FromSeconds(20)));
+        Assert.True(saving.Wait(Patience.Long));
         var reads = app.Moodle.CallsOf(MoodleFunctions.SubmissionStatus).Count();
         var second = Task.Run(() => app.Save(student, Course, 5, text: "from the laptop", modifiedAt: shown));
         var submit = Task.Run(() => app.Accounts.Send(HttpMethod.Post, $"{Path}/submission/submit-for-grading", new { modifiedAt = shown }, student.AccessToken));
@@ -169,7 +169,7 @@ public sealed class SubmissionLocksTests
         Assert.False(next.IsCompleted);
         held.Dispose();
         held.Dispose(); // once only
-        (await next.WaitAsync(TimeSpan.FromSeconds(5))).Dispose();
-        (await locks.EnterAsync(ana, 5, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))).Dispose();
+        (await next.WaitAsync(Patience.Long)).Dispose();
+        (await locks.EnterAsync(ana, 5, CancellationToken.None).WaitAsync(Patience.Long)).Dispose();
     }
 }
