@@ -180,6 +180,30 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
             return "";
         }
 
+        var sanitizer = Allowing(keepGaps, keepControls);
+        sanitizer.RemovingTag += (_, e) =>
+        {
+            if (e.Tag.LocalName is "form" or "fieldset" or "legend" or "button")
+            {
+                e.Tag.Replace([.. e.Tag.ChildNodes]); // a page written inside one is still the page
+                e.Cancel = true;
+            }
+        };
+        sanitizer.FilterUrl += (_, e) =>
+        {
+            if (Register(userId, courseId, e.OriginalUrl, null, null, null, null) is { } file)
+            {
+                e.SanitizedUrl = ProxyPath(file.FileId);
+            }
+        };
+        return sanitizer.Sanitize(html).Trim();
+    }
+
+    /// <summary>What Campus Virtual's HTML may contain: the library's defaults (no scripts, frames, <c>style</c> elements, ids or classes)
+    /// without forms and without styles that place something over the page. From the defaults, so that what an update of the
+    /// library takes out is out here too; what one adds fails a test first (<c>CampusVirtualHtmlTests</c>, api#237).</summary>
+    public static HtmlSanitizer Allowing(bool keepGaps = false, bool keepControls = false)
+    {
         var sanitizer = new HtmlSanitizer();
         if (keepGaps)
         {
@@ -194,22 +218,7 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
 
         sanitizer.AllowedAttributes.ExceptWith(FormAttributes);
         sanitizer.AllowedCssProperties.ExceptWith(PlacingStyles);
-        sanitizer.RemovingTag += (_, e) =>
-        {
-            if (e.Tag.LocalName is "form" or "fieldset" or "legend" or "button")
-            {
-                e.Tag.Replace([.. e.Tag.ChildNodes]); // a page written inside one is still the page
-                e.Cancel = true;
-            }
-        };
         sanitizer.AllowedSchemes.Add("mailto");
-        sanitizer.FilterUrl += (_, e) =>
-        {
-            if (Register(userId, courseId, e.OriginalUrl, null, null, null, null) is { } file)
-            {
-                e.SanitizedUrl = ProxyPath(file.FileId);
-            }
-        };
-        return sanitizer.Sanitize(html).Trim();
+        return sanitizer;
     }
 }
