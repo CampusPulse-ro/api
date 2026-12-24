@@ -337,6 +337,41 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         Assert.Equal(told, Assert.Single(PushedMessages(app)).GetProperty("body").GetString());
     }
 
+    /// <summary>8, then 4, then 8 again: three changes, three notices (api#251), also when Campus Virtual says no time of grading. The same grade
+    /// hidden for a while is told once.</summary>
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_grade_corrected_back_is_told_again(bool dated)
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        await lab.Poll(student.Id);
+        var item = lab.Grades["usergrades"]![0]!["gradeitems"]!.AsArray().Single(i => (long)i!["id"]! == 45)!;
+        long? gradedAt = null;
+        async Task<string[]> Told(double? grade, bool regraded = true)
+        {
+            lab.Clock.Advance(TimeSpan.FromMinutes(5));
+            gradedAt = regraded && dated ? lab.Clock.GetUtcNow().ToUnixTimeSeconds() : gradedAt;
+            (item["graderaw"], item["gradeformatted"], item["gradedategraded"]) = (grade, grade is null ? "-" : $"{grade:0},00", grade is null ? null : gradedAt);
+            await lab.Poll(student.Id, PollChecks.Grades);
+            return [.. (await Inbox(app, student)).Items.Reverse().Select(n => n.Body!.Split(": ")[^1])];
+        }
+
+        var first = await Told(8);
+        Assert.Single(first);
+        Assert.Equal(2, (await Told(4)).Length);
+        var back = await Told(8);
+        Assert.Equal((3, first[0]), (back.Length, back[^1]));
+        if (dated)
+        {
+            Assert.Equal(3, (await Told(null, regraded: false)).Length);
+            Assert.Equal(3, (await Told(8, regraded: false)).Length);
+        }
+    }
+
     /// <summary>A new grade is told although the poll goes wrong at another course (api#177): one Moodle answers with an error is
     /// passed over, an unreachable Campus Virtual ends the check after what was found.</summary>
     [PostgresTheory]

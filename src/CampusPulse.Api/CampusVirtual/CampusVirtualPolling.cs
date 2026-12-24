@@ -519,8 +519,12 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
             {
                 // A scale's numbers are only its items' positions: "Admis", not "2 / 2".
                 var line = NotificationTexts.Grade(item.Name, item.Value.Grade, item.Value.Max, item.Value.Text);
-                found.Add(new NewNotification(NotificationKind.Grade, FormattableString.Invariant($"grade:{courseId}:{item.Id}:{item.Value.Grade:0.####}"), courseId, name,
-                    line, $"grades:{courseId}", name, line));
+                // Which change it is, so that two checks don't tell it twice and a grade corrected back is told again (api#251): when it was given,
+                // else what was there before. The same grade hidden and shown again is no news.
+                var change = item.GradedAt is { } at ? at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)
+                    : FormattableString.Invariant($"after {(previous.TryGetValue(item.Id, out var old) ? old.Grade : null):0.####}");
+                found.Add(new NewNotification(NotificationKind.Grade, FormattableString.Invariant($"grade:{courseId}:{item.Id}:{item.Value.Grade:0.####}:{change}"),
+                    courseId, name, line, $"grades:{courseId}", name, line));
             }
 
             await notifier.AddAsync(userId, found, CancellationToken.None);
