@@ -19,6 +19,8 @@ public sealed partial class NginxErrorsTests
         var conf = File.ReadAllText(Path.Combine(folder.FullName, "deploy", "pi", "nginx-campuspulse-errors.conf"));
         var answers = Answer().Matches(conf).ToDictionary(m => int.Parse(m.Groups[1].Value), m => JsonDocument.Parse(m.Groups[2].Value).RootElement);
         Assert.Equal([413, 502, 504], answers.Keys.Order());
+        // What a browser may read of them, as of the API's own errors (api#279).
+        Assert.Equal(answers.Count, conf.Split("""add_header Access-Control-Expose-Headers "X-Request-Id, Retry-After, Date" always;""").Length - 1);
         foreach (var (status, body) in answers)
         {
             Assert.Equal((status, "$request_id"), (body.GetProperty("status").GetInt32(), body.GetProperty("requestId").GetString()));

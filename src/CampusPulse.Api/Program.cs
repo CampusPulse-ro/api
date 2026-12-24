@@ -113,15 +113,16 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
 // (see CorsOrigins). Bearer tokens, not cookies, so no credentials mode. X-Request-Id is exposed so
 // the web app can read it (a browser hides non-safelisted response headers from scripts otherwise), and so is
 // Retry-After, for a 429; ETag, so it can keep copies and ask with If-None-Match; Accept-Ranges and Content-Range, so a
-// viewer (pdf.js) can read a Campus Virtual file in ranges; Content-Disposition, for the file's name. A browser may reuse a preflight's answer for 2 hours (Chrome's cap) instead of sending an
-// OPTIONS before every call: every call carries Authorization, so every call would need one.
+// viewer (pdf.js) can read a Campus Virtual file in ranges; Content-Disposition, for the file's name; Date, so it can tell how far the
+// computer's clock is off (#279). nginx's own errors expose theirs in deploy/pi/nginx-campuspulse-errors.conf. A browser may reuse a preflight's
+// answer for 2 hours (Chrome's cap) instead of sending an OPTIONS before every call: every call carries Authorization, so every call would need one.
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .SetIsOriginAllowed(origin => CorsOrigins.IsAllowed(origin, allowedOrigins))
     .AllowAnyHeader()
     .AllowAnyMethod()
     .WithExposedHeaders(RequestIds.HeaderName, HeaderNames.RetryAfter, HeaderNames.ETag, HeaderNames.AcceptRanges, HeaderNames.ContentRange,
-        HeaderNames.ContentDisposition)
+        HeaderNames.ContentDisposition, HeaderNames.Date)
     .SetPreflightMaxAge(TimeSpan.FromHours(2))));
 
 var app = builder.Build();
