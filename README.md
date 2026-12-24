@@ -688,8 +688,10 @@ When Resend refuses or can't be reached, or the
 sender fails in any other way, the request answers 503 `email-unavailable` and the new code is withdrawn: it doesn't
 count against the address's limit and can't be used, and the code it replaced (an earlier email's, still within its 10
 minutes) works again. The send isn't tied to the request, so a client that disconnects can't leave a code issued and
-counted behind. Logged: `Resend refused an email: HTTP 422`, `Resend couldn't be reached: <exception type>` or `The
-email sender failed: <exception type>`, never the address, the code or Resend's answer (which may quote them).
+counted behind. Logged: `Resend refused an email: HTTP 429, daily_quota_exceeded` (Resend's name for the error), `Resend couldn't be reached:
+<exception type>` or `The email sender failed: <exception type>`, never the address, the code or the rest of Resend's answer (which may quote them).
+The first two are warnings with event names of their own, for a watch on the log: **`EmailRefused`** and **`EmailProviderUnreachable`** (#267), in the log
+files as `"EventId":{"Id":90,"Name":"EmailRefused"}`.
 
 ## Campus Virtual
 
