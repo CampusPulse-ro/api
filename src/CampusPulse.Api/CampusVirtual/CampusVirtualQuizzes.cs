@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace CampusPulse.Api.CampusVirtual;
@@ -17,8 +19,11 @@ public sealed record QuizRef(long Cmid, long Id, long CourseId, JsonElement Sett
 /// secure window and Safe Exam Browser keep it on Campus Virtual (Sebastian's decision, 2026-12-07).
 /// </summary>
 public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles files, TimeProvider time, IOptions<CampusVirtualOptions> options,
-    CampusPulseDbContext db, IOptions<CampusVirtualQuizPolicy> policy)
+    CampusPulseDbContext db, IOptions<CampusVirtualQuizPolicy> policy, IMemoryCache cache)
 {
+    /// <summary>How long a quiz's rules are kept after the last read that said them.</summary>
+    private static readonly TimeSpan RulesKeptFor = TimeSpan.FromDays(7);
+
     private static readonly HashSet<string> NotFoundCodes = new(StringComparer.Ordinal)
     {
         "invalidrecord", "invalidcoursemodule", "invalidparameter", "requireloginerror", "nopermissions", "errorcoursecontextnotvalid",
@@ -50,8 +55,39 @@ public sealed class CampusVirtualQuizzes(MoodleClient moodle, CampusVirtualFiles
             cancellationToken);
         var settings = MoodleJson.Array(quizzes, "quizzes").FirstOrDefault(q => MoodleJson.Number(q, "coursemodule") == cmid);
         return settings.ValueKind == JsonValueKind.Object && MoodleJson.Number(settings, "id") is { } id
-            ? new QuizRef(cmid, id, courseId, settings)
+            ? new QuizRef(cmid, id, courseId, WithRules(cmid, settings))
             : throw new CampusVirtualNotFoundException();
+    }
+
+    /// <summary>
+    /// A quiz's settings with the rules it had before it closed (CampusPulse-ro/api#277). Moodle stops saying them once a student has no access any more: at
+    /// the closing, or in a quiz with a grace period when that is over. An attempt can still be handed in for a moment then, and what its end
+    /// means is in them. They are the same for every student (an override changes times, attempts and the password only), so any student's
+    /// read before the closing is kept, in memory: after a restart of the API they are not known, as Moodle has them.
+    /// </summary>
+    private JsonElement WithRules(long cmid, JsonElement settings)
+    {
+        string[] names = ["overduehandling", "graceperiod", "navmethod"];
+        var key = ("campus-virtual quiz rules", cmid);
+        if (MoodleJson.String(settings, names[0]) is not null)
+        {
+            cache.Set(key, names.Where(n => settings.TryGetProperty(n, out _)).ToDictionary(n => n, n => settings.GetProperty(n).Clone()), RulesKeptFor);
+            return settings;
+        }
+
+        // Before it opens they are hidden too, and may still change.
+        if (MoodleJson.Time(settings, "timeopen") > time.GetUtcNow() || !cache.TryGetValue(key, out Dictionary<string, JsonElement>? kept) || kept is null)
+        {
+            return settings;
+        }
+
+        var whole = JsonObject.Create(settings)!;
+        foreach (var (name, value) in kept)
+        {
+            whole[name] = JsonValue.Create(value);
+        }
+
+        return JsonSerializer.SerializeToElement(whole);
     }
 
     private static MoodleParams Quiz(QuizRef quiz) => new MoodleParams().Add("quizid", quiz.Id);

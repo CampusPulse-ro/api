@@ -976,6 +976,9 @@ minute after the end (`graceperiodmin`). So:
 - **The answer given last counts**, when the client says when it was given (`typedAt`, on the `serverTime` clock): against the time the other one was given,
   if the API saved that, else against Moodle's time for it. A save that got no reply is recognised as the API's own. A time still to come
   counts as now, one from before the attempt as none. Without `typedAt`, `savedAt` and `sequenceCheck` decide as before.
+- **A quiz that ends at its closing time** (#277): Campus Virtual says a quiz's rules (`overduehandling`, `graceperiod`, `navmethod`) only while a student has access: with a
+  grace period until that is over, else until the closing. Any student's read before that is kept in memory for the quiz (they are the same for everyone), so `rules` stay known
+  for the hand-in after it. Not known after a restart of the API, or when nobody looked before: then they are null, as Campus Virtual has them.
 - **What the API can't see:** an answer changed on Campus Virtual's website since it last read the question. An autosave there doesn't change the
   sequence check, so the hand-in replaces it.
 
