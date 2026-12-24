@@ -410,6 +410,80 @@ public sealed class CampusVirtualApiTests(PostgresAppFactory factory) : IClassFi
         Assert.DoesNotContain(usage, e => e.Message.Contains(student.MoodleToken, StringComparison.Ordinal));
     }
 
+    /// <summary>The timeline has no event for an assignment with only a cut-off date, nor for one that counts as done without a hand-in
+    /// (api#250): both are deadlines while they are ahead and not handed in.</summary>
+    [PostgresFact]
+    public async Task Assignments_that_the_timeline_leaves_out_are_deadlines_too()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        var now = app.Accounts.Clock.GetUtcNow();
+        long In(double days) => now.AddDays(days).ToUnixTimeSeconds();
+        app.Moodle.Events = new JsonObject { ["events"] = new JsonArray { Event(1, "On the timeline", "assign", 40, now.AddDays(2)) } };
+        app.Moodle.Courses[Course] = ("Mobile Systems",
+        [
+            FakeMoodle.Assignment(4, 40, Course, "On the timeline", files: true, due: In(2)),
+            FakeMoodle.Assignment(5, 50, Course, "Cut-off only", files: true, cutoff: In(3)),
+            FakeMoodle.Assignment(6, 60, Course, "Done by looking", onlineText: true, due: In(1), cutoff: In(4)),
+            FakeMoodle.Assignment(7, 70, Course, "Handed in", files: true, due: In(5)),
+            FakeMoodle.Assignment(8, 80, Course, "Handed in, cut-off only", files: true, cutoff: In(5)),
+            FakeMoodle.Assignment(9, 90, Course, "On paper", due: In(5)),
+            FakeMoodle.Assignment(10, 100, Course, "Over", files: true, due: In(-1), cutoff: In(6)),
+            FakeMoodle.Assignment(11, 110, Course, "Much later", files: true, cutoff: In(40)),
+            FakeMoodle.Assignment(12, 120, Course, "No date", files: true),
+        ]);
+        app.Moodle.Submissions[7] = new() { Status = "submitted" };
+        app.Moodle.Submissions[8] = new() { Status = "submitted" };
+        app.Moodle.Submissions[6] = new() { Status = "draft" };
+        app.Moodle.Answers[MoodleFunctions.CourseOverview] = fields => AssignmentOverviewTests.Overview(app.Moodle, long.Parse(fields["courseid"]));
+        async Task<List<CampusVirtualDeadline>> Read(string query = "") =>
+            await app.Read<List<CampusVirtualDeadline>>(await app.Get(student, "/me/campus-virtual/deadlines" + query));
+
+        var deadlines = await Read();
+        Assert.Equal([(-60, 60, "due"), (1, 40, "due"), (-50, 50, "close")], deadlines.Select(d => (d.Id, d.Cmid!.Value, d.EventType)));
+        var closes = deadlines[2];
+        Assert.Equal(("Cut-off only", "assign", now.AddDays(3).ToUnixTimeSeconds(), false, "https://cv.test/mod/assign/view.php?id=50", (long?)Course, "C" + Course, "Mobile Systems"),
+            (closes.Name, closes.Module, closes.DueAt.ToUnixTimeSeconds(), closes.Overdue, closes.Url, closes.Course?.Id, closes.Course?.ShortName, closes.Course?.FullName));
+
+        // Kept: a second look asks for the timeline alone. What is over adds nothing. An assignment's own status is never read here.
+        await Read();
+        Assert.Equal(["On the timeline"], (await Read($"?from={Uri.EscapeDataString(now.AddDays(-20).ToString("O"))}&to={Uri.EscapeDataString(now.ToString("O"))}")).Select(d => d.Name));
+        Assert.Equal((3, 1, 1, 0), (app.Moodle.CallsOf(MoodleFunctions.ActionEvents).Count(), app.Moodle.CallsOf(MoodleFunctions.Assignments).Count(),
+            app.Moodle.CallsOf(MoodleFunctions.CourseOverview).Count(), app.Moodle.CallsOf(MoodleFunctions.SubmissionStatus).Count()));
+
+        // Read again once it isn't kept any more, and what is handed in by then is gone.
+        app.Moodle.Submissions[5] = new() { Status = "submitted" };
+        app.Accounts.Clock.Advance(CampusVirtualKept.For);
+        Assert.Equal([60L, 40L], (await Read()).Select(d => d.Cmid!.Value));
+    }
+
+    /// <summary>A full answer of the timeline goes on after its last event: nothing later is added to it, or a client that asks on from there
+    /// would miss events. And the timeline comes also when the rest can't be read.</summary>
+    [PostgresFact]
+    public async Task What_the_timeline_leaves_out_never_hides_an_event()
+    {
+        using var app = new CampusVirtualApp(factory);
+        var student = await app.ConnectedStudent();
+        var now = app.Accounts.Clock.GetUtcNow();
+        app.Moodle.Events = new JsonObject
+        {
+            ["events"] = new JsonArray([.. Enumerable.Range(1, CampusVirtualEndpoints.MaxEvents).Select(n => (JsonNode)Event(n, $"Quiz {n}", "quiz", 1000 + n, now.AddHours(n)))]),
+        };
+        app.Moodle.Courses[Course] = ("Mobile Systems",
+        [
+            FakeMoodle.Assignment(5, 50, Course, "Between", files: true, cutoff: now.AddHours(3).AddMinutes(1).ToUnixTimeSeconds()),
+            FakeMoodle.Assignment(6, 60, Course, "After", files: true, cutoff: now.AddHours(CampusVirtualEndpoints.MaxEvents + 1).ToUnixTimeSeconds()),
+        ]);
+        app.Moodle.Answers[MoodleFunctions.CourseOverview] = fields => AssignmentOverviewTests.Overview(app.Moodle, long.Parse(fields["courseid"]));
+        var full = await app.Read<List<CampusVirtualDeadline>>(await app.Get(student, "/me/campus-virtual/deadlines"));
+        Assert.Equal((CampusVirtualEndpoints.MaxEvents + 1, "Between", $"Quiz {CampusVirtualEndpoints.MaxEvents}"), (full.Count, full[3].Name, full[^1].Name));
+
+        app.Moodle.Override = call => call.Function == MoodleFunctions.Assignments ? new HttpResponseMessage(HttpStatusCode.BadGateway) : null;
+        app.Accounts.Clock.Advance(CampusVirtualKept.For);
+        var alone = await app.Read<List<CampusVirtualDeadline>>(await app.Get(student, "/me/campus-virtual/deadlines"));
+        Assert.Equal(CampusVirtualEndpoints.MaxEvents, alone.Count);
+    }
+
     private static JsonObject Event(long id, string name, string module, long cmid, DateTimeOffset at) => new()
     {
         ["id"] = id,

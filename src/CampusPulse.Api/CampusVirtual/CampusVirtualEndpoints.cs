@@ -321,11 +321,13 @@ public static partial class CampusVirtualEndpoints
 
     /// <summary>The student's Campus Virtual deadlines (calendar action events) due from <paramref name="from"/> (default:
     /// now) to <paramref name="to"/> (default: two weeks later; at most a year), soonest first, at most
-    /// <see cref="MaxEvents"/>; an assignment's with the student's remembered extension (no call of its own).</summary>
+    /// <see cref="MaxEvents"/>; an assignment's with the student's remembered extension (no call of its own). With the assignments that
+    /// the timeline leaves out though they are ahead and not handed in (<see cref="CampusVirtualDeadlinesLeftOut"/>, api#250): those come on
+    /// top of the <see cref="MaxEvents"/>, never after a full answer's last event.</summary>
     internal static Task<Results<Ok<IReadOnlyList<CampusVirtualDeadline>>, ProblemHttpResult>> Deadlines(DateTimeOffset? from,
         DateTimeOffset? to, ClaimsPrincipal principal, CampusPulseDbContext db, CampusVirtualConfiguration configuration,
-        CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualAssignmentExtensions extensions, TimeProvider time,
-        ILoggerFactory loggers, CancellationToken cancellationToken)
+        CampusVirtualConnections connections, MoodleClient moodle, CampusVirtualAssignmentExtensions extensions, CampusVirtualDeadlinesLeftOut leftOut,
+        TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var start = from ?? time.GetUtcNow();
         var end = to ?? start + DefaultDeadlineSpan;
@@ -340,7 +342,9 @@ public static partial class CampusVirtualEndpoints
             var events = await moodle.ReadAsync(open.Session, MoodleFunctions.ActionEvents, new MoodleParams()
                 .Add("timesortfrom", start.ToUnixTimeSeconds()).Add("timesortto", end.ToUnixTimeSeconds()).Add("limitnum", MaxEvents),
                 cancellationToken);
-            return TypedResults.Ok(await extensions.WithExtensionsAsync(open.Session.UserId, Activities.ParseDeadlines(events), cancellationToken));
+            var timeline = Activities.ParseDeadlines(events);
+            timeline = await leftOut.AddAsync(open, timeline, full: timeline.Count >= MaxEvents, start, end, cancellationToken);
+            return TypedResults.Ok(await extensions.WithExtensionsAsync(open.Session.UserId, timeline, cancellationToken));
         }, cancellationToken);
     }
 

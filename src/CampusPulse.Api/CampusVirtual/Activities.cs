@@ -7,7 +7,8 @@ namespace CampusPulse.Api.CampusVirtual;
 public sealed record CampusVirtualCourseRef(long Id, string ShortName, string FullName);
 
 /// <summary>
-/// One of the student's Campus Virtual deadlines (a calendar action event). <see cref="Module"/> is Moodle's module name
+/// One of the student's Campus Virtual deadlines (a calendar action event; <see cref="Id"/> below zero: an assignment that the calendar leaves
+/// out, <see cref="CampusVirtualDeadlinesLeftOut"/>). <see cref="Module"/> is Moodle's module name
 /// (<c>assign</c>, <c>quiz</c>, <c>forum</c>, …); <see cref="Cmid"/> the activity's course module id when the event says
 /// it (completion is looked up by it); <see cref="EventType"/> Moodle's (<c>due</c>, <c>close</c>,
 /// <c>expectcompletionon</c>, …); <see cref="ActionName"/> what Campus Virtual asks the student to do ("Add

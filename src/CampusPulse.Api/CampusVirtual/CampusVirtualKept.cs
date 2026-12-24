@@ -80,6 +80,8 @@ public sealed class CampusVirtualKept(IMemoryCache cache, TimeProvider time)
             cache.Remove((nameof(CampusVirtualKept), userId, typeof(StudentCourseDetails)));
             cache.Remove((nameof(CampusVirtualKept), userId, typeof(StudentInstitution)));
             cache.Remove((nameof(CampusVirtualKept), userId, typeof(KeptSignups)));
+            cache.Remove((nameof(CampusVirtualKept), userId, typeof(KeptAssignments)));
+            cache.Remove((nameof(CampusVirtualKept), userId, typeof(KeptHandIns)));
         }
     }
 

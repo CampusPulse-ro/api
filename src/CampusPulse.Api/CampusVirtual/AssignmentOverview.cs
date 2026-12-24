@@ -24,12 +24,16 @@ public static class AssignmentOverview
 
     /// <summary>How many assignments the overview lists and how many are handed in (submitted for grading; a draft, a
     /// reopened one and one not started aren't); null when its language isn't one the API knows.</summary>
-    public static (int Total, int HandedIn)? Count(JsonElement body)
+    public static (int Total, int HandedIn)? Count(JsonElement body) =>
+        HandedIn(body) is { } handedIn ? (Activities(body).Count, handedIn.Count) : null;
+
+    /// <summary>The assignments the overview says are handed in, by <c>cmid</c>; null when its language isn't one the API knows.</summary>
+    public static IReadOnlySet<long>? HandedIn(JsonElement body)
     {
-        var activities = MoodleJson.Array(body, "activities").Where(a => MoodleJson.String(a, "modname") == "assign").ToList();
+        var activities = Activities(body);
         if (activities.Count == 0)
         {
-            return (0, 0);
+            return new HashSet<long>();
         }
 
         var header = MoodleJson.Array(body, "headers").FirstOrDefault(h => MoodleJson.String(h, "key") == StatusKey);
@@ -39,9 +43,11 @@ public static class AssignmentOverview
             return null;
         }
 
-        var handedIn = activities.Count(a => StatusOf(a) is { } status && Normal(status) == submitted);
-        return (activities.Count, handedIn);
+        return activities.Where(a => StatusOf(a) is { } status && Normal(status) == submitted).Select(a => MoodleJson.Number(a, "cmid")).OfType<long>().ToHashSet();
     }
+
+    private static List<JsonElement> Activities(JsonElement body) =>
+        [.. MoodleJson.Array(body, "activities").Where(a => MoodleJson.String(a, "modname") == "assign")];
 
     /// <summary>An activity's submission status label (the item's <c>contentjson</c> value).</summary>
     private static string? StatusOf(JsonElement activity)
