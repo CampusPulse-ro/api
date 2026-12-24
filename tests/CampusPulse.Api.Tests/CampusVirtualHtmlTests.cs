@@ -21,7 +21,7 @@ public sealed class CampusVirtualHtmlTests
 
     private const string Attributes = """
         abbr accept accesskey align alt autocomplete autosave axis bgcolor border cellpadding cellspacing challenge char charoff charset
-        checked cite clear color cols colspan compact coords datetime dir disabled draggable dropzone for frame headers height high href
+        checked cite clear color cols colspan compact coords datetime dir disabled draggable dropzone frame headers height high href
         hreflang hspace ismap keytype label lang list longdesc low max maxlength media min multiple nohref noshade novalidate nowrap open
         optimum pattern placeholder prompt pubdate radiogroup readonly rel required rev reversed rows rowspan rules scope selected shape
         size span spellcheck src start step style summary tabindex target title type valign value vspace width wrap
@@ -100,16 +100,17 @@ public sealed class CampusVirtualHtmlTests
 
     /// <summary>A client draws as many columns as a cell says (api#243).</summary>
     [Theory]
-    [InlineData("4294967295", "1")]
-    [InlineData("2147483647", "50")]
-    [InlineData("51", "50")]
-    [InlineData("50", "50")]
-    [InlineData("3", "3")]
-    [InlineData("0", "1")]
-    [InlineData("-2", "1")]
-    [InlineData("x", "1")]
-    public void A_cell_covers_at_most_fifty_columns_or_rows(string written, string span) =>
-        Assert.Equal($"""<table><colgroup span="{span}"></colgroup><tbody><tr><td colspan="{span}" rowspan="{span}">a</td></tr></tbody></table>""",
+    [InlineData("4294967295", "1", "1")]
+    [InlineData("2147483647", "50", "1000")]
+    [InlineData("1001", "50", "1000")]
+    [InlineData("80", "50", "80")]
+    [InlineData("50", "50", "50")]
+    [InlineData("3", "3", "3")]
+    [InlineData("0", "1", "1")]
+    [InlineData("-2", "1", "1")]
+    [InlineData("x", "1", "1")]
+    public void A_cell_covers_at_most_fifty_columns_and_a_thousand_rows(string written, string columns, string rows) =>
+        Assert.Equal($"""<table><colgroup span="{columns}"></colgroup><tbody><tr><td colspan="{columns}" rowspan="{rows}">a</td></tr></tbody></table>""",
             Clean($"""<table><colgroup span="{written}"></colgroup><tr><td colspan="{written}" rowspan="{written}">a</td></tr></table>"""));
 
     [Theory]
@@ -138,14 +139,50 @@ public sealed class CampusVirtualHtmlTests
             + string.Concat(Enumerable.Repeat("</div>", levels)) + "<p>After</p>", clean);
     }
 
-    /// <summary>Where the parser itself stops nesting: still no deeper, and nothing is lost.</summary>
+    /// <summary>A phone draws every element of a text at once (api#275): after five thousand it says where the rest is.</summary>
     [Fact]
-    public void A_page_of_twenty_thousand_levels_has_fifty()
+    public void A_text_of_more_than_five_thousand_elements_ends_with_where_the_rest_is()
     {
-        var clean = Clean(string.Concat(Enumerable.Repeat("<div>", 20_000)) + "<b>deep</b> down");
+        string Paragraphs(int n) => string.Concat(Enumerable.Range(1, n).Select(i => $"<p>{i}</p>"));
+        Assert.Equal(Paragraphs(CampusVirtualFiles.MaxElements), Clean(Paragraphs(CampusVirtualFiles.MaxElements)));
+        Assert.Equal(Paragraphs(CampusVirtualFiles.MaxElements) + CampusVirtualFiles.Rest, Clean(Paragraphs(CampusVirtualFiles.MaxElements + 1) + "more text"));
+
+        // In the middle of a table: what is open is closed, and signs in attributes and texts aren't elements.
+        const string row = """<tr><td title="a &lt;b&gt; > c">1 &lt; 2<br>x</td></tr>""";
+        var clean = Clean($"<div><table><tbody>{string.Concat(Enumerable.Repeat(row, 2000))}</tbody></table></div><p>After</p>");
+        var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(clean);
+        Assert.Equal(clean, document.Body!.InnerHtml);
+        Assert.Equal((1666, 1666), (document.QuerySelectorAll("tr").Length, document.QuerySelectorAll("td").Length)); // 3 + 1,665 × 3 + 2
+        Assert.EndsWith("</tr></tbody></table></div>" + CampusVirtualFiles.Rest, clean, StringComparison.Ordinal);
+        Assert.DoesNotContain("After", clean, StringComparison.Ordinal);
+    }
+
+    /// <summary>Formatting that is never closed would be repeated in every paragraph (api#275): hundreds of it go, the words stay. A few, or as many that are
+    /// closed, are a text like any other.</summary>
+    [Fact]
+    public void Formatting_that_is_never_closed_doesnt_multiply()
+    {
+        var paragraphs = string.Concat(Enumerable.Repeat("<p>x</p>", 4000));
+        string Open(int n) => string.Concat(Enumerable.Range(1, n).Select(i => $"""<font color="#{i:000000}">"""));
+        Assert.Equal("<p></p>" + paragraphs, Clean("<p>" + Open(200) + "</p>" + paragraphs));
+        Assert.Equal(3 * 3, Clean("<p>" + Open(3) + "a</p><p>b</p><p>c</p>").Split("<font").Length - 1);
+        Assert.Equal(300, Clean(string.Concat(Enumerable.Repeat("<p><b>a</b> b</p>", 300))).Split("<b>").Length - 1);
+    }
+
+    /// <summary>Where the parser itself stops nesting: still no deeper, and nothing is lost of what is read.</summary>
+    [Fact]
+    public void A_page_of_thousands_of_levels_has_fifty()
+    {
+        string Levels(int n) => string.Concat(Enumerable.Repeat("<div>", n)) + "<b>deep</b> down";
+        var clean = Clean(Levels(CampusVirtualFiles.MaxElements - 1));
         Assert.Equal(CampusVirtualFiles.MaxDepth, clean.Split("<div>").Length - 1);
         Assert.Contains("deep", clean, StringComparison.Ordinal);
         Assert.Contains("down", clean, StringComparison.Ordinal);
+
+        clean = Clean("<p>First</p>" + Levels(20_000));
+        Assert.Equal(CampusVirtualFiles.MaxDepth, clean.Split("<div>").Length - 1);
+        Assert.StartsWith("<p>First</p>", clean, StringComparison.Ordinal);
+        Assert.EndsWith(CampusVirtualFiles.Rest, clean, StringComparison.Ordinal);
     }
 
     /// <summary>An address with a way up in it, however it is written, is not asked for with the student's token (api#243).</summary>

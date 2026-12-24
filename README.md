@@ -760,6 +760,10 @@ HTML or SVG file opened from a link runs nothing. Campus Virtual's HTML
 `contain: paint`** (or the same of its platform), so that it ends where its place on the screen ends. An answer of Campus Virtual's that names no
 file (`Content-Disposition`) is never taken as one: 502 `campus-virtual-unavailable`.
 
+What a client gets of one text has bounds, far beyond any recorded one: a cell covers at most 50 columns and 1,000 rows, elements lie at most 50 deep (what
+is deeper stays, as text), and after 5,000 elements (463 is the most recorded) it ends with a sentence of its own, in English and Romanian, that the rest is
+on Campus Virtual. A text with over 100 formatting tags open at once, never closed, keeps its words and loses that formatting.
+
 <a id="office-previews"></a>**Office previews and the student's own files as PDF** (`DocumentConversions`, UX spec 04
 §4.3 and 05 §5.5; his decision of 2026-12-07): a sandboxed LibreOffice on the Pi turns office files into PDFs, one file
 at a time ([`deploy/pi/README.md`](deploy/pi/README.md) → Document converter), so every client shows them with the
