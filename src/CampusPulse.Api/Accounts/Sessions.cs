@@ -56,12 +56,13 @@ public static class Sessions
     {
         var others = await db.RefreshTokens.Where(t => t.UserId == userId && t.FamilyId != current && t.RevokedAt == null && t.ExpiresAt > now)
             .Select(t => t.FamilyId).Distinct().ToListAsync(cancellationToken);
-        await EndAsync(db, ended, others, now, cancellationToken);
+        await EndAsync(db, ended, others, now, signedOut: true, cancellationToken);
         await db.PushDevices.Where(d => d.UserId == userId && d.SessionId == null).ExecuteDeleteAsync(cancellationToken);
         return others.Count;
     }
 
-    public static async Task EndAsync(CampusPulseDbContext db, EndedSessions ended, IReadOnlyCollection<Guid> sessions, DateTimeOffset now,
+    /// <param name="signedOut">The student ended them (<see cref="RefreshToken.SignedOut"/>): a refresh says so.</param>
+    public static async Task EndAsync(CampusPulseDbContext db, EndedSessions ended, IReadOnlyCollection<Guid> sessions, DateTimeOffset now, bool signedOut,
         CancellationToken cancellationToken)
     {
         if (sessions.Count == 0)
@@ -74,7 +75,7 @@ public static class Sessions
         var hashes = await db.RefreshTokens.Where(t => sessions.Contains(t.FamilyId) && (t.RevokedAt == null || t.RevokedAt > recent))
             .Select(t => t.TokenHash).ToListAsync(cancellationToken);
         await db.RefreshTokens.Where(t => sessions.Contains(t.FamilyId) && t.RevokedAt == null)
-            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAt, now), cancellationToken);
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAt, now).SetProperty(t => t.SignedOut, signedOut), cancellationToken);
         await db.PushDevices.Where(d => d.SessionId != null && sessions.Contains(d.SessionId.Value)).ExecuteDeleteAsync(cancellationToken);
         ended.Add(hashes);
     }

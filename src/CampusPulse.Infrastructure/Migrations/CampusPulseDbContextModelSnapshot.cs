@@ -1783,6 +1783,10 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
 
+                    b.Property<bool>("SignedOut")
+                        .HasColumnType("boolean")
+                        .HasColumnName("signed_out");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");

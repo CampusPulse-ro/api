@@ -58,6 +58,10 @@ public sealed class RefreshToken
 
     public DateTimeOffset? RevokedAt { get; private set; }
 
+    /// <summary>The student ended the session, here or from another device, while this was its live token (api#265): not when it ran out, nor when a
+    /// token was used again.</summary>
+    public bool SignedOut { get; private set; }
+
     /// <summary>The token that replaced this one; set means this one must never be shown again.</summary>
     public string? ReplacedByHash { get; private set; }
 

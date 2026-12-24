@@ -25,6 +25,7 @@ public static class ProblemTypes
         // Sign-in and sessions.
         new("sign-in-unavailable", [503], "This server can't issue sessions (no signing key)."),
         new("refresh-invalid", [401], "The refresh token is unknown, expired, revoked or already used: sign out."),
+        new("session-ended", [401], "The student ended this session, here or from another device: do what a sign-out does."),
         new("microsoft-unavailable", [503], "UPT sign-in isn't configured, or Microsoft's keys can't be loaded."),
         new("microsoft-token-invalid", [422], "The Microsoft token isn't a UPT access token for this app."),
         new("upt-previously-linked", [409], "The student unlinked this UPT account from an account: offer to reconnect it or make a new "
