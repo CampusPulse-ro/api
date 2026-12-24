@@ -346,30 +346,9 @@ public static partial class AccountEmailEndpoints
         }
 
         LogEmailChanged(logger);
-        await NotifyOldAddressAsync(sender, oldEmail, email, request.Language, logger);
+        // The old address hears where the account's codes go now.
+        await AccountNotices.SendAsync(sender, SignInEmail.EmailChanged(oldEmail, email, request.Language), "email changed", logger);
         return TypedResults.Ok(await MeResponse.OfAsync(db, account, cancellationToken));
-    }
-
-    /// <summary>Tells the old address where the account's codes go now. Best effort, after the change has committed and
-    /// whether or not the client still waits: a failure is logged (never the address) and the change stands.</summary>
-    private static async Task NotifyOldAddressAsync(IEmailSender sender, string oldEmail, string newEmail, SignInLanguage language,
-        ILogger logger)
-    {
-        bool sent;
-        try
-        {
-            sent = sender.IsConfigured && await sender.SendAsync(SignInEmail.EmailChanged(oldEmail, newEmail, language), CancellationToken.None);
-        }
-        catch (Exception e)
-        {
-            LogNoticeFailed(logger, e.GetType().Name);
-            return;
-        }
-
-        if (!sent)
-        {
-            LogNoticeFailed(logger, "not sent");
-        }
     }
 
     private static async Task<ProblemHttpResult?> RefusalAsync(CampusPulseDbContext db, User user, string email,
@@ -443,7 +422,4 @@ public static partial class AccountEmailEndpoints
 
     [LoggerMessage(EventId = 107, Level = LogLevel.Information, Message = "An account's email was changed")]
     private static partial void LogEmailChanged(ILogger logger);
-
-    [LoggerMessage(EventId = 112, Level = LogLevel.Warning, Message = "The email-changed notice to the old address wasn't sent: {Reason}")]
-    private static partial void LogNoticeFailed(ILogger logger, string reason);
 }

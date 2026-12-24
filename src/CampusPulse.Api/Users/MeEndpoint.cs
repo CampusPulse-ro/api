@@ -81,17 +81,7 @@ public static partial class MeEndpoint
             .ProducesProblem(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status401Unauthorized);
 
-        app.MapPost("/me/identities/upt-microsoft", LinkUpt)
-            .RequireAuthorization()
-            .RequireRateLimiting(RateLimitSetup.AccountPolicy)
-            .WithName("LinkUpt")
-            .WithTags("Users")
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-            .Produces(StatusCodes.Status401Unauthorized);
-
+        app.MapUptLink();
         app.MapUptUnlink();
         app.MapSessions();
         app.MapAccountEmail();
@@ -171,103 +161,6 @@ public static partial class MeEndpoint
         return TypedResults.NoContent();
     }
 
-    /// <summary>
-    /// Links a UPT Microsoft account (its Entra access token in the body) to the signed-in account, and answers the
-    /// account. 200 also when it was linked already. 409 <c>identity-in-use</c> when that UPT account belongs to another
-    /// CampusPulse account (accounts aren't merged), 409 <c>already-linked</c> when this account has a different UPT
-    /// account; 422 <c>microsoft-token-invalid</c>; 503 <c>microsoft-unavailable</c>. An account without a verified
-    /// email gets the UPT account's, when it is a UPT address and no other account has it.
-    /// </summary>
-    internal static async Task<Results<Ok<MeResponse>, ProblemHttpResult>> LinkUpt(MicrosoftTokenRequest request,
-        ClaimsPrincipal principal, CampusPulseDbContext db, EntraTokenValidator entra, TimeProvider time, ILoggerFactory loggers,
-        CancellationToken cancellationToken)
-    {
-        if (!await Caller.Users(db, principal).AnyAsync(cancellationToken))
-        {
-            return NoAccount();
-        }
-
-        var (check, token) = await entra.ValidateAsync(request.AccessToken, cancellationToken);
-        if (check != EntraCheck.Valid)
-        {
-            return AuthEndpoints.MicrosoftProblem(check);
-        }
-
-        var upt = UptClaims.From(token!);
-        var now = time.GetUtcNow();
-        // A unique key refuses the link when a request at the same moment got there first: the state is read again and
-        // the checks below answer (this same link, made by a double tap, is a 200). Another account taking the address
-        // means linking again without it. Should the clash persist, the key it hit says which conflict it is.
-        var withEmail = true;
-        for (var attempt = 1; ; attempt++)
-        {
-            var user = await Caller.Users(db, principal).FirstOrDefaultAsync(cancellationToken);
-            if (user is null)
-            {
-                return NoAccount();
-            }
-
-            // Each answer rests on one row read once (READ COMMITTED: every query sees the latest commits, so two queries
-            // can see different moments). A request linking the same UPT account at the same moment can only add "this
-            // account has this UPT account", which each step answers with 200; a 409 always names a conflict that is in
-            // the committed data (#71).
-            var owner = await db.UserIdentities.Where(i => i.Provider == UserIdentity.UptMicrosoft && i.Subject == upt.Oid)
-                .Select(i => (Guid?)i.UserId).SingleOrDefaultAsync(cancellationToken);
-            if (owner == user.Id)
-            {
-                return TypedResults.Ok(await FreshMeAsync(db, user.Id, cancellationToken));
-            }
-
-            if (owner is not null
-                || await db.Users.AnyAsync(u => u.EntraObjectId == upt.Oid && u.Id != user.Id, cancellationToken))
-            {
-                return IdentityInUse();
-            }
-
-            var mine = await db.UserIdentities.Where(i => i.UserId == user.Id && i.Provider == UserIdentity.UptMicrosoft)
-                .Select(i => i.Subject).FirstOrDefaultAsync(cancellationToken);
-            if (mine == upt.Oid)
-            {
-                return TypedResults.Ok(await FreshMeAsync(db, user.Id, cancellationToken)); // linked since the owner was read
-            }
-
-            // Another UPT account: an identity, or the previous release's entra_object_id without one.
-            if ((mine ?? user.EntraObjectId) is { } other && other != upt.Oid)
-            {
-                return AlreadyLinked();
-            }
-
-            user.LinkUpt(upt.Oid);
-            user.Seen(upt.Name, now);
-            if (withEmail && user.Email is null && upt.VerifiedEmail is { } email && !await db.Users.AnyAsync(u => u.Email == email, cancellationToken))
-            {
-                user.VerifyEmail(email);
-            }
-
-            db.UserIdentities.Add(new UserIdentity(user.Id, UserIdentity.UptMicrosoft, upt.Oid, upt.Email, now));
-            if (await db.UnlinkedIdentities.FindAsync([UserIdentity.UptMicrosoft, upt.Oid, user.Id], cancellationToken) is { } unlinked)
-            {
-                db.UnlinkedIdentities.Remove(unlinked); // linked again: no longer "unlinked from this account"
-            }
-
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-                LogUptLinked(loggers.CreateLogger(LogCategory));
-                return TypedResults.Ok(await MeResponse.OfAsync(db, user, cancellationToken));
-            }
-            catch (DbUpdateException e) when (SignIn.UniqueViolation(e) is { } key)
-            {
-                db.ChangeTracker.Clear();
-                withEmail &= key != EmailKey;
-                if (attempt == 3)
-                {
-                    return key == OneUptPerAccountKey ? AlreadyLinked() : IdentityInUse();
-                }
-            }
-        }
-    }
-
     /// <summary>Records a request on a row this context loaded. False when the row was deleted after it was read (a
     /// DELETE /me overlapping this request): the update then matches no row, and the context is cleared so nothing of
     /// it is saved later.</summary>
@@ -302,25 +195,7 @@ public static partial class MeEndpoint
     internal static ProblemHttpResult NoAccount() => Problems.Of(StatusCodes.Status404NotFound, "account-gone", "No account",
         "This sign-in has no CampusPulse account: it was deleted or never created. Sign out; signing in again creates a new one.");
 
-    /// <summary>The account as committed now: a request that finds its link already made by another one answers what
-    /// that one wrote (the UPT email, the name).</summary>
-    private static async Task<MeResponse> FreshMeAsync(CampusPulseDbContext db, Guid userId, CancellationToken cancellationToken) =>
-        await MeResponse.OfAsync(db, await db.Users.AsNoTracking().SingleAsync(u => u.Id == userId, cancellationToken), cancellationToken);
-
-    /// <summary>The unique index on the account email, and the one that allows one UPT account per account.</summary>
-    private const string EmailKey = "ix_users_verified_email";
-    private const string OneUptPerAccountKey = "ix_user_identities_user_id_provider";
-
-    private static ProblemHttpResult AlreadyLinked() => Problems.Of(StatusCodes.Status409Conflict, "already-linked",
-        "Another UPT account is linked", "This account already has a UPT account. Unlink it first.");
-
-    private static ProblemHttpResult IdentityInUse() => Problems.Of(StatusCodes.Status409Conflict, "identity-in-use",
-        "UPT account in use", "This UPT account belongs to another CampusPulse account. Sign in with it there, or unlink it there first.");
-
     // No identifier of any kind: the student is gone.
     [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Account deleted")]
     private static partial void LogAccountDeleted(ILogger logger);
-
-    [LoggerMessage(EventId = 21, Level = LogLevel.Information, Message = "UPT account linked")]
-    private static partial void LogUptLinked(ILogger logger);
 }

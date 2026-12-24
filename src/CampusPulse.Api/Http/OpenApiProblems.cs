@@ -29,6 +29,7 @@ public static class OpenApiProblems
     public const string EmailHintProblem = "EmailHintProblem";
     public const string AccountUsesAnotherEmailProblem = "AccountUsesAnotherEmailProblem";
     public const string WrongCodesProblem = "WrongCodesProblem";
+    public const string LinkUptProblem = "LinkUptProblem";
     public const string UnlinkUptProblem = "UnlinkUptProblem";
     public const string WrongCode = "WrongCode";
     public const string CampusVirtualErrorProblem = "CampusVirtualErrorProblem";
@@ -171,6 +172,8 @@ public static class OpenApiProblems
                     ["wrongCodes"] = new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchemaReference(WrongCode, document) },
                 },
                 []);
+            schemas[LinkUptProblem] = Extended(document, "The 409 of linking UPT: link-code-required has emailHint, the others have nothing more.",
+                new Dictionary<string, IOpenApiSchema> { ["emailHint"] = Text("The address the code goes to (the account's email), masked.") }, []);
             schemas[UnlinkUptProblem] = Extended(document,
                 "The 409 of unlinking UPT: unlink-code-required has emailHint, unlink-too-soon has availableAt, the others have neither.",
                 new Dictionary<string, IOpenApiSchema>

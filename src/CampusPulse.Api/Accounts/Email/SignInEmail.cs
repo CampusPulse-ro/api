@@ -11,8 +11,8 @@ public enum SignInLanguage
 }
 
 /// <summary>What a code is for: signing in by email, reconnecting UPT to the account, adding this address to an account,
-/// making it the account's email in place of another, (sent to the account's current address) confirming that change, or
-/// (sent to the address the account had before its email changed) unlinking UPT.
+/// making it the account's email in place of another, (sent to the account's current address) confirming that change,
+/// (sent to the address the account had before its email changed) unlinking UPT, or (sent to the account's address) linking it.
 /// The email says which, so nobody gets a "sign-in code" they didn't ask to sign in with.</summary>
 public enum CodePurpose
 {
@@ -22,6 +22,7 @@ public enum CodePurpose
     ChangeEmail,
     ConfirmEmailChange,
     UnlinkUpt,
+    LinkUpt,
 }
 
 /// <summary>
@@ -52,6 +53,10 @@ public static class SignInEmail
                     "Cineva conectat la contul tău în CampusPulse, o aplicație de campus făcută de studenți, a cerut să elimine o metodă de "
                     + "conectare din el. Dacă ai fost tu, confirmă cu acest cod.",
                     "Codul de confirmare:", code, RoFooter, "ro"),
+                CodePurpose.LinkUpt => Message(to, "Confirmă o nouă metodă de conectare la contul tău CampusPulse",
+                    "Cineva conectat la contul tău în CampusPulse, o aplicație de campus făcută de studenți, a cerut să adauge o metodă de "
+                    + "conectare la el. Dacă ai fost tu, confirmă cu acest cod.",
+                    "Codul de confirmare:", code, RoFooter, "ro"),
                 CodePurpose.ReconnectUpt => Message(to, "Codul tău de reconectare CampusPulse",
                     "Tu (sau cineva care îți folosește adresa) ai cerut să reconectezi o metodă de conectare la contul pe care îl folosești în "
                     + "CampusPulse, o aplicație de campus făcută de studenți.",
@@ -76,6 +81,10 @@ public static class SignInEmail
                     "Your confirmation code:", code, EnFooter, "en"),
                 CodePurpose.UnlinkUpt => Message(to, "Confirm a change to your CampusPulse account",
                     "Someone signed in to your account on CampusPulse, a student-made campus app, asked to remove a sign-in method from it. "
+                    + "If it was you, confirm it with this code.",
+                    "Your confirmation code:", code, EnFooter, "en"),
+                CodePurpose.LinkUpt => Message(to, "Confirm a new way to sign in to your CampusPulse account",
+                    "Someone signed in to your account on CampusPulse, a student-made campus app, asked to add a sign-in method to it. "
                     + "If it was you, confirm it with this code.",
                     "Your confirmation code:", code, EnFooter, "en"),
                 CodePurpose.ReconnectUpt => Message(to, "Your CampusPulse reconnection code",
@@ -126,19 +135,39 @@ public static class SignInEmail
         var ifNotYou = language == SignInLanguage.Ro
             ? "Dacă nu ai schimbat-o tu, răspunde la acest email și te ajutăm să-ți recuperezi contul."
             : "If you didn't change it, reply to this email and we'll help you get your account back.";
-        return new EmailMessage(
-            to,
-            language == SignInLanguage.Ro ? "Adresa de email a contului tău CampusPulse a fost schimbată" : "Your CampusPulse email was changed",
-            $"{what(masked)}\n\n{ifNotYou}\n\nCampusPulse · {SiteUrl}\n",
-            $"""
-            <!DOCTYPE html>
-            <html lang="{(language == SignInLanguage.Ro ? "ro" : "en")}"><head><meta charset="utf-8"><title>CampusPulse</title></head><body style="font-family:sans-serif">
-            <p>{what(WebUtility.HtmlEncode(masked))}</p>
-            <p>{ifNotYou}</p>
-            <p>CampusPulse · <a href="{SiteUrl}">campuspulse.thorsp.net</a></p>
-            </body></html>
-            """);
+        return Notice(to, language == SignInLanguage.Ro ? "Adresa de email a contului tău CampusPulse a fost schimbată" : "Your CampusPulse email was changed",
+            what, masked, ifNotYou, language);
     }
+
+    /// <summary>
+    /// The notice to an account's address that a second way to sign in was added (api#263): <paramref name="method"/>, that account's address,
+    /// masked (null: not known). No code and the same one link as the code emails.
+    /// </summary>
+    public static EmailMessage SignInMethodAdded(string to, string? method, SignInLanguage language)
+    {
+        Func<string, string> what = language == SignInLanguage.Ro
+            ? account => $"La contul tău din CampusPulse, o aplicație de campus făcută de studenți, a fost adăugată o nouă metodă de conectare: {account}."
+            : account => $"A new way to sign in was added to your account on CampusPulse, a student-made campus app: {account}.";
+        var ifNotYou = language == SignInLanguage.Ro
+            ? "Dacă nu ai fost tu, elimină asocierea din profilul aplicației și deconectează celelalte dispozitive, sau răspunde la acest email și te ajutăm."
+            : "If it wasn't you, unlink it in the app's profile and sign out other devices, or reply to this email and we'll help you.";
+        return Notice(to, language == SignInLanguage.Ro ? "O metodă de conectare nouă la contul tău CampusPulse" : "A new way to sign in to your CampusPulse account",
+            what, method is null ? language == SignInLanguage.Ro ? "un cont universitar" : "a university account" : Emails.Mask(method), ifNotYou, language);
+    }
+
+    /// <summary>A notice without a code: <paramref name="what"/> happened, naming <paramref name="account"/>, and what to do if it wasn't the owner.</summary>
+    private static EmailMessage Notice(string to, string subject, Func<string, string> what, string account, string ifNotYou, SignInLanguage language) => new(
+        to,
+        subject,
+        $"{what(account)}\n\n{ifNotYou}\n\nCampusPulse · {SiteUrl}\n",
+        $"""
+        <!DOCTYPE html>
+        <html lang="{(language == SignInLanguage.Ro ? "ro" : "en")}"><head><meta charset="utf-8"><title>CampusPulse</title></head><body style="font-family:sans-serif">
+        <p>{what(WebUtility.HtmlEncode(account))}</p>
+        <p>{ifNotYou}</p>
+        <p>CampusPulse · <a href="{SiteUrl}">campuspulse.thorsp.net</a></p>
+        </body></html>
+        """);
 
     private static EmailMessage Message(string to, string subject, string why, string label, string code, string footer, string lang) => new(
         to,
