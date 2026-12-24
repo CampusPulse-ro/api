@@ -55,11 +55,28 @@ public sealed class CampusVirtualKept(IMemoryCache cache, TimeProvider time)
         cache.TryGetValue((nameof(CampusVirtualKept), open.Session.UserId, typeof(T)), out Entry? kept) && kept is { Read.IsCompletedSuccessfully: true }
             && kept.Connection.AsSpan().SequenceEqual(open.Row.Nonce) && time.GetUtcNow() - kept.At < (maxAge ?? For) ? ((Task<T>)kept.Read).Result : null;
 
-    /// <summary>Keeps what was just read, for at most <paramref name="maxAge"/>, in place of what was.</summary>
-    public void Put<T>(OpenConnection open, T value, DateTimeOffset at, TimeSpan maxAge) where T : class
+    /// <summary>Taken before a read that <see cref="Put"/> keeps once it is done: gone after a change of the student's (<see cref="Forget"/>).</summary>
+    public object Reading(OpenConnection open)
+    {
+        var key = (nameof(CampusVirtualKept), open.Session.UserId, nameof(Reading));
+        lock (_gate)
+        {
+            return cache.TryGetValue(key, out object? reading) && reading is not null ? reading : cache.Set(key, new object(), TimeSpan.FromHours(1));
+        }
+    }
+
+    /// <summary>Keeps what was just read, for at most <paramref name="maxAge"/>, in place of what was. Not when the student changed something since
+    /// <paramref name="reading"/> was taken: the read may be of before (api#264).</summary>
+    public void Put<T>(OpenConnection open, T value, DateTimeOffset at, TimeSpan maxAge, object? reading = null) where T : class
     {
         lock (_gate)
         {
+            if (reading is not null
+                && !(cache.TryGetValue((nameof(CampusVirtualKept), open.Session.UserId, nameof(Reading)), out object? now) && ReferenceEquals(now, reading)))
+            {
+                return;
+            }
+
             cache.Set((nameof(CampusVirtualKept), open.Session.UserId, typeof(T)), new Entry(Task.FromResult(value), open.Row.Nonce!, at, false), maxAge);
         }
     }
@@ -82,6 +99,7 @@ public sealed class CampusVirtualKept(IMemoryCache cache, TimeProvider time)
             cache.Remove((nameof(CampusVirtualKept), userId, typeof(KeptSignups)));
             cache.Remove((nameof(CampusVirtualKept), userId, typeof(KeptAssignments)));
             cache.Remove((nameof(CampusVirtualKept), userId, typeof(KeptHandIns)));
+            cache.Remove((nameof(CampusVirtualKept), userId, nameof(Reading)));
         }
     }
 

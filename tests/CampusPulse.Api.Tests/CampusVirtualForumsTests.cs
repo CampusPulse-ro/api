@@ -772,6 +772,39 @@ public sealed class CampusVirtualChoiceApiTests(PostgresAppFactory factory) : IC
         Assert.Equal(before + 1, Reads());
     }
 
+    /// <summary>The student answers a sign-up while the list is being read: that read may be of before, so it isn't kept (api#264).</summary>
+    [PostgresFact]
+    public async Task A_list_read_while_the_student_changes_something_is_not_kept()
+    {
+        using var app = LabApp(factory);
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        app.Moodle.Answers["mod_choice_submit_choice_response"] = _ => LabFixtures.Response("mod_choice_submit_choice_response", "open: pick");
+        int Reads() => app.Moodle.CallsOf(MoodleFunctions.ChoicesByCourses).Count();
+        var (reached, go) = (new TaskCompletionSource(), new ManualResetEventSlim());
+        app.Moodle.Override = call =>
+        {
+            if (call.Function == MoodleFunctions.CourseContents && !reached.Task.IsCompleted)
+            {
+                reached.SetResult(); // the choices are read, the group choices not yet
+                go.Wait(TimeSpan.FromSeconds(30));
+            }
+
+            return null;
+        };
+        var reading = Task.Run(() => Signups(app, student, "?fresh=false"));
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var answered = await Answer(app, student, 104, 10);
+        go.Set();
+        await reading;
+        Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
+
+        var before = Reads();
+        await Signups(app, student, "?fresh=false");
+        Assert.Equal(before + 1, Reads());
+        await Signups(app, student, "?fresh=false");
+        Assert.Equal(before + 1, Reads()); // that one is kept
+    }
+
     /// <summary>What one student's read brought says nothing to another: a sign-up hidden from them isn't in their list, and a group that Campus
     /// Virtual doesn't show them isn't their pick.</summary>
     [PostgresFact]

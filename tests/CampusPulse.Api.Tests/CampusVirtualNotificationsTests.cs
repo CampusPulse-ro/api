@@ -1081,6 +1081,38 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
             lab.Clock.GetUtcNow()).HasFlag(PollChecks.Counts));
     }
 
+    /// <summary>A hand-in, or a new course, asks for the counts and the grades again while a poll is reading them: the poll doesn't write over that
+    /// (api#264).</summary>
+    [PostgresFact]
+    public async Task What_a_request_asks_for_during_a_poll_is_done_at_the_next_one()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        async Task<PollChecks> Due() => new CampusVirtualPollerOptions().Due(await lab.Db(db => db.CampusVirtualPollStates.SingleAsync(s => s.UserId == student.Id)),
+            lab.Clock.GetUtcNow()) & (PollChecks.Grades | PollChecks.Counts);
+        await lab.Poll(student.Id);
+        Assert.Equal(PollChecks.None, await Due());
+
+        app.Moodle.Override = call =>
+        {
+            if (call.Function == MoodleFunctions.CourseOverview)
+            {
+                using var db = factory.CreateDbContext();
+                db.CampusVirtualPollStates.Where(s => s.UserId == student.Id).ExecuteUpdate(u => u.SetProperty(s => s.CountsAt, (DateTimeOffset?)null));
+            }
+
+            return null;
+        };
+        lab.Clock.Advance(TimeSpan.FromHours(7));
+        await lab.Poll(student.Id);
+        Assert.Equal(PollChecks.Counts, await Due());
+        app.Moodle.Override = null;
+        await lab.Poll(student.Id, PollChecks.Counts);
+        Assert.Equal(PollChecks.None, await Due());
+    }
+
     [PostgresFact]
     public async Task The_poller_makes_no_rows_of_its_own_so_it_never_races_the_students_requests()
     {

@@ -521,7 +521,7 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualCours
 
     private async Task<KeptSignups> ReadSignupsAsync(OpenConnection open, long? courseId, CancellationToken cancellationToken)
     {
-        var session = open.Session;
+        var reading = kept.Reading(open);
         var now = time.GetUtcNow();
         var asOf = CampusVirtualCourses.Truncated(now);
         var enrolled = courseId is { } wanted
@@ -539,7 +539,7 @@ public sealed class CampusVirtualChoices(MoodleClient moodle, CampusVirtualCours
         var read = new KeptSignups(items, courses.Keys.ToHashSet(), enrolled.Select(c => c.Id).ToHashSet(), asOf);
         if (courseId is null)
         {
-            kept.Put(open, read, asOf, CampusVirtualKept.For);
+            kept.Put(open, read, asOf, CampusVirtualKept.For, reading);
         }
 
         return read;
