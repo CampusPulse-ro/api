@@ -1270,6 +1270,10 @@ namespace CampusPulse.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("offered_slot_id");
 
+                    b.Property<DateTimeOffset?>("TimeTakenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("time_taken_at");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");

@@ -24,6 +24,9 @@ public sealed partial class StudyGroupNotices(IServiceScopeFactory scopes, Timet
     public const string GroupTarget = "group";
     public const string SubjectsTarget = "subjects";
 
+    /// <summary>What a class time taken away is told under: the subject, and when that was.</summary>
+    private const string TimeKey = "class-time:";
+
     /// <summary>Someone who has just picked a group is on their way through the subjects step.</summary>
     private static readonly TimeSpan JustPicked = TimeSpan.FromDays(1);
 
@@ -39,6 +42,7 @@ public sealed partial class StudyGroupNotices(IServiceScopeFactory scopes, Timet
             try
             {
                 await TellAsync(stoppingToken);
+                await TellTimesAsync(stoppingToken);
             }
             catch (Exception e) when (!stoppingToken.IsCancellationRequested)
             {
@@ -111,6 +115,50 @@ public sealed partial class StudyGroupNotices(IServiceScopeFactory scopes, Timet
         return groups + subjects;
     }
 
+    /// <summary>Tells the students whose picked class time an import took away (<see cref="TimetableSnapshot.NeedsAnotherTime"/>, api#247): by
+    /// day, at any time of the semester, each subject once for each time it happens; how many notices.</summary>
+    public async Task<int> TellTimesAsync(CancellationToken cancellationToken)
+    {
+        var local = RomanianTime.Local(time.GetUtcNow());
+        var (today, clock) = (DateOnly.FromDateTime(local), TimeOnly.FromDateTime(local));
+        if (clock < Morning || clock >= Night)
+        {
+            return 0;
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CampusPulseDbContext>();
+        var taken = await db.StudentSubjects.AsNoTracking().Where(s => s.TimeTakenAt != null && s.OfferedSlotId == null).ToListAsync(cancellationToken);
+        if (taken.Count == 0)
+        {
+            return 0;
+        }
+
+        var timetable = await timetableCache.GetAsync(cancellationToken);
+        var told = (await db.Notifications.AsNoTracking().Where(n => n.SourceKey.StartsWith(TimeKey)).Select(n => new { n.UserId, n.SourceKey })
+            .ToListAsync(cancellationToken)).Select(n => (n.UserId, n.SourceKey)).ToHashSet();
+        var notifier = scope.ServiceProvider.GetRequiredService<Notifier>();
+        var count = 0;
+        foreach (var student in taken.Where(p => timetable.NeedsAnotherTime(p, today)).GroupBy(p => p.UserId))
+        {
+            var notices = student.Select(p => (Subject: timetable.Subject(p.SubjectId)!, Key: $"{TimeKey}{p.SubjectId:N}:{p.TimeTakenAt!.Value.ToUnixTimeMilliseconds()}"))
+                .Where(p => !told.Contains((student.Key, p.Key))).OrderBy(p => p.Subject.Name, StringComparer.InvariantCulture)
+                .Select(p => Notice(p.Key, SubjectsTarget, new Words(p.Subject.Name, p.Subject.Name), NotificationTexts.ClassTimeChanged)).ToList();
+            if (notices.Count > 0)
+            {
+                await notifier.AddAsync(student.Key, notices, cancellationToken);
+                count += notices.Count;
+            }
+        }
+
+        if (count > 0)
+        {
+            LogTimes(logger, count);
+        }
+
+        return count;
+    }
+
     private static NewNotification Notice(string key, string target, Words title, Words body) =>
         new(NotificationKind.CampusVirtual, key, null, title, body, target, title, body, AnyKind: true);
 
@@ -119,4 +167,7 @@ public sealed partial class StudyGroupNotices(IServiceScopeFactory scopes, Timet
 
     [LoggerMessage(EventId = 61, Level = LogLevel.Warning, Message = "Asking students about the new semester failed: {Reason}")]
     private static partial void LogFailed(ILogger logger, string reason, Exception exception);
+
+    [LoggerMessage(EventId = 63, Level = LogLevel.Information, Message = "Asked for a new class time {Count} times: the faculty moved the class")]
+    private static partial void LogTimes(ILogger logger, int count);
 }

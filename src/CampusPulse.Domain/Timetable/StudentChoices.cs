@@ -56,10 +56,15 @@ public sealed class StudentSubject
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    /// <summary>When an import took the picked time away, because the faculty moved the class (CampusPulse-ro/api#247): the student is asked
+    /// for a new one. Null while they have it, never had one, or chose since, also without a time.</summary>
+    public DateTimeOffset? TimeTakenAt { get; private set; }
+
     public void Pick(Guid? offeredSlotId, DateTimeOffset now)
     {
         OfferedSlotId = offeredSlotId;
         UpdatedAt = now;
+        TimeTakenAt = null;
     }
 }
 

@@ -26556,6 +26556,10 @@
           "fromAnotherSemester": {
             "type": "boolean",
             "default": false
+          },
+          "pickTimeAgain": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -26598,6 +26602,29 @@
           "optional",
           "pickSlot"
         ]
+      },
+      "SubjectToPick": {
+        "required": [
+          "subjectId",
+          "name",
+          "shortName"
+        ],
+        "type": "object",
+        "properties": {
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shortName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "SubmitForGradingRequest": {
         "type": "object",
@@ -26722,6 +26749,12 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "pickTimeAgain": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubjectToPick"
+            }
           }
         }
       },

@@ -465,7 +465,8 @@ public sealed class TimetableImporter(CampusPulseDbContext db, TimeProvider time
         var droppedOfferIds = droppedOffers.Select(o => o.Id).ToList();
         var picksCleared = droppedOfferIds.Count == 0
             ? 0
-            : await db.StudentSubjects.CountAsync(c => c.OfferedSlotId != null && droppedOfferIds.Contains(c.OfferedSlotId.Value), cancellationToken);
+            : await db.StudentSubjects.Where(c => c.OfferedSlotId != null && droppedOfferIds.Contains(c.OfferedSlotId.Value)).ExecuteUpdateAsync(c => c
+                .SetProperty(x => x.OfferedSlotId, (Guid?)null).SetProperty(x => x.TimeTakenAt, now), cancellationToken); // and asked again (StudyGroupNotices)
         db.OfferedSlots.RemoveRange(droppedOffers);
 
         // Notes: replaced.
