@@ -712,11 +712,22 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         return id;
     }
 
-    /// <summary>Asks for a file's preview and gives its PDF's text (or the problem's type).</summary>
+    /// <summary>Asks for a file's preview and gives its PDF's text (or the problem's type), once the worker has put the job away. It keeps a preview first
+    /// and removes its job a moment later: a test that moves the clock in between would find that job when it asks again, and get no new fetch.
+    /// (A student asks again minutes later, when it is long gone.)</summary>
     private static async Task<string> PreviewOf(CampusVirtualApp app, CampusVirtualApp.Student student, Guid file)
     {
         var asked = await Send(app, student, HttpMethod.Post, $"/me/campus-virtual/files/{file}/preview");
-        return asked.IsSuccessStatusCode ? await ReadPreview(app, student, file) : (await CampusVirtualApp.ProblemOf(asked)).Type!;
+        var preview = asked.IsSuccessStatusCode ? await ReadPreview(app, student, file) : (await CampusVirtualApp.ProblemOf(asked)).Type!;
+        await using var scope = app.Accounts.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CampusPulseDbContext>();
+        for (var until = DateTime.UtcNow + Patience.Long; DateTime.UtcNow < until
+            && await db.DocumentConversions.AnyAsync(c => c.State == ConversionState.Queued || c.State == ConversionState.Converting);)
+        {
+            await Task.Delay(20);
+        }
+
+        return preview;
     }
 
     private static async Task<string> ReadPreview(CampusVirtualApp app, CampusVirtualApp.Student student, Guid file)

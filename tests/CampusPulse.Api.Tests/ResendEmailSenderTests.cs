@@ -3,6 +3,7 @@ using System.Text.Json;
 using CampusPulse.Api.Accounts.Email;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -64,6 +65,42 @@ public sealed class ResendEmailSenderTests
     [InlineData(HttpStatusCode.InternalServerError)]
     public async Task A_refusal_is_not_sent(HttpStatusCode status) =>
         Assert.False(await Sender(new StubResend(status)).SendAsync(SignInEmail.Compose("ana@example.com", "123456", SignInLanguage.Ro), default));
+
+    private sealed class Refusal(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent(body) });
+    }
+
+    private sealed class Lines : ILogger<ResendEmailSender>
+    {
+        public List<(LogLevel Level, EventId Event, string Text)> All { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            All.Add((logLevel, eventId, formatter(state, exception)));
+    }
+
+    /// <summary>One warning under a name of its own, which the Pi's watch goes by (api#267), with Resend's name for the error and nothing else of its
+    /// answer.</summary>
+    [Theory]
+    [InlineData("""{ "statusCode": 429, "name": "daily_quota_exceeded", "message": "You have reached your daily quota (ana@example.com)" }""", "daily_quota_exceeded")]
+    [InlineData("""{ "statusCode": 429, "name": "ana@example.com" }""", "unknown")]
+    [InlineData("""{ "name": { "a": 1 } }""", "unknown")]
+    [InlineData("<html>Too many</html>", "unknown")]
+    [InlineData("", "unknown")]
+    public async Task A_refusal_is_one_warning_that_can_be_watched(string body, string error)
+    {
+        var log = new Lines();
+        var client = new HttpClient(new Refusal(body)) { BaseAddress = ResendEmailSender.BaseAddress };
+        Assert.False(await new ResendEmailSender(client, Options.Create(new EmailOptions()), log)
+            .SendAsync(SignInEmail.Compose("ana@example.com", "123456", SignInLanguage.En), default));
+        var line = Assert.Single(log.All);
+        Assert.Equal((LogLevel.Warning, 90, "EmailRefused", $"Resend refused an email: HTTP 429, {error}"), (line.Level, line.Event.Id, line.Event.Name, line.Text));
+    }
 
     private sealed class Unreachable : HttpMessageHandler
     {
