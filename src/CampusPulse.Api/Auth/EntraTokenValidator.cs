@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace CampusPulse.Api.Auth;
 
@@ -39,18 +40,31 @@ public sealed partial class EntraTokenValidator(IOptionsMonitor<JwtBearerOptions
 
         var bearer = bearers.Get(JwtBearerDefaults.AuthenticationScheme);
         var parameters = bearer.TokenValidationParameters.Clone();
-        try
+        TokenValidationResult result;
+        for (var again = false; ; again = true)
         {
-            var configuration = await bearer.ConfigurationManager!.GetConfigurationAsync(cancellationToken);
-            parameters.IssuerSigningKeys = configuration.SigningKeys;
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            LogKeysUnavailable(logger, e.GetType().Name);
-            return (EntraCheck.Unavailable, null);
+            try
+            {
+                var configuration = await bearer.ConfigurationManager!.GetConfigurationAsync(cancellationToken);
+                parameters.IssuerSigningKeys = configuration.SigningKeys;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                LogKeysUnavailable(logger, e.GetType().Name);
+                return (EntraCheck.Unavailable, null);
+            }
+
+            result = await new JsonWebTokenHandler { MapInboundClaims = false }.ValidateTokenAsync(token.Trim(), parameters);
+            if (again || result.Exception is not SecurityTokenSignatureKeyNotFoundException)
+            {
+                break;
+            }
+
+            // Microsoft may have changed its keys since they were loaded: loaded again, as the bearer scheme does, at most every few minutes
+            // whatever tokens come (api#270).
+            bearer.ConfigurationManager.RequestRefresh();
         }
 
-        var result = await new JsonWebTokenHandler { MapInboundClaims = false }.ValidateTokenAsync(token.Trim(), parameters);
         if (!result.IsValid)
         {
             LogRefused(logger, result.Exception?.GetType().Name ?? "invalid");
