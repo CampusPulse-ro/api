@@ -1369,7 +1369,7 @@ A write answers with the page read again. What a client may conclude from anythi
 |---|---|---|
 | 502 `campus-virtual-written` | was made; only reading the page again failed | shows it as done, never sends it again, loads the page again |
 | 502 `campus-virtual-written` with `differs` (a questionnaire) | was made, and Campus Virtual shows other answers than were sent for these question ids | says so with the `detail`, never sends it again, offers the questionnaire on Campus Virtual |
-| 502 `campus-virtual-unavailable` with `mayBeWritten: true`, a dropped connection, nginx's own 502 or 504 | not known | looks first (loads the page), sends again only when it isn't there |
+| 502 `campus-virtual-unavailable` with `mayBeWritten: true`, a dropped connection, nginx's own 502 or 504 (`mayBeWritten: true` too) | not known | looks first (loads the page), sends again only when it isn't there |
 | 502 `campus-virtual-unavailable` without it, `campus-virtual-error`; 504 from the API; any 4xx | wasn't made (a hand-in's 422 with `changed: true` aside) | may send it again |
 
 **`mayBeWritten: true` on any of these** means that part of it is there: a quiz's "next" saves the page's answers, then moves, and only
