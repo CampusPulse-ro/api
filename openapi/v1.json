@@ -18210,6 +18210,10 @@
           "asOf": {
             "type": "string",
             "format": "date-time"
+          },
+          "hasOlder": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

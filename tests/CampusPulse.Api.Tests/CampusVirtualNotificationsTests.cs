@@ -569,6 +569,47 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         Assert.Equal(asked + 1, Asked());
     }
 
+    /// <summary>Whether Campus Virtual has older announcements than the listed ones (api#257): a forum with more than its latest 20, for its own course and
+    /// for all; and a feed cut at 50. The same from the copy.</summary>
+    [PostgresTheory]
+    [InlineData(new[] { 20, 5 }, false, false, false)]
+    [InlineData(new[] { 21, 5 }, true, true, false)]
+    [InlineData(new[] { 20, 20, 11 }, true, false, false)] // 51 in all: each course's are all there
+    public async Task The_feed_says_whether_there_are_older_announcements(int[] counts, bool all, bool first, bool second)
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        long[] courses = [3, 4, 5];
+        var forums = new JsonArray();
+        foreach (var (count, i) in counts.Select((c, i) => (c, i)))
+        {
+            var forum = LabForums.Forums()[0]!.DeepClone();
+            (forum["id"], forum["cmid"], forum["course"], forum["numdiscussions"]) = (courses[i] + 90, courses[i] + 190, courses[i], count);
+            forums.Add(forum);
+        }
+
+        LabForums.Use(app.Moodle, LabForums.Posts(), forums);
+        app.Moodle.Answers["mod_forum_get_forum_discussions"] = fields =>
+        {
+            var course = long.Parse(fields["forumid"]) - 90;
+            return new JsonObject
+            {
+                ["discussions"] = new JsonArray([.. Enumerable.Range(1, Math.Min(20, counts[Array.IndexOf(courses, course)])).Select(n =>
+                {
+                    var discussion = lab.News["discussions"]![0]!.DeepClone();
+                    discussion["discussion"] = course * 1000 + n;
+                    return discussion;
+                })]),
+                ["warnings"] = new JsonArray(),
+            };
+        };
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        async Task<bool> Older(string query) =>
+            (await app.Read<CampusVirtualAnnouncements>(await app.Get(student, "/me/campus-virtual/announcements" + query))).HasOlder;
+        Assert.Equal((all, first, second), (await Older(""), await Older("?course=3"), await Older("?course=4")));
+        Assert.Equal((all, first, second), (await Older("?fresh=false"), await Older("?fresh=false&course=3"), await Older("?fresh=false&course=4")));
+    }
+
     /// <summary>An announcement opened on its own (from its notification, say) isn't new in the copy either.</summary>
     [PostgresFact]
     public async Task An_announcement_read_since_the_copy_is_not_new_in_it()
