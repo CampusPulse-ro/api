@@ -187,7 +187,8 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
 
     /// <summary>
     /// Campus Virtual's HTML (a label, a page, a summary) as clients may show it: sanitised (no scripts, event handlers,
-    /// frames, forms or <c>javascript:</c> links; the text inside a form stays), nothing placed over the page by its style, and every Campus Virtual file it points at (images, links) registered
+    /// frames, forms or <c>javascript:</c> links; the text inside a form stays), without styles that place or move a box (where it ends on the
+    /// screen is the client's: a block with <c>contain: paint</c>), and every Campus Virtual file it points at (images, links) registered
     /// for the student and pointed at the file proxy instead (<c>/me/campus-virtual/files/{fileId}</c>, relative: clients
     /// fetch it from the API with their token). Other links stay as they are. <paramref name="keepGaps"/>: a quiz question's
     /// text, whose gaps the API marked (<see cref="QuizQuestionHtml.GapAttribute"/>): the marks stay. <paramref name="keepControls"/>:
