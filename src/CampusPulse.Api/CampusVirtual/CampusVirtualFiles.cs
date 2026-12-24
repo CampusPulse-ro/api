@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using AngleSharp;
 using AngleSharp.Css.Dom;
 using AngleSharp.Dom;
@@ -26,7 +27,7 @@ public sealed record CampusVirtualFileRef(Guid FileId, string Name, string? Mime
 /// <c>/webservice/pluginfile.php</c> URLs (never another host: the token goes with the request). Registrations collected
 /// while a response is built are written in one statement (<see cref="SaveAsync"/>).
 /// </summary>
-public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusVirtualOptions> options, TimeProvider time)
+public sealed partial class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusVirtualOptions> options, TimeProvider time)
 {
     public const string WebServicePath = "/webservice/pluginfile.php/";
     private const string PlainPath = "/pluginfile.php/";
@@ -171,7 +172,7 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
 
     private static readonly string[] FormTags = ["form", "fieldset", "legend", "button", "keygen"];
     private static readonly string[] ControlTags = ["input", "select", "option", "optgroup", "textarea", "datalist", "output"];
-    private static readonly string[] FormAttributes = ["action", "method", "enctype", "accept-charset", "formaction", "form", "contenteditable"];
+    private static readonly string[] FormAttributes = ["action", "method", "enctype", "accept-charset", "formaction", "form", "for", "contenteditable"];
     private static readonly string[] MapTags = ["map", "area"];
     private static readonly string[] NameAttributes = ["name", "usemap"];
     private static readonly string[] PlacingStyles = ["position", "z-index", "top", "right", "bottom", "left", "inset"];
@@ -184,6 +185,24 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
     public const int MaxSpan = 50;
 
     public const int MaxDepth = 50;
+
+    /// <summary>The rows a cell may cover: one cell beside a whole year's results is a real table.</summary>
+    public const int MaxRowSpan = 1000;
+
+    /// <summary>The elements a client gets of one text (a phone draws them all at once), then <see cref="Rest"/>. The most in a recorded text are 463
+    /// (api#275).</summary>
+    public const int MaxElements = 5000;
+
+    /// <summary>Formatting tags open at once, more than any text needs (47 in a recorded one).</summary>
+    public const int MaxOpenFormatting = 100;
+
+    /// <summary>What stands where a text was cut, in both languages: the text is the same for every student.</summary>
+    public const string Rest = "<p><em>The rest is on Campus Virtual. / Restul e pe Campus Virtual.</em></p>";
+
+    private static readonly HashSet<string> VoidTags = new(StringComparer.Ordinal)
+    {
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr",
+    };
 
     /// <summary>
     /// Campus Virtual's HTML (a label, a page, a summary) as clients may show it: sanitised (no scripts, event handlers,
@@ -219,10 +238,85 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
                 e.SanitizedUrl = ProxyPath(file.FileId);
             }
         };
-        return sanitizer.Sanitize(html).Trim();
+        var (written, all) = Writable(html);
+        var clean = Cut(sanitizer.Sanitize(written).Trim());
+        return all || clean.EndsWith(Rest, StringComparison.Ordinal) ? clean : clean + Rest;
     }
 
-    /// <summary>Keeps <see cref="MaxSpan"/> and <see cref="MaxDepth"/> (what lies deeper stays, as text), and takes out negative margins.</summary>
+    /// <summary>What of a text is worth reading, before a parser makes elements of it: at most <see cref="MaxElements"/> tags (<c>All</c>: there were no more).
+    /// A parser repeats formatting that is never closed in every paragraph after it, as browsers do; with more than <see cref="MaxOpenFormatting"/>
+    /// at once a short text becomes millions of elements, so such a text loses its formatting, not its words.</summary>
+    private static (string Html, bool All) Writable(string html)
+    {
+        var (tags, open, most) = (0, 0, 0);
+        var all = true;
+        for (var tag = AnyTag().Match(html); tag.Success; tag = tag.NextMatch())
+        {
+            var ends = tag.Groups[1].Length > 0;
+            if (!ends && ++tags > MaxElements)
+            {
+                (html, all) = (html[..tag.Index], false);
+                break;
+            }
+
+            open = !tag.Groups[2].Success ? open : ends ? Math.Max(0, open - 1) : open + 1;
+            most = Math.Max(most, open);
+        }
+
+        return (most > MaxOpenFormatting ? FormattingTag().Replace(html, "") : html, all);
+    }
+
+    [GeneratedRegex(@"<(/?)(?:(a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)(?=[\s/>])|[a-z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AnyTag();
+
+    [GeneratedRegex(@"</?(?:a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)(?=[\s/>])[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FormattingTag();
+
+    /// <summary>The first <see cref="MaxElements"/> of a text just written by the sanitizer: every tag is lower case and closed there, and every attribute in
+    /// double quotes. What is open at that point is closed.</summary>
+    private static string Cut(string html)
+    {
+        var (elements, open) = (0, new Stack<string>());
+        for (var at = html.IndexOf('<', StringComparison.Ordinal); at >= 0 && at + 1 < html.Length;)
+        {
+            var ends = html[at + 1] == '/';
+            var name = at + (ends ? 2 : 1);
+            var after = name;
+            while (after < html.Length && (char.IsAsciiLetterOrDigit(html[after]) || html[after] == '-'))
+            {
+                after++;
+            }
+
+            if (ends)
+            {
+                open.TryPop(out _);
+            }
+            else if (after > name)
+            {
+                if (++elements > MaxElements)
+                {
+                    return html[..at] + string.Concat(open.Select(tag => $"</{tag}>")) + Rest;
+                }
+
+                if (html[name..after] is var tag && !VoidTags.Contains(tag))
+                {
+                    open.Push(tag);
+                }
+            }
+
+            // To the tag's end: a > in an attribute isn't it.
+            for (var quoted = false; after < html.Length && (quoted || html[after] != '>'); after++)
+            {
+                quoted ^= html[after] == '"';
+            }
+
+            at = html.IndexOf('<', Math.Min(after, html.Length));
+        }
+
+        return html;
+    }
+
+    /// <summary>Keeps <see cref="MaxSpan"/>, <see cref="MaxRowSpan"/> and <see cref="MaxDepth"/> (what lies deeper stays, as text), and takes out negative margins.</summary>
     private static void Bound(IElement? body, IStyleFormatter styles)
     {
         var open = new Stack<(IElement Element, int Depth)>();
@@ -233,11 +327,11 @@ public sealed class CampusVirtualFiles(CampusPulseDbContext db, IOptions<CampusV
 
         while (open.TryPop(out var at))
         {
-            foreach (var span in (string[])["colspan", "rowspan", "span"])
+            foreach (var (span, most) in ((string, int)[])[("colspan", MaxSpan), ("rowspan", MaxRowSpan), ("span", MaxSpan)])
             {
                 if (at.Element.GetAttribute(span) is { } written)
                 {
-                    var cells = int.TryParse(written, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? Math.Clamp(n, 1, MaxSpan) : 1;
+                    var cells = int.TryParse(written, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? Math.Clamp(n, 1, most) : 1;
                     at.Element.SetAttribute(span, cells.ToString(CultureInfo.InvariantCulture));
                 }
             }
