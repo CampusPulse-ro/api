@@ -68,7 +68,7 @@ public sealed class CorsHttpTests
         Assert.False(refused.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
-    /// <summary>The request id, and what a viewer reading a file in ranges (pdf.js) and a client keeping copies need.</summary>
+    /// <summary>The request id, the server's time, and what a viewer reading a file in ranges (pdf.js) and a client keeping copies need.</summary>
     [Fact]
     public async Task An_allowed_origin_can_read_the_request_id_and_the_file_headers()
     {
@@ -79,7 +79,7 @@ public sealed class CorsHttpTests
         var response = await factory.CreateClient().SendAsync(request);
 
         var exposed = response.Headers.GetValues("Access-Control-Expose-Headers").SelectMany(v => v.Split(',', StringSplitOptions.TrimEntries));
-        Assert.Superset(new HashSet<string>(["X-Request-Id", "Retry-After", "ETag", "Accept-Ranges", "Content-Range", "Content-Disposition"]),
+        Assert.Superset(new HashSet<string>(["X-Request-Id", "Retry-After", "ETag", "Accept-Ranges", "Content-Range", "Content-Disposition", "Date"]),
             exposed.ToHashSet());
     }
 
