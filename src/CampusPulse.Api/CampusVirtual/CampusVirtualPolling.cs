@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using CampusPulse.Api.Push;
+using CampusPulse.Api.Timetable;
 using CampusPulse.Domain.CampusVirtual;
 using CampusPulse.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -127,8 +128,8 @@ public sealed class CampusVirtualPollerOptions
 /// check fails, the API stops): what is seen and not told would never be (CampusPulse-ro/api#177).
 /// </summary>
 public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, CampusVirtualConnections connections, MoodleClient moodle,
-    CampusVirtualCourseLists lists, CampusVirtualCourses courses, CampusVirtualForums forums, CampusVirtualWatches watches, Notifier notifier, CampusVirtualRelease release, TimeProvider time,
-    ILogger<CampusVirtualPolling> logger)
+    CampusVirtualCourseLists lists, CampusVirtualCourses courses, CampusVirtualForums forums, CampusVirtualWatches watches, Notifier notifier, CampusVirtualRelease release,
+    CampusVirtualDeadlinesLeftOut leftOut, TimeProvider time, ILogger<CampusVirtualPolling> logger)
 {
     public const int Conversations = 20;
 
@@ -187,7 +188,7 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
             if (checks.HasFlag(PollChecks.Counts))
             {
                 state.CountsAt = time.GetUtcNow();
-                await CountsAsync(open, cancellationToken);
+                await CountsAsync(open, found, cancellationToken);
                 done |= PollChecks.Counts;
             }
 
@@ -538,32 +539,54 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
     /// <summary>"N of M handed in" per current course, from the course's activity overview (one read each;
     /// <see cref="AssignmentOverview"/>): never an assignment's own submission status, which logs "feedback viewed" for the
     /// student when it shows them feedback (CampusPulse-ro/api#112). A course Moodle refuses, or whose overview is in a
-    /// language the API doesn't know, keeps its last count.</summary>
-    private async Task CountsAsync(OpenConnection open, CancellationToken cancellationToken)
+    /// language the API doesn't know, keeps its last count. By day it also finds the assignments not handed in that are due within
+    /// <see cref="DueSoon"/> and that Campus Virtual sends no notice for (<see cref="CampusVirtualDeadlinesLeftOut.SoonAsync"/>, api#255).</summary>
+    private async Task CountsAsync(OpenConnection open, List<NewNotification> found, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
+        var (handedIn, missing) = (new Dictionary<long, IReadOnlySet<long>>(), false);
         foreach (var (courseId, _) in await CurrentCoursesAsync(open, cancellationToken))
         {
-            (int Total, int HandedIn)? counts;
+            JsonElement overview;
             try
             {
-                counts = AssignmentOverview.Count(await moodle.ReadAsync(open.Session, MoodleFunctions.CourseOverview,
-                    new MoodleParams().Add("courseid", courseId).Add("modname", "assign"), cancellationToken));
+                overview = await moodle.ReadAsync(open.Session, MoodleFunctions.CourseOverview,
+                    new MoodleParams().Add("courseid", courseId).Add("modname", "assign"), cancellationToken);
             }
             catch (MoodleErrorException)
             {
                 continue; // no access any more, or no overview for this course: it keeps its last count
             }
 
-            if (counts is not { } known)
+            if (AssignmentOverview.Count(overview) is not { } known || AssignmentOverview.HandedIn(overview) is not { } done)
             {
                 continue;
             }
 
+            handedIn[courseId] = done;
+            missing |= known.Total > known.HandedIn;
             var row = await db.CampusVirtualCourses.FirstOrDefaultAsync(c => c.UserId == open.Session.UserId && c.CourseId == courseId, cancellationToken);
             row?.AssignmentsCounted(known.Total, known.HandedIn, now);
         }
+
+        var clock = TimeOnly.FromDateTime(RomanianTime.Local(now));
+        if (!missing || clock < CampusVirtualAccessNotices.Morning || clock >= CampusVirtualAccessNotices.Night)
+        {
+            return; // at night the next check tells: there are several within two days
+        }
+
+        try
+        {
+            found.AddRange((await leftOut.SoonAsync(open, handedIn, DueSoon, cancellationToken)).Select(CampusVirtualNotices.DueSoon));
+        }
+        catch (MoodleErrorException e)
+        {
+            LogFailed(logger, open.Session.UserId, "assignments due soon: " + e.ErrorCode); // the counts and the other checks stand
+        }
     }
+
+    /// <summary>How early an assignment is told: as Campus Virtual's own notices.</summary>
+    private static readonly TimeSpan DueSoon = TimeSpan.FromHours(48);
 
     [LoggerMessage(EventId = 871, Level = LogLevel.Information, Message = "Campus Virtual poll for {UserId} stopped: {Reason}")]
     private static partial void LogFailed(ILogger logger, Guid userId, string reason);
