@@ -143,6 +143,7 @@ public static partial class CampusVirtualSetup
         builder.Services.AddScoped<CampusVirtualQuizPasswords>();
         builder.Services.AddScoped<CampusVirtualQuizAttempts>();
         builder.Services.AddScoped<CampusVirtualAssignmentExtensions>();
+        builder.Services.AddScoped<CampusVirtualDeadlinesLeftOut>();
         // Secure-window quizzes in the app by default, "open book" off (CampusVirtual__SecureWindowQuizzes, __QuizOpenBook).
         builder.Services.AddOptions<CampusVirtualQuizPolicy>().Bind(builder.Configuration.GetSection(CampusVirtualOptions.Section))
             .Validate(o => Enum.IsDefined(o.SecureWindowQuizzes), "CampusVirtual:SecureWindowQuizzes must be InApp or CampusVirtual.")
