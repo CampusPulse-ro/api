@@ -1284,7 +1284,9 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
         var pages = QuizLayout.Pages(MoodleJson.String(attempt, "layout"));
         return new CampusVirtualQuizAttemptInfo(MoodleJson.Number(attempt, "id") ?? 0, quiz.Id, (int)(MoodleJson.Number(attempt, "attempt") ?? 0), state,
             started, end, state == CampusVirtualQuizAttemptState.Overdue ? QuizRules.GraceEndOf(quiz.Settings, started, check) : null, MoodleJson.Number(quiz.Settings, "timelimit") is > 0,
-            QuizRules.OverdueOf(MoodleJson.String(quiz.Settings, "overduehandling")), MoodleJson.String(quiz.Settings, "navmethod") == "sequential",
+            // Only a grace period makes an attempt overdue, whether or not Moodle still says the quiz's rule.
+            QuizRules.OverdueOf(MoodleJson.String(quiz.Settings, "overduehandling")) ?? (state == CampusVirtualQuizAttemptState.Overdue ? CampusVirtualQuizOverdue.GracePeriod : null),
+            MoodleJson.String(quiz.Settings, "navmethod") == "sequential",
             pages.Count, (int)(MoodleJson.Number(attempt, "currentpage") ?? 0), time.GetUtcNow());
     }
 

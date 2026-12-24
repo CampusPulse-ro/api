@@ -465,6 +465,73 @@ public sealed class CampusVirtualQuizEndTests(PostgresAppFactory factory) : ICla
         Assert.Equal(HttpStatusCode.OK, (await Save("1", a.Now.AddDays(-1), saved)).StatusCode);
     }
 
+    // --- a quiz that ends at its closing time ---
+
+    /// <summary>The quiz closes <paramref name="closes"/>, instead of a time limit. From then on (with a grace period, from its end on) Moodle doesn't say its
+    /// rules any more, as measured on the lab (api#277).</summary>
+    private static void Closes(Attempt a, string overdue, DateTimeOffset closes, DateTimeOffset? opens = null)
+    {
+        var quizzes = a.App.Moodle.Answers["mod_quiz_get_quizzes_by_courses"];
+        a.App.Moodle.Answers["mod_quiz_get_quizzes_by_courses"] = fields =>
+        {
+            var all = quizzes(fields)!;
+            var hidden = a.Now < opens || a.Now > (overdue == "graceperiod" ? closes.AddSeconds(LabAttempts.Grace) : closes);
+            foreach (var quiz in all["quizzes"]!.AsArray().OfType<JsonObject>().Where(q => (long)q["coursemodule"]! == 112))
+            {
+                (quiz["timelimit"], quiz["timeclose"], quiz["timeopen"], quiz["navmethod"]) = (0, closes.ToUnixTimeSeconds(), opens?.ToUnixTimeSeconds() ?? 0, "sequential");
+                foreach (var name in hidden ? (string[])["overduehandling", "graceperiod", "navmethod", "questionsperpage", "reviewattempt"] : [])
+                {
+                    quiz.Remove(name);
+                }
+            }
+
+            return all;
+        };
+        a.Lab.Ends(103, closes - a.Now);
+    }
+
+    [PostgresTheory]
+    [InlineData("autosubmit", CampusVirtualQuizOverdue.AutoSubmit)]
+    [InlineData("autoabandon", CampusVirtualQuizOverdue.AutoAbandon)]
+    public async Task A_closed_quiz_keeps_the_rules_it_had(string rule, CampusVirtualQuizOverdue overdue)
+    {
+        using var a = await Begun(rule);
+        async Task<CampusVirtualQuizRules> Rules(CampusVirtualApp.Student student) => (await a.App.Read<CampusVirtualQuiz>(await a.App.Get(student, Timed))).Rules;
+        var closes = a.Now.AddMinutes(5);
+
+        // Not open yet: nothing is said of it, whatever it was before.
+        Closes(a, rule, closes, opens: a.Now.AddMinutes(1));
+        Assert.Null((await Rules(a.Student)).Overdue);
+
+        a.App.Accounts.Clock.Advance(TimeSpan.FromMinutes(4));
+        Assert.Equal((overdue, true), ((await Rules(a.Student)).Overdue, (await Rules(a.Student)).Sequential));
+
+        // Closed: also for a student who didn't look before, and the hand-in goes as ever.
+        a.App.Accounts.Clock.Advance(TimeSpan.FromSeconds(63));
+        var late = await a.App.ConnectedStudent(moodleUserId: 3);
+        Assert.Equal((overdue, true), ((await Rules(a.Student)).Overdue, (await Rules(late)).Sequential));
+        Assert.Equal((CampusVirtualQuizAttemptState.Finished, 0), await a.Finished(new { timeUp = true, answers = new[] { Answer(1, "1") } }) is var finish
+            ? (finish.State, finish.LeftOut.Count) : default);
+        Assert.Equal([1], a.Lab.GotIn);
+    }
+
+    /// <summary>In the minute after a grace period Moodle still takes the student's Submit, and a look would lose the attempt: the API knows when it
+    /// ended although Moodle has stopped saying how long it was.</summary>
+    [PostgresFact]
+    public async Task After_a_grace_period_that_began_at_the_closing_only_the_submit_goes_out()
+    {
+        using var a = await Begun("graceperiod");
+        Closes(a, "graceperiod", a.Now.AddMinutes(3));
+        a.App.Accounts.Clock.Advance(TimeSpan.FromMinutes(3) + TimeSpan.FromSeconds(1));
+        var timeUp = await a.Finished(new { timeUp = true, answers = new[] { Answer(1, "1") } });
+        Assert.Equal((CampusVirtualQuizAttemptState.Overdue, 0), (timeUp.State, timeUp.LeftOut.Count)); // its time to submit begins: nothing submits it by itself
+
+        a.App.Accounts.Clock.Advance(TimeSpan.FromSeconds(LabAttempts.Grace + 20));
+        Assert.Equal(HandIn, (await CampusVirtualApp.ProblemOf(await a.App.Get(a.Student, TimedAttempt + "/summary"))).Type);
+        Assert.Equal("overdue", a.State());
+        Assert.Equal(CampusVirtualQuizAttemptState.Finished, (await a.Finished(new { confirm = true })).State);
+    }
+
     // --- files ---
 
     /// <summary>nginx holds an upload until it has all of it, so files sent in time can arrive when only the hand-in may go out: they wait for it.</summary>
