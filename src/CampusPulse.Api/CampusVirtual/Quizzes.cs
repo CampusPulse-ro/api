@@ -409,6 +409,9 @@ public static class QuizReviewHtml
         return (clean(text?.InnerHtml ?? ""), response, clean(feedback), rightAnswer is null ? null : clean(rightAnswer));
     }
 
+    /// <summary>A text with its tags closed as in the review ("a list&lt;ul&gt;" ends the paragraph).</summary>
+    internal static string AsParsed(string html) => Parser.ParseDocument(html).Body!.InnerHtml;
+
     private static bool? CorrectOf(IElement element) =>
         element.ClassList.Contains("correct") ? true
         : element.ClassList.Contains("incorrect") || element.ClassList.Contains("partiallycorrect") ? false

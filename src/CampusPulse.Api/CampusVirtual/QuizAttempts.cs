@@ -421,6 +421,38 @@ public static class QuizAnswers
     private static CampusVirtualInputProblem Wrong(int slot, string? part) =>
         new(CampusVirtualInputProblemKind.Answer, Name: part, Slot: slot);
 
+    /// <summary>Whether a question of a finished attempt, as its review shows it, holds <paramref name="answer"/>: the same fields would be posted for
+    /// what it shows. An essay by its words, since the review shows it formatted; one with a picture can't be told (false).</summary>
+    public static bool IsGiven(string type, string html, string? settings, CampusVirtualQuizAnswer answer)
+    {
+        if (type == "essay")
+        {
+            var shown = QuizReviewHtml.Parse(type, html, h => h).Response;
+            return answer.Text is not { } text || (!text.Contains("<img", StringComparison.OrdinalIgnoreCase)
+                && Words(shown.EssayHtml is { } essay ? MoodleText.HtmlToText(essay) : shown.Text ?? "") is var words
+                && (words == Words(MoodleText.HtmlToText(QuizReviewHtml.AsParsed(text))) || words == Words(text)));
+        }
+
+        var question = QuizQuestionHtml.Parse(type, html, settings, h => h);
+        return Held(question.Input, answer.Slot) is { } held && Fields(question, held) is { Problem: null, Fields: var now }
+            && Fields(question, answer) is { Problem: null, Fields: var given }
+            && now.Select(f => (f.Key, f.Value.Trim())).SequenceEqual(given.Select(f => (f.Key, f.Value.Trim())));
+    }
+
+    private static string Words(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>The answer a question holds, as its controls show it; null for one that takes none, and for an essay.</summary>
+    private static CampusVirtualQuizAnswer? Held(CampusVirtualQuizInput? input, int slot) => input?.Kind switch
+    {
+        CampusVirtualQuizInputKind.OneChoice => new(slot, 0, Choice: input.Options!.FirstOrDefault(o => o.Selected)?.Value),
+        CampusVirtualQuizInputKind.SeveralChoices => new(slot, 0, Choices: [.. input.Options!.Where(o => o.Selected).Select(o => o.Value)]),
+        CampusVirtualQuizInputKind.Text => new(slot, 0, Text: input.Text, Unit: input.Unit),
+        CampusVirtualQuizInputKind.Matching => new(slot, 0, Parts: input.Stems!.Where(s => s.Value is not null).ToDictionary(s => s.Id, s => (IReadOnlyList<string>)[s.Value!])),
+        CampusVirtualQuizInputKind.Ordering => new(slot, 0, Order: [.. input.Items!.Select(i => i.Key)]),
+        CampusVirtualQuizInputKind.Gaps => new(slot, 0, Parts: input.Gaps!.ToDictionary(g => g.Id, g => g.Values)),
+        _ => null,
+    };
+
     /// <summary>A sequential page's description items, marked seen when the page is submitted (as Moodle's own page does).</summary>
     public static IEnumerable<KeyValuePair<string, string>> Seen(ParsedQuizQuestion question) =>
         question.Form is { } form && form.Hidden.TryGetValue("-seen", out var seen)

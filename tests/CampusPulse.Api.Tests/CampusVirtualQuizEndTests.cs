@@ -70,6 +70,7 @@ public sealed class CampusVirtualQuizEndTests(PostgresAppFactory factory) : ICla
 
             return all;
         };
+        app.Moodle.Answers["mod_quiz_get_attempt_review"] = _ => LabForums.Error("noreview"); // the recorded one is of other answers
         var attempt = new Attempt(app, lab, await app.ConnectedStudent(moodleUserId: 3));
         await app.Read<CampusVirtualQuizAttemptStart>(await attempt.Send(HttpMethod.Post, $"/me/campus-virtual/quizzes/{cmid}/attempts", new { confirm = true }));
         return attempt;
@@ -398,7 +399,7 @@ public sealed class CampusVirtualQuizEndTests(PostgresAppFactory factory) : ICla
 
         a.App.Accounts.Clock.Advance(TimeSpan.FromSeconds(61));
         var finish = await a.Finished(new { timeUp = true, answers = new[] { Answer(1, "0", typedAt: start.AddSeconds(phone), savedAt: null) } });
-        Assert.Equal(phoneGetsIn ? [] : [1], finish.LeftOut);
+        Assert.Empty(finish.LeftOut); // the older one isn't missing: the student replaced it (api#256)
         Assert.Equal(phoneGetsIn ? [1] : [], a.Lab.GotIn);
     }
 
@@ -507,6 +508,96 @@ public sealed class CampusVirtualQuizEndTests(PostgresAppFactory factory) : ICla
         using var restarted = await Begun(cmid: 120);
         restarted.Lab.Ends(107, TimeSpan.FromSeconds(-10));
         Assert.Equal([1], (await restarted.Finished(new { timeUp = true, filesKept = new[] { 1 } }, "/me/campus-virtual/quizzes/120/attempts/107")).LeftOut);
+    }
+
+    /// <summary>Files wait for the hand-in only: not once the attempt goes on (the teacher gave more time), nor once others were saved
+    /// (api#256).</summary>
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Files_that_waited_dont_come_back_when_the_attempt_went_on(bool savedOthers)
+    {
+        using var a = await Begun(cmid: 120);
+        const string attempt = "/me/campus-virtual/quizzes/120/attempts/107";
+        a.Lab.Ends(107, TimeSpan.FromSeconds(5));
+        a.App.Moodle.Answers["core_files_get_unused_draft_itemid"] = _ => new JsonObject { ["itemid"] = 111, ["warnings"] = new JsonArray() };
+        var (_, type, body) = await CampusVirtualApp.ProblemOf(await Attach(a, 1, ("old.txt", [1])));
+        Assert.Equal((HandIn, true), (type, body.GetProperty("filesKept").GetBoolean()));
+
+        a.Lab.Ends(107, TimeSpan.FromMinutes(2));
+        a.App.Moodle.Answers["core_files_get_unused_draft_itemid"] = _ => new JsonObject { ["itemid"] = 222, ["warnings"] = new JsonArray() };
+        if (savedOthers)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await Attach(a, 1, ("new.txt", [2]))).StatusCode);
+        }
+        else
+        {
+            await a.App.Read<CampusVirtualQuizAttemptPage>(await a.App.Get(a.Student, attempt));
+        }
+
+        a.App.Accounts.Clock.Advance(TimeSpan.FromMinutes(2));
+        var finish = await a.Finished(new { timeUp = true, filesKept = savedOthers ? Array.Empty<int>() : [1] }, attempt);
+        Assert.Equal(CampusVirtualQuizAttemptState.Finished, finish.State);
+        Assert.Equal(savedOthers ? [] : [1], finish.LeftOut); // a client that still counts on them hears that they aren't in
+        Assert.DoesNotContain(a.App.Moodle.CallsOf("mod_quiz_process_attempt"), c => c.Fields.Values.Contains("111"));
+    }
+
+    // --- what is left out goes by answer ---
+
+    /// <summary>The phone hands in first. The laptop, with a newer answer to the same question, hears that it isn't in; with an older one, or
+    /// the same, nothing is missing (api#256). Without the time of both, a different answer is named.</summary>
+    [PostgresTheory]
+    [InlineData(10, 20, "0", true)]
+    [InlineData(20, 10, "0", false)]
+    [InlineData(10, 20, "1", false)]
+    [InlineData(10, null, "0", true)]
+    public async Task Another_devices_answer_to_the_same_question_is_not_this_ones(int phone, int? laptop, string laptops, bool named)
+    {
+        using var a = await Begun();
+        var start = a.Now;
+        a.Lab.Ends(103, TimeSpan.FromSeconds(60));
+        a.App.Accounts.Clock.Advance(TimeSpan.FromSeconds(61));
+        var fromPhone = new { timeUp = true, answers = new[] { Answer(1, "1", typedAt: start.AddSeconds(phone)) } };
+        Assert.Empty((await a.Finished(fromPhone)).LeftOut);
+        var fromLaptop = new { timeUp = true, answers = new[] { Answer(1, laptops, typedAt: laptop is { } at ? start.AddSeconds(at) : null) } };
+        Assert.Equal(named ? [1] : [], (await a.Finished(fromLaptop)).LeftOut);
+        Assert.Empty((await a.Finished(fromPhone)).LeftOut); // asked again after a lost reply
+        Assert.Single(a.App.Moodle.CallsOf("mod_quiz_process_attempt"));
+    }
+
+    // --- an answer whose save got no reply, and an attempt that ended meanwhile ---
+
+    /// <summary>The save went through, its reply didn't, and Campus Virtual closed the attempt before the student was back: the answer isn't named as
+    /// missing (api#256). The API saw it (true), or restarted since and reads the review (false). Another answer is named.</summary>
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_saved_answer_isnt_named_when_the_attempt_ended_meanwhile(bool seen)
+    {
+        using var a = await Begun(cmid: 109);
+        const string attempt = "/me/campus-virtual/quizzes/109/attempts/99";
+        var posted = LabAttempts.Posted().Single(p => p.Slot == 5).Posted.Single(p => p.Name == "q99:5_answer").Value;
+        object Text(string text) => new { slot = 5, sequenceCheck = 1, text };
+        if (seen)
+        {
+            await a.App.Read<CampusVirtualQuizAttemptUpdate>(await a.Send(HttpMethod.Put, attempt + "/answers", new { answers = new[] { Text("as saved") } }));
+        }
+
+        var reviews = 0;
+        a.App.Moodle.Answers["mod_quiz_get_attempt_review"] = _ =>
+        {
+            reviews++;
+            return LabAttempts.Call("mod_quiz_get_attempt_review", "alltypes all pages");
+        };
+        (a.Lab.Open(99)["state"], a.Lab.Open(99)["timefinish"]) = ("finished", a.Now.ToUnixTimeSeconds());
+        Assert.Empty((await a.Finished(new { timeUp = true, answers = new[] { Text(seen ? "as saved" : posted) } }, attempt)).LeftOut);
+        Assert.Equal(seen ? 0 : 1, reviews);
+        Assert.Equal([5], (await a.Finished(new { timeUp = true, answers = new[] { Text("typed since") } }, attempt)).LeftOut);
+
+        // A review that can't be read doesn't tell: named, as before.
+        a.App.Moodle.Answers["mod_quiz_get_attempt_review"] = _ => LabForums.Error("noreview");
+        Assert.Equal(seen ? [] : [5], (await a.Finished(new { timeUp = true, answers = new[] { Text(seen ? "as saved" : posted) } }, attempt)).LeftOut);
+        Assert.Empty(a.App.Moodle.CallsOf("mod_quiz_process_attempt"));
     }
 
     private static async Task<HttpResponseMessage> Attach(Attempt a, int sequenceCheck, params (string Name, byte[] Bytes)[] files)

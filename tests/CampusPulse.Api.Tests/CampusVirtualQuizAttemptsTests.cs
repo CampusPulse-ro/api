@@ -366,6 +366,35 @@ public sealed class CampusVirtualQuizQuestionTests
     private static Dictionary<string, IReadOnlyList<string>> Parts(params (string Id, string[] Values)[] parts) =>
         parts.ToDictionary(p => p.Id, p => (IReadOnlyList<string>)p.Values);
 
+    /// <summary>What the lab posted for a question, as the API takes it.</summary>
+    private static CampusVirtualQuizAnswer PostedAnswer(ParsedQuizQuestion question, int slot, IReadOnlyList<(string Name, string Value)> posted)
+    {
+        string Value(string local) => posted.Single(p => p.Name == $"q99:{slot}_{local}").Value;
+        var answer = new CampusVirtualQuizAnswer(slot, 1);
+        return question.Input!.Kind switch
+        {
+            CampusVirtualQuizInputKind.OneChoice => answer with { Choice = Value("answer") },
+            CampusVirtualQuizInputKind.SeveralChoices => answer with
+            {
+                Choices = [.. posted.Where(p => p.Name.Contains("_choice", StringComparison.Ordinal) && p.Value == "1").Select(p => p.Name.Split("_choice")[1])],
+            },
+            CampusVirtualQuizInputKind.Text => answer with
+            {
+                Text = Value("answer"),
+                Unit = posted.Any(p => p.Name.EndsWith("_unit", StringComparison.Ordinal)) ? Value("unit") : null,
+            },
+            CampusVirtualQuizInputKind.Essay => answer with { Text = Value("answer") },
+            CampusVirtualQuizInputKind.Matching => answer with { Parts = question.Input.Stems!.ToDictionary(s => s.Id, s => (IReadOnlyList<string>)[Value(s.Id)]) },
+            CampusVirtualQuizInputKind.Ordering => answer with { Order = [.. Value(question.Form!.Fields[QuizQuestionForm.Answer]).Split(',')] },
+            CampusVirtualQuizInputKind.Gaps when question.Input.Gaps![0].Kind == CampusVirtualQuizGapKind.Drop => answer with { Parts = Parts(("p1", ["2"]), ("p2", ["1"]), ("p3", ["1"])) },
+            CampusVirtualQuizInputKind.Gaps => answer with
+            {
+                Parts = question.Input.Gaps!.ToDictionary(g => g.Id, g => (IReadOnlyList<string>)[Value(question.Form!.Fields[QuizQuestionForm.PartKey(g.Id)])]),
+            },
+            _ => answer,
+        };
+    }
+
     /// <summary>The answer the lab posted for each type, given as the API takes it, posts the same fields (less the flag, which
     /// writes never carry, and the sequence check, which the write adds).</summary>
     [Fact]
@@ -374,37 +403,13 @@ public sealed class CampusVirtualQuizQuestionTests
         foreach (var (type, slot, _, posted) in LabAttempts.Posted().Where(p => QuizRules.InAppTypes.Contains(p.Type)))
         {
             var question = AllTypes(slot);
-            string Value(string local) => posted.Single(p => p.Name == $"q99:{slot}_{local}").Value;
-            var answer = new CampusVirtualQuizAnswer(slot, 1);
-            answer = question.Input!.Kind switch
-            {
-                CampusVirtualQuizInputKind.OneChoice => answer with { Choice = Value("answer") },
-                CampusVirtualQuizInputKind.SeveralChoices => answer with
-                {
-                    Choices = [.. posted.Where(p => p.Name.Contains("_choice", StringComparison.Ordinal) && p.Value == "1").Select(p => p.Name.Split("_choice")[1])],
-                },
-                CampusVirtualQuizInputKind.Text => answer with
-                {
-                    Text = Value("answer"),
-                    Unit = posted.Any(p => p.Name.EndsWith("_unit", StringComparison.Ordinal)) ? Value("unit") : null,
-                },
-                CampusVirtualQuizInputKind.Essay => answer with { Text = Value("answer") },
-                CampusVirtualQuizInputKind.Matching => answer with { Parts = question.Input.Stems!.ToDictionary(s => s.Id, s => (IReadOnlyList<string>)[Value(s.Id)]) },
-                CampusVirtualQuizInputKind.Ordering => answer with { Order = [.. Value(question.Form!.Fields[QuizQuestionForm.Answer]).Split(',')] },
-                CampusVirtualQuizInputKind.Gaps when type == "ddwtos" => answer with { Parts = Parts(("p1", ["2"]), ("p2", ["1"]), ("p3", ["1"])) },
-                CampusVirtualQuizInputKind.Gaps => answer with
-                {
-                    Parts = question.Input.Gaps!.ToDictionary(g => g.Id, g => (IReadOnlyList<string>)[Value(question.Form!.Fields[QuizQuestionForm.PartKey(g.Id)])]),
-                },
-                _ => answer,
-            };
-
+            var answer = PostedAnswer(question, slot, posted);
             var expected = posted.Where(p => !p.Name.EndsWith(":flagged", StringComparison.Ordinal) && !p.Name.EndsWith(":sequencecheck", StringComparison.Ordinal))
                 .ToList();
             var fields = Fields(question, answer);
             switch (type)
             {
-                case "multichoice" when question.Input.Kind == CampusVirtualQuizInputKind.SeveralChoices:
+                case "multichoice" when question.Input!.Kind == CampusVirtualQuizInputKind.SeveralChoices:
                     // Every choice is sent, unticked ones as 0 (Moodle's hidden field does the same on its page).
                     Assert.Equal([("q99:3_choice0", "1"), ("q99:3_choice1", "1"), ("q99:3_choice2", "0"), ("q99:3_choice3", "0")], fields);
                     break;
@@ -416,6 +421,31 @@ public sealed class CampusVirtualQuizQuestionTests
                     Assert.Equal(expected, fields);
                     break;
             }
+        }
+    }
+
+    /// <summary>The finished attempt's review says of each type whether an answer is in it (api#256): the one the lab posted is, another isn't.</summary>
+    [Fact]
+    public void A_review_says_whether_an_answer_is_in_it()
+    {
+        var review = LabAttempts.Call("mod_quiz_get_attempt_review", "alltypes all pages")["questions"]!.AsArray();
+        foreach (var (type, slot, _, posted) in LabAttempts.Posted().Where(p => QuizRules.InAppTypes.Contains(p.Type) && p.Type != "description"))
+        {
+            var question = AllTypes(slot);
+            var (answer, raw) = (PostedAnswer(question, slot, posted), review.Single(q => (int)q!["slot"]! == slot)!);
+            bool Given(CampusVirtualQuizAnswer a) => QuizAnswers.IsGiven(type, (string)raw["html"]!, (string?)raw["settings"], a);
+            // The lab posted a word of another group there, which the API doesn't take.
+            Assert.True(type == "ddwtos" || Given(answer), $"{type}, question {slot}");
+            CampusVirtualQuizAnswer? other = question.Input!.Kind switch
+            {
+                CampusVirtualQuizInputKind.OneChoice => answer with { Choice = question.Input.Options!.First(o => o.Value != answer.Choice).Value },
+                CampusVirtualQuizInputKind.SeveralChoices => answer with { Choices = [] },
+                CampusVirtualQuizInputKind.Text or CampusVirtualQuizInputKind.Essay => answer with { Text = answer.Text + " 7" },
+                CampusVirtualQuizInputKind.Matching or CampusVirtualQuizInputKind.Gaps => answer with { Parts = Parts() },
+                CampusVirtualQuizInputKind.Ordering => answer with { Order = [.. answer.Order!.Reverse()] },
+                _ => null,
+            };
+            Assert.False(other is not null && Given(other), $"{type}, question {slot}: another answer");
         }
     }
 

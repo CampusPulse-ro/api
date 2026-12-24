@@ -960,6 +960,11 @@ minute after the end (`graceperiodmin`). So:
 - **Files** that arrive in that time (nginx holds an upload until it has all of it) are kept in their draft area, `filesKept: true`, and go in with
   the hand-in. A client can wait a few seconds for a running upload before it hands in, and sends the slots back in `filesKept`, so that they are
   named in `leftOut` even if the API restarted.
+  They stop waiting when the attempt goes on after all (a teacher gave more time) or other files of that essay are saved (#256): the student goes on from
+  what Campus Virtual has, so a client says that those files aren't in.
+- **`leftOut` goes by answer, not by question** (#256): when another device handed in first, an answer given after the one that is in is named. One given earlier
+  isn't: the student replaced it themselves. Nor is one named because its reply was lost: the API saw it saved, or the finished attempt's review shows it.
+  Where nothing tells (no `typedAt`, no review yet, an essay with a picture, a later answer given on Campus Virtual's website), it is.
 - **A save near the end** isn't read back when that would come within 5 seconds of it: 502 `campus-virtual-written`.
 - **The answer given last counts**, when the client says when it was given (`typedAt`, on the `serverTime` clock): against the time the other one was given,
   if the API saved that, else against Moodle's time for it. A save that got no reply is recognised as the API's own. A time still to come

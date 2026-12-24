@@ -56,14 +56,23 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
         DateTimeOffset ReadAt);
 
     /// <summary>What the API itself last wrote of a question: when the student gave that answer (null: the client didn't say), from when to
-    /// when it was being written (null: no answer came), and what.</summary>
-    private sealed record OwnSave(DateTimeOffset? TypedAt, DateTimeOffset From, DateTimeOffset? To, string What);
+    /// when it was being written (null: no answer came), and what. <see cref="HandIn"/>: with the hand-in, which Moodle also takes without the
+    /// answers when it is late.</summary>
+    private sealed record OwnSave(DateTimeOffset? TypedAt, DateTimeOffset From, DateTimeOffset? To, string What, bool HandIn);
 
-    /// <summary>An essay's files that arrived when the attempt could only be handed in: in <see cref="DraftItemId"/>, they go with it.</summary>
-    private sealed record WaitingFiles(long DraftItemId, string? Text, int SequenceCheck);
+    /// <summary>An essay's files that arrived when the attempt could only be handed in, its end being <see cref="EndsAt"/>: in <see cref="DraftItemId"/>,
+    /// they go with it. No longer once the attempt goes on (<see cref="KeepAttempt"/>) or other files were saved (api#256).</summary>
+    private sealed record WaitingFiles(long DraftItemId, string? Text, int SequenceCheck, DateTimeOffset EndsAt);
 
-    /// <summary>One of the last answers, as it goes out, and when its question was last read.</summary>
-    private sealed record LastAnswer(int Slot, DateTimeOffset? TypedAt, IReadOnlyList<KeyValuePair<string, string>> Fields, DateTimeOffset ReadAt);
+    /// <summary>One of the last answers, as it goes out, and when its question was last read. <see cref="Files"/>: with the files that waited.</summary>
+    private sealed record LastAnswer(int Slot, DateTimeOffset? TypedAt, IReadOnlyList<KeyValuePair<string, string>> Fields, DateTimeOffset ReadAt, bool Files = false);
+
+    /// <summary>What a hand-in left in a question: the client's answer (<see cref="Said"/>; null: it had none), when it was given, and whether
+    /// files that waited went with it.</summary>
+    private sealed record TakenAnswer(string? Answer, DateTimeOffset? TypedAt, bool Files);
+
+    /// <summary>What an answer says, whenever it was given and whatever its question was like then.</summary>
+    private static string Said(CampusVirtualQuizAnswer answer) => JsonSerializer.Serialize(answer with { SequenceCheck = 0, SavedAt = null, TypedAt = null });
 
     /// <summary>How far Moodle's clock may be from the API's when a save is recognised as the API's own.</summary>
     private static readonly TimeSpan ClocksApart = TimeSpan.FromSeconds(5);
@@ -500,7 +509,7 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
             // With time left a question changed elsewhere is the student's to look at (409); at the end the rest goes in without it.
             (after, var sent) = await HandInAsync(open, quiz, attemptId, last ? HandInTries([.. answers.OrderBy(a => a.ReadAt)]) : [answers], finish,
                 request.TimeUp, password, endsAt + QuizRules.LastAnswersTime, cancellationToken);
-            Keep(time.GetUtcNow() > endsAt + QuizRules.LastAnswersTime ? there : [.. there, .. sent]); // later Moodle ends the attempt without them
+            Keep(time.GetUtcNow() > endsAt + QuizRules.LastAnswersTime ? [] : sent); // later Moodle ends the attempt without them
             for (var again = 0; after == CampusVirtualQuizAttemptState.InProgress; again++)
             {
                 // Its clock is behind ours. The answers are in: only the end is missing.
@@ -517,28 +526,76 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
         {
             // Moodle ended it meanwhile, or began its grace period: that is the result.
             after = null;
-            Keep(there);
+            Keep([]);
         }
 
         LogAttempt(logger, (request.Confirm ? "finished" : "timed out") + (after is { } s ? " " + s.ToString().ToLowerInvariant() : ""), userId);
         return await ResultAsync(after ?? CampusVirtualQuizAttemptState.Finished, read: true);
 
-        // Kept for a retry after a lost answer, which finds the attempt ended.
-        void Keep(IReadOnlyList<int> slots) => cache.Set(takenKey, (IReadOnlyList<int>)[.. slots.Union(Taken())], QuizCacheTime * 5);
+        // Kept for a retry after a lost answer, and for another device, which find the attempt ended.
+        void Keep(IReadOnlyList<LastAnswer> sent)
+        {
+            var taken = new Dictionary<int, TakenAnswer>(Taken());
+            foreach (var slot in there.Union(sent.Select(s => s.Slot)))
+            {
+                var answer = request.Answers?.FirstOrDefault(a => a.Slot == slot);
+                taken[slot] = new(answer is null ? null : Said(answer), TypedAt(userId, attemptId, answer?.TypedAt), sent.Any(s => s.Slot == slot && s.Files));
+            }
 
-        IReadOnlyList<int> Taken() => cache.TryGetValue(takenKey, out IReadOnlyList<int>? slots) && slots is not null ? slots : [];
+            cache.Set(takenKey, taken, QuizCacheTime * 5);
+        }
+
+        IReadOnlyDictionary<int, TakenAnswer> Taken() =>
+            cache.TryGetValue(takenKey, out Dictionary<int, TakenAnswer>? taken) && taken is not null ? taken : new Dictionary<int, TakenAnswer>();
 
         async Task<CampusVirtualQuizAttemptFinish> ResultAsync(CampusVirtualQuizAttemptState known, bool read = false)
         {
             var panel = await quizzes.QuizAsync(open, quiz, cancellationToken);
-            var now = (read ? panel.Attempts.FirstOrDefault(a => a.Id == attemptId)?.State : null) ?? known;
+            var card = panel.Attempts.FirstOrDefault(a => a.Id == attemptId);
+            var now = (read ? card?.State : null) ?? known;
             if (now is CampusVirtualQuizAttemptState.Finished or CampusVirtualQuizAttemptState.Abandoned)
             {
                 await passwords.DropAsync(userId, attemptId, CancellationToken.None);
             }
 
+            // By answer, not by question: another device's may be there. An answer isn't missing because its reply was: it was handed in, or
+            // one given later was; it was saved before the end; or the review shows it.
+            var taken = Taken();
+            var missing = (request.Answers ?? []).Where(a => !(taken.TryGetValue(a.Slot, out var had)
+                && (had.Answer == Said(a) || had.TypedAt >= TypedAt(userId, attemptId, a.TypedAt))) && !Saved(userId, attemptId, a)).ToList();
+            if (missing.Count > 0 && now == CampusVirtualQuizAttemptState.Finished && card?.ReviewAvailable != false)
+            {
+                missing = await NotInReviewAsync(open, attemptId, missing, cancellationToken);
+            }
+
             return new CampusVirtualQuizAttemptFinish(attemptId, now, panel,
-                [.. (request.Answers ?? []).Select(a => a.Slot).Union(Waiting(userId, attemptId).Keys).Union(request.FilesKept ?? []).Except(Taken()).Order()]);
+                [.. missing.Select(a => a.Slot).Union(Waiting(userId, attemptId).Keys.Union(request.FilesKept ?? []).Where(s => taken.GetValueOrDefault(s)?.Files != true)).Order()]);
+        }
+    }
+
+    /// <summary>Whether the API itself saved, before the hand-in, <paramref name="answer"/> as it is (and nothing it read since came after), or one that
+    /// the student gave later, on another device: they replaced this one themselves.</summary>
+    private bool Saved(Guid userId, long attemptId, CampusVirtualQuizAnswer answer) =>
+        Own(userId, attemptId, answer.Slot) is { To: { } written, HandIn: false } save
+        && (save.TypedAt >= TypedAt(userId, attemptId, answer.TypedAt)
+            || (Known(userId, attemptId, answer.Slot) is { } known && QuizAnswers.Fields(known.Parsed, answer) is { Problem: null, Fields: { Count: > 0 } fields }
+                && save.What == What(fields) && !(known.SavedAt > written + ClocksApart)));
+
+    /// <summary>Those of <paramref name="answers"/> that the finished attempt's review doesn't show as given; all of them when it can't be read
+    /// (api#256).</summary>
+    private async Task<List<CampusVirtualQuizAnswer>> NotInReviewAsync(OpenConnection open, long attemptId, List<CampusVirtualQuizAnswer> answers,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var review = await moodle.ReadAsync(open.Session, MoodleFunctions.QuizAttemptReview, Attempt(attemptId).Add("page", -1), cancellationToken);
+            var questions = MoodleJson.Array(review, "questions").ToList();
+            return [.. answers.Where(a => !questions.Any(q => MoodleJson.Number(q, "slot") == a.Slot
+                && QuizAnswers.IsGiven(MoodleJson.String(q, "type") ?? "", MoodleJson.String(q, "html") ?? "", MoodleJson.String(q, "settings"), a)))];
+        }
+        catch (Exception e) when (e is MoodleErrorException or MoodleUnavailableException)
+        {
+            return answers;
         }
     }
 
@@ -547,7 +604,7 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
     /// somewhere else since the API last read it, and doesn't say which; nothing changed then, and reading would end the attempt
     /// (<see cref="HandInTries"/>). After <paramref name="until"/> only a try with none is left.
     /// </summary>
-    private async Task<(CampusVirtualQuizAttemptState? State, IReadOnlyList<int> Taken)> HandInAsync(OpenConnection open, QuizRef quiz, long attemptId,
+    private async Task<(CampusVirtualQuizAttemptState? State, IReadOnlyList<LastAnswer> Taken)> HandInAsync(OpenConnection open, QuizRef quiz, long attemptId,
         IEnumerable<IReadOnlyList<LastAnswer>> tries, bool finish, bool timeUp, string? password, DateTimeOffset? until, CancellationToken cancellationToken)
     {
         Exception? refused = null;
@@ -561,8 +618,8 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
             try
             {
                 var body = await SavingAsync(open, attemptId, some, () => ProcessAsync(open, quiz, attemptId, [.. some.SelectMany(a => a.Fields)], finish, timeUp,
-                    password, cancellationToken, handIn: true));
-                return (QuizRules.AttemptStateOf(MoodleJson.String(body, "state")), [.. some.Select(a => a.Slot)]);
+                    password, cancellationToken, handIn: true), handIn: true);
+                return (QuizRules.AttemptStateOf(MoodleJson.String(body, "state")), some);
             }
             catch (Exception e) when (some.Count > 0 && (e is MoodleErrorException { ErrorCode: "errorprocessingresponses" }
                 || e is CampusVirtualProblemException { Problem.ProblemDetails.Type: "campus-virtual-quiz-changed" }))
@@ -611,7 +668,9 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
     public async Task<CampusVirtualQuizAttemptUpdate> SaveAttachmentsAsync(OpenConnection open, QuizRef quiz, long attemptId, int slot, int sequenceCheck,
         long draftItemId, string? text, DateTimeOffset? typedAt, CancellationToken cancellationToken)
     {
-        var password = await passwords.FindAsync(open.Session.UserId, attemptId, cancellationToken);
+        var userId = open.Session.UserId;
+        var password = await passwords.FindAsync(userId, attemptId, cancellationToken);
+        var earlier = Waiting(userId, attemptId).GetValueOrDefault(slot);
         try
         {
             var reads = await ReadPagesOfAsync(open, quiz, attemptId, [slot], password, cancellationToken);
@@ -620,16 +679,15 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
             var fields = EssayFields(found.Parsed, slot, text, draftItemId);
             await SavingAsync(open, attemptId, [new LastAnswer(slot, typedAt, fields, time.GetUtcNow())], () => WriteAsync(open, quiz, attemptId,
                 MoodleFunctions.QuizSaveAttempt, Attempt(attemptId).AddData(fields).AddPassword(password), password, cancellationToken));
+            Wait(userId, attemptId, new(Waiting(userId, attemptId).Where(w => w.Key != slot || w.Value != earlier))); // these are newer
             return await UpdateAsync(open, quiz, attemptId, reads.Select(r => r.Page), password, cancellationToken);
         }
         catch (CampusVirtualProblemException e) when (IsHandIn(e)
-            && Known(open.Session.UserId, attemptId, slot) is { Parsed.Form: { } form } && form.SequenceCheck == sequenceCheck)
+            && Known(userId, attemptId, slot) is { Parsed.Form: { } form } && form.SequenceCheck == sequenceCheck)
         {
-            var userId = open.Session.UserId;
-            cache.Set(FilesKey(userId, attemptId), new Dictionary<int, WaitingFiles>(Waiting(userId, attemptId)) { [slot] = new(draftItemId, text, sequenceCheck) },
-                QuizCacheTime * 5);
-            throw new CampusVirtualProblemException(CampusVirtualProblems.QuizHandIn(
-                (DateTimeOffset)e.Problem.ProblemDetails.Extensions["endsAt"]!, filesKept: true));
+            var endsAt = (DateTimeOffset)e.Problem.ProblemDetails.Extensions["endsAt"]!;
+            Wait(userId, attemptId, new(Waiting(userId, attemptId)) { [slot] = new(draftItemId, text, sequenceCheck, endsAt) });
+            throw new CampusVirtualProblemException(CampusVirtualProblems.QuizHandIn(endsAt, filesKept: true));
         }
     }
 
@@ -647,6 +705,18 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
 
     private IReadOnlyDictionary<int, WaitingFiles> Waiting(Guid userId, long attemptId) =>
         cache.TryGetValue(FilesKey(userId, attemptId), out Dictionary<int, WaitingFiles>? files) && files is not null ? files : new Dictionary<int, WaitingFiles>();
+
+    private void Wait(Guid userId, long attemptId, Dictionary<int, WaitingFiles> files)
+    {
+        if (files.Count > 0)
+        {
+            cache.Set(FilesKey(userId, attemptId), files, QuizCacheTime * 5);
+        }
+        else
+        {
+            cache.Remove(FilesKey(userId, attemptId));
+        }
+    }
 
     /// <summary>The essay at <paramref name="slot"/> for an attachments save, from a fresh read, or as last read when the attempt can only be
     /// handed in by now: refused unless it takes attachments and an answer now, and its sequence check is
@@ -712,12 +782,20 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
         return record;
     }
 
-    /// <summary>Keeps when Moodle ends <paramref name="attempt"/>, as this read says it (a teacher may give more time).</summary>
+    /// <summary>Keeps when Moodle ends <paramref name="attempt"/>, as this read says it (a teacher may give more time: files that waited for the
+    /// earlier end don't any more, since the student goes on from what Campus Virtual has).</summary>
     private KnownAttempt KeepAttempt(OpenConnection open, QuizRef quiz, JsonElement attempt)
     {
-        var known = new KnownAttempt(QuizRules.AttemptStateOf(MoodleJson.String(attempt, "state")) == CampusVirtualQuizAttemptState.Overdue,
-            MoodleJson.Time(attempt, "timestart"), QuizRules.DeadlineOf(quiz.Settings, attempt));
-        return cache.Set(AttemptKey(open.Session.UserId, MoodleJson.Number(attempt, "id") ?? 0), known, KnownQuestionTime);
+        var (userId, attemptId) = (open.Session.UserId, MoodleJson.Number(attempt, "id") ?? 0);
+        var state = QuizRules.AttemptStateOf(MoodleJson.String(attempt, "state"));
+        var known = new KnownAttempt(state == CampusVirtualQuizAttemptState.Overdue, MoodleJson.Time(attempt, "timestart"), QuizRules.DeadlineOf(quiz.Settings, attempt));
+        if (state == CampusVirtualQuizAttemptState.InProgress && Waiting(userId, attemptId) is { Count: > 0 } waiting
+            && waiting.Values.Any(w => !(known.EndsAt <= w.EndsAt)))
+        {
+            Wait(userId, attemptId, new(waiting.Where(w => known.EndsAt <= w.Value.EndsAt)));
+        }
+
+        return cache.Set(AttemptKey(userId, attemptId), known, KnownQuestionTime);
     }
 
     /// <summary>
@@ -903,6 +981,7 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
             var answer = given.GetValueOrDefault(slot);
             var files = waiting.GetValueOrDefault(slot);
             var fields = new List<KeyValuePair<string, string>>();
+            var waits = false;
             if (answer is not null && !Changed(userId, attemptId, question, known.SavedAt, known.Answered, answer))
             {
                 var (own, problem) = QuizAnswers.Fields(question, answer);
@@ -914,7 +993,7 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
                 // The text as answered last, else as it came with the files.
                 var (own, problem) = QuizAnswers.Essay(question, form, essay, slot, fields.Count > 0 ? answer!.Text : files.Text,
                     files.DraftItemId.ToString(CultureInfo.InvariantCulture));
-                fields = problem is null ? [.. own] : fields;
+                (fields, waits) = problem is null ? ([.. own], true) : (fields, false);
             }
 
             if (fields.Count == 0)
@@ -929,7 +1008,7 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
             }
             else
             {
-                last.Add(new LastAnswer(slot, answer?.TypedAt, fields, known.ReadAt));
+                last.Add(new LastAnswer(slot, answer?.TypedAt, fields, known.ReadAt, waits));
             }
         }
 
@@ -963,12 +1042,15 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
         Own(userId, attemptId, slot) is { TypedAt: { } typed } own && savedAt >= own.From - ClocksApart
             && savedAt <= (own.To ?? own.From + UnansweredWrite) + ClocksApart ? typed : savedAt;
 
+    /// <summary>What an answer says, without what changes from one read to the next: the sequence check and an essay's draft areas.</summary>
     private static string What(IEnumerable<KeyValuePair<string, string>> fields) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-            string.Join('\0', fields.Where(f => !f.Key.EndsWith("_:sequencecheck", StringComparison.Ordinal)).Select(f => f.Key + "\0" + f.Value)))));
+            string.Join('\0', fields.Where(f => !f.Key.EndsWith("_:sequencecheck", StringComparison.Ordinal) && !f.Key.EndsWith(":itemid", StringComparison.Ordinal)
+                && !f.Key.EndsWith("_attachments", StringComparison.Ordinal)).Select(f => f.Key + "\0" + f.Value)))));
 
     /// <summary>A write of answers, remembered as the API's own (<see cref="GivenAt"/>), also when no answer comes; not when it is refused.</summary>
-    private async Task<JsonElement> SavingAsync(OpenConnection open, long attemptId, IReadOnlyList<LastAnswer> saves, Func<Task<JsonElement>> write)
+    private async Task<JsonElement> SavingAsync(OpenConnection open, long attemptId, IReadOnlyList<LastAnswer> saves, Func<Task<JsonElement>> write,
+        bool handIn = false)
     {
         var userId = open.Session.UserId;
         var from = time.GetUtcNow();
@@ -977,7 +1059,7 @@ public sealed partial class CampusVirtualQuizAttempts(MoodleClient moodle, Campu
         {
             foreach (var save in saves)
             {
-                cache.Set(OwnKey(userId, attemptId, save.Slot), new OwnSave(TypedAt(userId, attemptId, save.TypedAt), from, to, What(save.Fields)), KnownQuestionTime);
+                cache.Set(OwnKey(userId, attemptId, save.Slot), new OwnSave(TypedAt(userId, attemptId, save.TypedAt), from, to, What(save.Fields), handIn), KnownQuestionTime);
             }
         }
 
