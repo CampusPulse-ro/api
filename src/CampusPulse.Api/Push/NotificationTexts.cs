@@ -92,6 +92,9 @@ public static class NotificationTexts
         ? new($"{assignment} is due {WhenEn(at)}", $"{assignment}: termen {WhenRo(at)}")
         : new($"{assignment} is due soon", $"{assignment}: termenul se apropie");
 
+    /// <summary>For one with a cut-off date and no due date.</summary>
+    public static Words AssignmentCloses(string assignment, DateTimeOffset at) => new($"{assignment} closes {WhenEn(at)}", $"{assignment} se închide {WhenRo(at)}");
+
     /// <summary><paramref name="until"/>: the end of late work; null with <paramref name="lateWork"/>: accepted, with no end.</summary>
     public static Words AssignmentWasDue(string assignment, DateTimeOffset? due, DateTimeOffset? until, bool lateWork)
     {

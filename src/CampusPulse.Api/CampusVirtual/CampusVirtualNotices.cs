@@ -131,6 +131,19 @@ public static class CampusVirtualNotices
     /// <summary>What a notice about the quiz's opening is kept under, whatever the time: the latest takes the place of the others.</summary>
     public static string QuizOpening(long cmid) => string.Create(CultureInfo.InvariantCulture, $"cv:quiz-opens:{cmid}:");
 
+    /// <summary>What a notice about an assignment's date is kept under: the latest takes the place of the others.</summary>
+    public static string AssignmentDue(long cmid) => string.Create(CultureInfo.InvariantCulture, $"cv:due:{cmid}:");
+
+    /// <summary>An assignment due soon that Campus Virtual sends no notice for (<see cref="CampusVirtualDeadlinesLeftOut"/>): told once for each date.</summary>
+    public static NewNotification DueSoon(CampusVirtualDeadline deadline)
+    {
+        var replaces = AssignmentDue(deadline.Cmid!.Value);
+        var line = deadline.EventType == "close" ? NotificationTexts.AssignmentCloses(deadline.Name, deadline.DueAt) : NotificationTexts.AssignmentDue(deadline.Name, deadline.DueAt);
+        var title = deadline.Course is { FullName.Length: > 0 } course ? course.FullName : deadline.Name;
+        return new NewNotification(NotificationKind.CampusVirtual, string.Create(CultureInfo.InvariantCulture, $"{replaces}at:{deadline.DueAt.ToUnixTimeSeconds()}"),
+            deadline.Course?.Id, title, line, deadline.Url, title, line, Replaces: replaces);
+    }
+
     /// <summary>The student's notice for <paramref name="popup"/>; null when what it says is over (due soon, read after it was due:
     /// Campus Virtual says so itself when it isn't handed in).</summary>
     public static NewNotification? Of(CampusVirtualPopup popup, NoticeCourse? course, DateTimeOffset now)
@@ -168,7 +181,7 @@ public static class CampusVirtualNotices
         var replaces = (popup.Kind, popup.Cmid) switch
         {
             (PopupKind.QuizOpens, { } quiz) => QuizOpening(quiz),
-            (PopupKind.DueSoon or PopupKind.Overdue, { } assignment) => string.Create(CultureInfo.InvariantCulture, $"cv:due:{assignment}:"),
+            (PopupKind.DueSoon or PopupKind.Overdue, { } assignment) => AssignmentDue(assignment),
             _ => null,
         };
         var target = popup switch

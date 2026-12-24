@@ -1188,7 +1188,11 @@ What it finds, each once (a unique source key per student):
   Virtual refused it (so not to a student who connects again by then), or at 8:00 when that is at night (from 22:00), pushed while the student keeps any kind on (#181). It isn't
   announced beforehand: until a token ends, Moodle hands out the same one, so connecting again earlier changes nothing. The date
   is `expiresAt` in `GET /me/campus-virtual` (the latest it can end): the apps show it in the settings.
-- Nothing from before the student connected: the first poll of each kind is the baseline.
+- **campusVirtual** for an assignment due soon: Campus Virtual's own notice, two days before. It sends none for an assignment with only a cut-off date,
+  nor for one that counts as done without a hand-in, so the poller tells those itself (#255): within the last two days, between 8:00 and 22:00, once for each date, while
+  not handed in. It comes with the counts (every 6 hours): one more call for the student's assignments when something isn't handed in, and the timeline
+  only when one with a due date is left.
+- Nothing from before the student connected: the first poll of each kind is the baseline (but an assignment still to come is told).
 - Grades and counts cover the student's current courses (not ended) that the courses list has kept a row for: the
   poller makes no course rows of its own (and upserts its state row), so it never races the student's own requests. A
   list that adds courses brings both checks forward to the next tick.

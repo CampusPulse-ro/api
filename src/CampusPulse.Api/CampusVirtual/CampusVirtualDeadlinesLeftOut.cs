@@ -41,8 +41,7 @@ public sealed class CampusVirtualDeadlinesLeftOut(MoodleClient moodle, CampusVir
             return timeline; // the student's deadlines are there all the same
         }
 
-        var left = read.Assignments.Where(a => (a.DueAt ?? a.CutoffAt) is { } at && at >= from && at <= to && !known.Contains(a.Cmid)
-            && (a.OnlineText is not null || a.Files is not null)).ToList();
+        var left = Between(read, from, to).Where(a => !known.Contains(a.Cmid)).ToList();
         if (left.Count == 0)
         {
             return timeline;
@@ -63,16 +62,39 @@ public sealed class CampusVirtualDeadlinesLeftOut(MoodleClient moodle, CampusVir
             }
 
             // Not known: most with a due date that aren't on the timeline are handed in; one with a cut-off only never was on it.
-            added.AddRange(course.Where(a => handedIn is null ? a.DueAt is null : !handedIn.Contains(a.Cmid)).Select(a => Row(a, read.CourseShortNames.GetValueOrDefault(a.CourseId, ""))));
+            added.AddRange(course.Where(a => handedIn is null ? a.DueAt is null : !handedIn.Contains(a.Cmid)).Select(a => Row(read, a)));
         }
 
         return added.Count == 0 ? timeline : [.. timeline.Concat(added).OrderBy(d => d.DueAt).ThenBy(d => d.Id)];
     }
 
+    /// <summary>Those of them that are due within <paramref name="within"/>, for the poller's notice: Campus Virtual sends none for either kind
+    /// (api#255). <paramref name="handedIn"/>: what the poller just read of each course; a course that isn't in it has none here.</summary>
+    public async Task<IReadOnlyList<CampusVirtualDeadline>> SoonAsync(OpenConnection open, IReadOnlyDictionary<long, IReadOnlySet<long>> handedIn, TimeSpan within,
+        CancellationToken cancellationToken)
+    {
+        var (from, to) = (time.GetUtcNow(), time.GetUtcNow() + within);
+        var read = await kept.GetAsync(open, fresh: false, () => AssignmentsAsync(open), cancellationToken);
+        var left = Between(read, from, to).Where(a => handedIn.TryGetValue(a.CourseId, out var done) && !done.Contains(a.Cmid)).ToList();
+        if (left.Any(a => a.DueAt is not null))
+        {
+            // One that is on the timeline too is an ordinary one, and Campus Virtual tells of it.
+            var timeline = Activities.ParseDeadlines(await moodle.ReadAsync(open.Session, MoodleFunctions.ActionEvents, new MoodleParams()
+                .Add("timesortfrom", from.ToUnixTimeSeconds()).Add("timesortto", to.ToUnixTimeSeconds()).Add("limitnum", CampusVirtualEndpoints.MaxEvents), cancellationToken));
+            left.RemoveAll(a => a.DueAt is not null && (timeline.Count >= CampusVirtualEndpoints.MaxEvents || timeline.Any(d => d.Module == "assign" && d.Cmid == a.Cmid)));
+        }
+
+        return [.. left.Select(a => Row(read, a))];
+    }
+
+    /// <summary>The assignments that take a hand-in and are due, or close when they have no due date, between the two.</summary>
+    private static IEnumerable<CampusVirtualAssignment> Between(KeptAssignments read, DateTimeOffset from, DateTimeOffset to) =>
+        read.Assignments.Where(a => (a.DueAt ?? a.CutoffAt) is { } at && at >= from && at <= to && (a.OnlineText is not null || a.Files is not null));
+
     /// <summary>Its id is below zero: the timeline's own are its events'.</summary>
-    private CampusVirtualDeadline Row(CampusVirtualAssignment a, string courseShortName) => new(-a.Cmid, a.Name, a.Name, "assign", a.Cmid, a.DueAt is null ? "close" : "due",
+    private CampusVirtualDeadline Row(KeptAssignments read, CampusVirtualAssignment a) => new(-a.Cmid, a.Name, a.Name, "assign", a.Cmid, a.DueAt is null ? "close" : "due",
         (a.DueAt ?? a.CutoffAt)!.Value, Overdue: false, $"{options.Value.BaseUrl.TrimEnd('/')}/mod/assign/view.php?id={a.Cmid}",
-        new CampusVirtualCourseRef(a.CourseId, courseShortName, a.CourseName), null, a.ExtensionDue);
+        new CampusVirtualCourseRef(a.CourseId, read.CourseShortNames.GetValueOrDefault(a.CourseId, ""), a.CourseName), null, a.ExtensionDue);
 
     private async Task<KeptAssignments> AssignmentsAsync(OpenConnection open)
     {

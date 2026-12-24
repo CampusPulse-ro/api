@@ -53,6 +53,7 @@ public sealed class NotificationTextsTests
             (NotificationTexts.SignupIsOpen("Laboratoare", null), "Laboratoare: open now", "Laboratoare: înscrierea s-a deschis"),
             (NotificationTexts.AssignmentDue("Tema 1", Thursday), "Tema 1 is due Thu 24 Dec, 23:43", "Tema 1: termen joi, 24 dec., 23:43"),
             (NotificationTexts.AssignmentDue("Tema 1", null), "Tema 1 is due soon", "Tema 1: termenul se apropie"),
+            (NotificationTexts.AssignmentCloses("Tema 1", Thursday), "Tema 1 closes Thu 24 Dec, 23:43", "Tema 1 se închide joi, 24 dec., 23:43"),
             (NotificationTexts.AssignmentWasDue("Tema 1", Monday, null, false), "Tema 1 was due Mon 21 Dec, 23:43 and wasn't handed in", "Tema 1: termenul a fost lun., 21 dec., 23:43 și nu s-a predat"),
             (NotificationTexts.AssignmentWasDue("Tema 1", Monday, null, true), "Tema 1 was due Mon 21 Dec, 23:43 and wasn't handed in. Late work is accepted",
                 "Tema 1: termenul a fost lun., 21 dec., 23:43 și nu s-a predat. Se mai primesc teme întârziate"),
@@ -80,7 +81,7 @@ public sealed class NotificationTextsTests
         // None is missing here: every line of the file has its pair above.
         var names = typeof(NotificationTexts).GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
             .Where(m => m is System.Reflection.MethodInfo { ReturnType: var type } && type == typeof(Words) || m is System.Reflection.FieldInfo).Select(m => m.Name).Distinct();
-        Assert.Equal(27, names.Count());
+        Assert.Equal(28, names.Count());
     }
 
     [Theory]

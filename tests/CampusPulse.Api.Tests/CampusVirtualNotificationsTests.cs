@@ -372,6 +372,71 @@ public sealed class CampusVirtualNotificationsApiTests(PostgresAppFactory factor
         }
     }
 
+    /// <summary>Campus Virtual sends no "due soon" for an assignment with only a cut-off date, nor for one that counts as done without a hand-in
+    /// (api#255): the poller tells them two days before, by day, once for each date, and only while not handed in. An ordinary one, on the
+    /// timeline, is Campus Virtual's to tell.</summary>
+    [PostgresFact]
+    public async Task An_assignment_that_campus_virtual_keeps_quiet_about_is_told_when_it_is_due_soon()
+    {
+        using var lab = new Lab(factory);
+        var app = lab.App;
+        var student = await app.ConnectedStudent(moodleUserId: 3);
+        await app.Read<CampusVirtualCourseList>(await app.Get(student, "/me/campus-virtual/courses"));
+        var today = RomanianTime.DateOf(lab.Clock.GetUtcNow());
+        lab.Clock.Advance(RomanianTime.Instant(today.AddDays(1), new TimeOnly(3, 0)) - lab.Clock.GetUtcNow());
+        var (closes, due) = (lab.Later(TimeSpan.FromHours(30)), lab.Later(TimeSpan.FromHours(40)));
+        app.Moodle.Courses[3] = ("Distributed systems and algorithms",
+        [
+            FakeMoodle.Assignment(101, 201, 3, "Lab 1", onlineText: true, cutoff: closes), // handed in
+            FakeMoodle.Assignment(102, 202, 3, "Lab 2", onlineText: true, cutoff: closes),
+            FakeMoodle.Assignment(103, 203, 3, "Lab 3", onlineText: true, due: due), // done by looking at it
+            FakeMoodle.Assignment(104, 204, 3, "Lab 4", onlineText: true, due: due), // on the timeline
+            FakeMoodle.Assignment(105, 205, 3, "Lab 5", onlineText: true, cutoff: lab.Later(TimeSpan.FromHours(80))),
+            FakeMoodle.Assignment(106, 206, 3, "Lab 6", due: due), // nothing to hand in
+        ]);
+        app.Moodle.Events = new JsonObject
+        {
+            ["events"] = new JsonArray(new JsonObject
+            {
+                ["id"] = 9,
+                ["name"] = "Lab 4 is due",
+                ["activityname"] = "Lab 4",
+                ["modulename"] = "assign",
+                ["instance"] = 204,
+                ["eventtype"] = "due",
+                ["timesort"] = due,
+                ["url"] = "https://cv.test/mod/assign/view.php?id=204",
+            }),
+        };
+        async Task<string[]> Told()
+        {
+            await lab.Poll(student.Id, PollChecks.Counts);
+            return [.. (await Inbox(app, student)).Items.Select(n => $"{n.Body} {n.Target}").Order(StringComparer.Ordinal)];
+        }
+
+        var timelines = app.Moodle.CallsOf(MoodleFunctions.ActionEvents).Count();
+        Assert.Empty(await Told()); // 3:00
+        Assert.Empty(app.Moodle.CallsOf(MoodleFunctions.Assignments));
+        lab.Clock.Advance(TimeSpan.FromHours(6));
+        var told = await Told();
+        Assert.Equal(2, told.Length);
+        Assert.StartsWith("Lab 2 closes ", told[0], StringComparison.Ordinal);
+        Assert.EndsWith("/mod/assign/view.php?id=202", told[0], StringComparison.Ordinal);
+        Assert.StartsWith("Lab 3 is due ", told[1], StringComparison.Ordinal);
+        Assert.Equal((1, 1), (app.Moodle.CallsOf(MoodleFunctions.Assignments).Count(), app.Moodle.CallsOf(MoodleFunctions.ActionEvents).Count() - timelines));
+
+        // Once; a new date takes the place of the old one; handed in, no more.
+        lab.Clock.Advance(TimeSpan.FromHours(6));
+        Assert.Equal(told, await Told());
+        app.Moodle.Courses[3].Assignments[1]!["cutoffdate"] = lab.Later(TimeSpan.FromHours(20));
+        app.Moodle.Courses[3].Assignments[2]!["duedate"] = lab.Later(TimeSpan.FromHours(20));
+        app.Moodle.Submissions[103] = new FakeMoodle.Submission { Status = "submitted" };
+        lab.Clock.Advance(TimeSpan.FromMinutes(11));
+        var moved = await Told();
+        Assert.Equal((2, told[1]), (moved.Length, moved[1]));
+        Assert.NotEqual(told[0], moved[0]);
+    }
+
     /// <summary>A new grade is told although the poll goes wrong at another course (api#177): one Moodle answers with an error is
     /// passed over, an unreachable Campus Virtual ends the check after what was found.</summary>
     [PostgresTheory]
