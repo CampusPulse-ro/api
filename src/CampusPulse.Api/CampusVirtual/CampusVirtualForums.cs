@@ -283,9 +283,10 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
         }
 
         var items = copy.Items.Where(i => courseId is null || i.CourseId == courseId).ToList();
+        var current = copy.Courses.Keys.ToHashSet();
         if (courseId is null && kept.Peek<StudentCourseList>(open) is { } list)
         {
-            var current = Feeding(list.Courses).Select(c => c.Id).ToHashSet();
+            current = [.. Feeding(list.Courses).Select(c => c.Id)];
             if (!current.All(copy.Courses.ContainsKey))
             {
                 return null;
@@ -296,7 +297,7 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
 
         var reads = await ReadTimesAsync(open.Session.UserId, [.. items.Where(i => i.IsNew).Select(i => i.DiscussionId)], cancellationToken);
         return Answer([.. items.Select(i => i.IsNew && reads.TryGetValue(i.DiscussionId, out var read) && read >= copy.AsOf ? i with { IsNew = false } : i)],
-            copy.Courses, copy.AsOf);
+            copy.Courses, copy.AsOf, courseId is { } one ? copy.WithOlder.Contains(one) : !copy.Whole || copy.WithOlder.Any(current.Contains));
     }
 
     /// <summary>As long as the poller takes to read them again for a student who isn't using the app.</summary>
@@ -308,10 +309,11 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
         return courses.Where(c => c.EndsAt is not { } end || end > now - EndedCourseGrace);
     }
 
-    private static CampusVirtualAnnouncements Answer(IReadOnlyList<CampusVirtualAnnouncement> items, IReadOnlyDictionary<long, StudentCourse> courses, DateTimeOffset asOf) =>
+    private static CampusVirtualAnnouncements Answer(IReadOnlyList<CampusVirtualAnnouncement> items, IReadOnlyDictionary<long, StudentCourse> courses, DateTimeOffset asOf,
+        bool hasOlder) =>
         new(items, [.. items.GroupBy(i => i.CourseId)
             .Select(g => new CampusVirtualAnnouncementCourse(g.Key, courses[g.Key].ShortName, courses[g.Key].FullName, g.Count(i => i.IsNew)))
-            .OrderBy(c => c.ShortName, StringComparer.Ordinal)], asOf);
+            .OrderBy(c => c.ShortName, StringComparer.Ordinal)], asOf, hasOlder);
 
     private static IOrderedEnumerable<CampusVirtualAnnouncement> NewestFirst(IEnumerable<CampusVirtualAnnouncement> items) =>
         items.OrderByDescending(i => i.PostedAt).ThenByDescending(i => i.DiscussionId);
@@ -326,6 +328,7 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
             : Feeding(await lists.CoursesAsync(open, freshCourses, cancellationToken));
         var courses = enrolled.ToDictionary(c => c.Id);
         var raw = new List<(ForumRef Forum, JsonElement Discussion)>();
+        var withOlder = new HashSet<long>();
         if (courses.Count > 0)
         {
             var forums = await moodle.ReadAsync(session, MoodleFunctions.ForumsByCourses, new MoodleParams().AddList("courseids", courses.Keys),
@@ -340,7 +343,12 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
             {
                 var body = await moodle.ReadAsync(session, MoodleFunctions.ForumDiscussions, new MoodleParams().Add("forumid", forum.Id)
                     .Add("sortorder", -1).Add("page", 0).Add("perpage", PerPage), cancellationToken);
-                raw.AddRange(MoodleJson.Array(body, "discussions").Select(d => (forum, d)));
+                var discussions = MoodleJson.Array(body, "discussions").ToList();
+                raw.AddRange(discussions.Select(d => (forum, d)));
+                if (discussions.Count >= PerPage && MoodleJson.Number(forum.Settings, "numdiscussions") is null or > PerPage)
+                {
+                    withOlder.Add(forum.CourseId);
+                }
             }
         }
 
@@ -365,8 +373,8 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
 
         List<CampusVirtualAnnouncement> listed = [.. NewestFirst(items).Take(MaxAnnouncements)];
         await files.SaveAsync(cancellationToken);
-        Keep(open, courseId, listed, new KeptAnnouncements(listed, courses, asOf, listed.Count == items.Count));
-        return new Feed(Answer(listed, courses, asOf), [.. listed.Select(i => i.DiscussionId).Where(trackedUnread.Contains)]);
+        Keep(open, courseId, listed, new KeptAnnouncements(listed, courses, asOf, listed.Count == items.Count, withOlder));
+        return new Feed(Answer(listed, courses, asOf, withOlder.Count > 0 || listed.Count < items.Count), [.. listed.Select(i => i.DiscussionId).Where(trackedUnread.Contains)]);
     }
 
     /// <summary>Keeps the whole feed. Of one course's, only what was posted since goes into the copy there is: a student told of an
@@ -383,7 +391,13 @@ public sealed class CampusVirtualForums(CampusPulseDbContext db, MoodleClient mo
             if (listed.Where(i => i.PostedAt >= copy.AsOf && !known.Contains(i.DiscussionId)).ToList() is { Count: > 0 } added)
             {
                 List<CampusVirtualAnnouncement> all = [.. NewestFirst(copy.Items.Concat(added))];
-                kept.Put(open, copy with { Items = [.. all.Take(MaxAnnouncements)], Whole = copy.Whole && all.Count <= MaxAnnouncements }, copy.AsOf, AnnouncementsKeptFor);
+                var merged = copy with
+                {
+                    Items = [.. all.Take(MaxAnnouncements)],
+                    Whole = copy.Whole && all.Count <= MaxAnnouncements,
+                    WithOlder = copy.WithOlder.Union(read.WithOlder).ToHashSet(),
+                };
+                kept.Put(open, merged, copy.AsOf, AnnouncementsKeptFor);
             }
         }
     }
