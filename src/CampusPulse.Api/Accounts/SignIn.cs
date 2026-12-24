@@ -262,6 +262,9 @@ public static class SignIn
 
         /// <summary>Already replaced: it was copied, and its whole family is now revoked.</summary>
         Reused,
+
+        /// <summary>The student ended its session (<see cref="RefreshToken.SignedOut"/>).</summary>
+        SignedOut,
     }
 
     /// <summary>Replaces <paramref name="presented"/> with the next token of its family. A token that was already
@@ -302,7 +305,12 @@ public static class SignIn
             var replacement = await db.RefreshTokens.SingleOrDefaultAsync(t => t.TokenHash == row.ReplacedByHash, cancellationToken);
             if (!row.MayRetry(replacement, now) || replacement!.TokenHash != RefreshToken.HashOf(refreshToken))
             {
-                await Sessions.EndAsync(db, ended, [row.FamilyId], now, cancellationToken);
+                if (await SignedOutAsync(db, row, cancellationToken))
+                {
+                    return (RefreshResult.SignedOut, null);
+                }
+
+                await Sessions.EndAsync(db, ended, [row.FamilyId], now, signedOut: false, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return (RefreshResult.Reused, null);
             }
@@ -311,7 +319,7 @@ public static class SignIn
         }
         else if (!row.Usable(now))
         {
-            return (RefreshResult.Invalid, null);
+            return (await SignedOutAsync(db, row, cancellationToken) ? RefreshResult.SignedOut : RefreshResult.Invalid, null);
         }
         else
         {
@@ -327,6 +335,10 @@ public static class SignIn
             await MeResponse.OfAsync(db, user, cancellationToken)));
     }
 
+    /// <summary>Whether the student ended the session of <paramref name="token"/>, whichever of its tokens this is.</summary>
+    private static Task<bool> SignedOutAsync(CampusPulseDbContext db, RefreshToken token, CancellationToken cancellationToken) =>
+        db.RefreshTokens.AnyAsync(t => t.FamilyId == token.FamilyId && t.SignedOut, cancellationToken);
+
     /// <summary>Signs a session out: ends that of <paramref name="presented"/>, if it is one of ours.</summary>
     public static async Task SignOutAsync(CampusPulseDbContext db, EndedSessions ended, string presented, DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -340,7 +352,7 @@ public static class SignIn
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await Sessions.LockAccountAsync(db, session.UserId, cancellationToken);
-        await Sessions.EndAsync(db, ended, [session.FamilyId], now, cancellationToken);
+        await Sessions.EndAsync(db, ended, [session.FamilyId], now, signedOut: true, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 

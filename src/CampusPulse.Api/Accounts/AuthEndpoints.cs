@@ -355,7 +355,8 @@ public static partial class AuthEndpoints
 
     /// <summary>A new access token and a new refresh token for a refresh token, which stops working. 401
     /// <c>refresh-invalid</c> when it is unknown, expired, revoked or already used (then its whole session is revoked):
-    /// the app signs out. Refresh one at a time: two refreshes with one token count as reuse.</summary>
+    /// the app signs out. 401 <c>session-ended</c> when the student ended the session, from another device say (api#265): the app does
+    /// what it does at a sign-out. Refresh one at a time: two refreshes with one token count as reuse.</summary>
     internal static async Task<Results<Ok<TokenResponse>, ProblemHttpResult>> Refresh(RefreshTokenRequest request,
         CampusPulseDbContext db, CampusPulseTokens tokens, EndedSessions ended, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
@@ -374,7 +375,9 @@ public static partial class AuthEndpoints
 
         return response is not null
             ? TypedResults.Ok(response)
-            : Problems.Of(StatusCodes.Status401Unauthorized, "refresh-invalid", "Session ended", "Sign in again.");
+            : result == SignIn.RefreshResult.SignedOut
+                ? Problems.Of(StatusCodes.Status401Unauthorized, "session-ended", "Signed out", "This session was signed out, here or from another device. Sign in again.")
+                : Problems.Of(StatusCodes.Status401Unauthorized, "refresh-invalid", "Session ended", "Sign in again.");
     }
 
     /// <summary>Ends the refresh token's session (its whole family): 204, also for a token that is unknown or already

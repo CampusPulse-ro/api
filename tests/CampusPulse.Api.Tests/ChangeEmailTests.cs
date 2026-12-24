@@ -64,7 +64,7 @@ public sealed class ChangeEmailTests(PostgresAppFactory factory) : IClassFixture
         Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Unauthorized),
             ((await app.Send(HttpMethod.Get, "/me", bearer: here.AccessToken)).StatusCode, (await app.Send(HttpMethod.Get, "/me", bearer: other.AccessToken)).StatusCode));
         await AccountsApp.Tokens(await app.Post("/auth/refresh", new { refreshToken = here.RefreshToken }));
-        Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"),
+        Assert.Equal((HttpStatusCode.Unauthorized, "session-ended"),
             await AccountsApp.Problem(await app.Post("/auth/refresh", new { refreshToken = other.RefreshToken })));
     }
 

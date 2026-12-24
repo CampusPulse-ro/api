@@ -225,7 +225,7 @@ public sealed class SessionTests(PostgresAppFactory factory) : IClassFixture<Pos
 
         Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent, HttpStatusCode.NoContent),
             (signOut.StatusCode, again.StatusCode, unknown.StatusCode));
-        Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"), await AccountsApp.Problem(refresh));
+        Assert.Equal((HttpStatusCode.Unauthorized, "session-ended"), await AccountsApp.Problem(refresh));
         await using var db = factory.CreateDbContext();
         Assert.All(await db.RefreshTokens.Where(t => t.UserId == tokens.User.Id).ToListAsync(), t => Assert.NotNull(t.RevokedAt));
     }
@@ -262,8 +262,12 @@ public sealed class SessionTests(PostgresAppFactory factory) : IClassFixture<Pos
         Assert.Equal(2, (await response.Content.ReadFromJsonAsync<SignOutOthersResponse>(AccountsApp.Json))!.SignedOut);
         Assert.Equal([HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized],
             [await Me(app, lost), await Me(app, refreshed), await Me(app, lab)]);
-        Assert.Equal((HttpStatusCode.Unauthorized, "refresh-invalid"),
-            await AccountsApp.Problem(await app.Post("/auth/refresh", new { refreshToken = refreshed.RefreshToken })));
+        // A client there can tell that from a session that ran out (api#265), also with the token before its last one.
+        foreach (var token in (string[])[refreshed.RefreshToken, lost.RefreshToken, lab.RefreshToken, refreshed.RefreshToken])
+        {
+            Assert.Equal((HttpStatusCode.Unauthorized, "session-ended"), await AccountsApp.Problem(await app.Post("/auth/refresh", new { refreshToken = token })));
+        }
+
         Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (await Me(app, here), await Me(app, someone)));
         Assert.Equal((true, false, true), (await IsRegistered(thisPhone), await IsRegistered(lostPhone), await IsRegistered(theirs)));
 
