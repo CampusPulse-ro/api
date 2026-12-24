@@ -201,8 +201,8 @@ public sealed class TimetableCacheTests(ImportedTimetable timetable) : IClassFix
 
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         Assert.Equal(1, Loads(logs));
-        // The version, then the timetable (nine queries, the semesters' calendars split in four).
-        Assert.InRange(commands.Count, 2, 15);
+        // The version, then the timetable (ten queries, the semesters' calendars split in four).
+        Assert.InRange(commands.Count, 2, 16);
     }
 
     [PostgresFact]
