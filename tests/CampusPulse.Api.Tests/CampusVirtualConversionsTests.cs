@@ -819,6 +819,32 @@ public sealed class CampusVirtualConversionsTests(PostgresAppFactory factory) : 
         Assert.Equal((1, 1, 2), await Kept());
     }
 
+    /// <summary>The same content under another extension says nothing about the original (api#245): an old Word file named
+    /// <c>.docx</c> looks as if it had a password, and slides read as a document come out as something else.</summary>
+    [PostgresFact]
+    public async Task A_renamed_copy_has_a_preview_of_its_own()
+    {
+        const string folder = "/webservice/pluginfile.php/90/mod_forum/attachment/7/";
+        var (app, converter) = Lab();
+        using var _ = app;
+        byte[] old = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 1, 2, 3];
+        var slides = "PK slides"u8.ToArray();
+        foreach (var (name, bytes) in new[] { ("copy.docx", old), ("curs.doc", old), ("copy2.docx", slides), ("curs.pptx", slides), ("again.pptx", slides) })
+        {
+            app.Moodle.FileBytes[folder + name] = (bytes, "application/octet-stream");
+        }
+
+        var (ana, bogdan) = (await app.ConnectedStudent(moodleUserId: 3), await app.ConnectedStudent(moodleUserId: 3));
+        async Task<string> Preview(CampusVirtualApp.Student student, string name) => await PreviewOf(app, student, await Given(app, student, folder + name, app.Accounts.Clock.GetUtcNow()));
+
+        Assert.Equal("conversion-unsupported", await Preview(ana, "copy.docx"));
+        Assert.Equal("% from a doc of 11 bytes", await Preview(bogdan, "curs.doc"));
+        Assert.Equal("% from a docx of 9 bytes", await Preview(ana, "copy2.docx"));
+        Assert.Equal("% from a pptx of 9 bytes", await Preview(bogdan, "curs.pptx"));
+        Assert.Equal("% from a pptx of 9 bytes", await Preview(ana, "again.pptx"));
+        Assert.Equal(["doc", "docx", "pptx"], converter.Converted); // the same content and type once
+    }
+
     /// <summary>A student's own preview is the course's as soon as the course's file has it, never a moment later (api#223): held
     /// right before that change, the course's file still waits.</summary>
     [PostgresFact]

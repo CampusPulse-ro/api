@@ -277,15 +277,16 @@ public static class Links
         }
 
         var host = uri.Host.ToLowerInvariant();
+        bool At(string domain) => host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
         var service = host switch
         {
-            _ when host.EndsWith("youtube.com", StringComparison.Ordinal) || host == "youtu.be" => "youtube",
+            _ when At("youtube.com") || At("youtube-nocookie.com") || host == "youtu.be" => "youtube",
             _ when host.EndsWith("-my.sharepoint.com", StringComparison.Ordinal) || host == "onedrive.live.com" || host == "1drv.ms" => "onedrive",
-            _ when host.EndsWith("sharepoint.com", StringComparison.Ordinal) => "sharepoint",
-            _ when host.EndsWith("teams.microsoft.com", StringComparison.Ordinal) => "teams",
-            _ when host.EndsWith("docs.google.com", StringComparison.Ordinal) || host.EndsWith("drive.google.com", StringComparison.Ordinal) => "google",
-            _ when host.EndsWith("dropbox.com", StringComparison.Ordinal) => "dropbox",
-            _ when host.EndsWith("zoom.us", StringComparison.Ordinal) => "zoom",
+            _ when At("sharepoint.com") => "sharepoint",
+            _ when At("teams.microsoft.com") => "teams",
+            _ when At("docs.google.com") || At("drive.google.com") => "google",
+            _ when At("dropbox.com") => "dropbox",
+            _ when At("zoom.us") => "zoom",
             _ => null,
         };
         return new CampusVirtualLink(uri.ToString(), host, service, service == "youtube" ? YouTubeEmbed(uri) : null);

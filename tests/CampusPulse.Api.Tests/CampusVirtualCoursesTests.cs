@@ -223,6 +223,11 @@ public sealed class CampusVirtualCourseRulesTests
         Assert.Equal("youtube", Links.Of("https://youtu.be/dQw4w9WgXcQ")!.Service);
         Assert.Equal("sharepoint", Links.Of("https://uptro.sharepoint.com/sites/x/doc.pptx")!.Service);
         Assert.Equal("onedrive", Links.Of("https://uptro-my.sharepoint.com/personal/a/doc")!.Service);
+        foreach (var name in new[] { "https://evilyoutube.com/watch?v=dQw4w9WgXcQ", "https://notzoom.us/j/1", "https://mydropbox.com/x", "https://xsharepoint.com/x" })
+        {
+            Assert.Null(Links.Of(name)!.Service);
+        }
+
         var other = Links.Of("https://staff.cs.upt.ro/~a/page.html")!;
         Assert.Equal(("staff.cs.upt.ro", (string?)null, (string?)null), (other.Domain, other.Service, other.EmbedUrl));
     }
