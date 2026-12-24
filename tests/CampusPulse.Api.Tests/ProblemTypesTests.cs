@@ -213,6 +213,8 @@ public sealed partial class ProblemTypesTests(CampusPulseAppFactory factory) : I
     [InlineData("/me", "409", "EmailHintProblem")]
     [InlineData("/auth/email/verify", "409", "AccountUsesAnotherEmailProblem")]
     [InlineData("/me/email/change/verify", "400", "WrongCodesProblem")]
+    [InlineData("/me/identities/upt-microsoft", "409", "LinkUptProblem")]
+    [InlineData("/me/identities/upt-microsoft/link/verify", "409", "LinkUptProblem")]
     [InlineData("/me/identities/upt-microsoft/unlink/start", "409", "UnlinkUptProblem")]
     public async Task Responses_with_extension_fields_reference_their_schema(string path, string status, string schema)
     {
@@ -225,7 +227,7 @@ public sealed partial class ProblemTypesTests(CampusPulseAppFactory factory) : I
 
         string[] expected = schema switch
         {
-            "EmailHintProblem" => ["emailHint"],
+            "EmailHintProblem" or "LinkUptProblem" => ["emailHint"],
             "AccountUsesAnotherEmailProblem" => ["emailHint", "uptLinked"],
             "UnlinkUptProblem" => ["emailHint", "availableAt"],
             _ => ["wrongCodes"],
@@ -241,7 +243,7 @@ public sealed partial class ProblemTypesTests(CampusPulseAppFactory factory) : I
     public async Task Every_error_response_is_documented()
     {
         var doc = await Document();
-        string[] known = ["ProblemDetails", "EmailHintProblem", "AccountUsesAnotherEmailProblem", "WrongCodesProblem", "UnlinkUptProblem", "CampusVirtualErrorProblem",
+        string[] known = ["ProblemDetails", "EmailHintProblem", "AccountUsesAnotherEmailProblem", "WrongCodesProblem", "LinkUptProblem", "UnlinkUptProblem", "CampusVirtualErrorProblem",
             "CampusVirtualNotAllowedProblem", "CampusVirtualInvalidInputProblem", "CampusVirtualWriteRefusedProblem", "CampusVirtualNoAccessProblem",
             "CampusVirtualQuizProblem", "ConversionProblem", "CampusVirtualWatchProblem"];
 

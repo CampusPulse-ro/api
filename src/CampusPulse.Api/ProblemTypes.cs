@@ -51,6 +51,8 @@ public static class ProblemTypes
         new("already-linked", [409], "The account has another UPT account linked."),
         new("last-sign-in-method", [409], "The account has no verified email, so UPT can't be unlinked."),
         new("session-unknown", [409], "The access token doesn't say which session it belongs to: refresh, then ask again."),
+        new("link-code-required", [409], "Linking a UPT account needs a code from the account's email (emailHint)."),
+        new("link-code-not-needed", [409], "UPT can be linked without a code, or is linked already."),
         new("unlink-code-required", [409], "The account's email changed recently: unlinking UPT needs a code from the address it had before (emailHint)."),
         new("unlink-code-not-needed", [409], "UPT can be unlinked without a code, or isn't linked."),
         new("unlink-too-soon", [409], "The account's email was added recently and there is no earlier address to send a code to: UPT can be unlinked from availableAt."),
