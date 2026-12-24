@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text.Json;
 using CampusPulse.Api.Push;
 using CampusPulse.Api.Timetable;
@@ -180,14 +181,15 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
 
             if (checks.HasFlag(PollChecks.Grades) || state.GradesSoon)
             {
-                (state.GradesAt, state.GradesSoon) = (time.GetUtcNow(), false);
+                await BeganAsync(state, s => s.GradesAt, cancellationToken);
+                state.GradesSoon = false;
                 await GradesAsync(open, state, gradeItems, cancellationToken); // tells each course's as it goes
                 done |= PollChecks.Grades;
             }
 
             if (checks.HasFlag(PollChecks.Counts))
             {
-                state.CountsAt = time.GetUtcNow();
+                await BeganAsync(state, s => s.CountsAt, cancellationToken);
                 await CountsAsync(open, found, cancellationToken);
                 done |= PollChecks.Counts;
             }
@@ -222,6 +224,16 @@ public sealed partial class CampusVirtualPolling(CampusPulseDbContext db, Campus
         }
 
         return done;
+    }
+
+    /// <summary>Writes that a check begins, before it reads. A request of the student's asks for the check again by clearing that time (a hand-in, a new
+    /// course): the save at the poll's end leaves it cleared, since what the poll read may be of before (api#264).</summary>
+    private async Task BeganAsync(CampusVirtualPollState state, Expression<Func<CampusVirtualPollState, DateTimeOffset?>> check, CancellationToken cancellationToken)
+    {
+        DateTimeOffset? now = time.GetUtcNow();
+        await db.CampusVirtualPollStates.Where(s => s.UserId == state.UserId).ExecuteUpdateAsync(u => u.SetProperty(check, now), cancellationToken);
+        var written = db.Entry(state).Property(check);
+        (written.OriginalValue, written.CurrentValue, written.IsModified) = (now, now, false);
     }
 
     private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;

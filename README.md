@@ -1388,6 +1388,7 @@ used by the courses list (with `fresh=false`), announcements, sign-ups, people a
 Requests at the same moment share one read; a screen never waits for the poller's.
 - **Read again:** `GET …/courses` without `fresh=false`; after 10 minutes; when the student connects or disconnects; and after any change they make
   through the API, except messages (their progress in a course may have moved).
+- **A read that began before a change isn't kept** (#264): it may be of before.
 - **It never says no.** It doesn't decide whether a change is allowed, and a course that isn't in it is looked for in a fresh list before the answer
   is 404. What a student just enrolled in is therefore missing at most from a screen opened with `fresh=false`, for 10 minutes.
 - The same way for the deadlines that the timeline leaves out: the assignments, and what is handed in per course. The timeline itself is always read
