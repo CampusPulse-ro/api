@@ -60,6 +60,7 @@ campuspulse-import-timetable stage --overrides overrides.yaml --dry-run Timetabl
 - **What the Pi's nightly backup has** (`pibackup`): both databases (a dump), and `/srv/campuspulse` with the env files
   (`/srv/campuspulse/.config`) and the logs. **Not in it, on purpose:** the Campus Virtual keys (next section: after a restore
   every student connects Campus Virtual once more), the releases (redeploy them) and `/var/cache` (made again).
+  **To restore** everything, or one environment while the other runs: the Pi's `~/scripts/pi-backup/README.md`, "CampusPulse" (tried).
 - **After changing a unit** under `deploy/pi/`, install it by hand:
   `sudo install -m 644 deploy/pi/campuspulse-api{,-stage}.service /etc/systemd/system/ && sudo systemctl daemon-reload`. The
   running service keeps its old settings until its next restart or deploy, except `Restart=`, which counts at once.
@@ -251,8 +252,13 @@ connection.
 - `/srv/campuspulse/apps/api-{stage,prod}/` (root), `logs/{stage,prod}` (owned by each user, 0750),
   `.config/campuspulse/` (root, 0700).
 - Postgres: [`postgres.compose.yml`](postgres.compose.yml) at `/srv/campuspulse/postgres/compose.yml`,
-  bound to `127.0.0.1:5435`, with a role and database per environment. Dumped nightly with the Pi's
-  other databases.
+  bound to `127.0.0.1:5435`, with a role and database per environment, each open to its own role only:
+  ```sql
+  create role campuspulse_stage login password '…';
+  create database campuspulse_stage owner campuspulse_stage;
+  revoke all on database campuspulse_stage from public;  -- or every role can connect to it
+  ```
+  Dumped nightly with the Pi's other databases.
 - Env files with `ConnectionStrings__Postgres` (quoted: it contains semicolons) and the CORS origins
   (`Cors__AllowedOrigins__0=…`).
 - `/etc/campuspulse/netguard.nft` and `campuspulse-netguard.service` (enabled), then the units
